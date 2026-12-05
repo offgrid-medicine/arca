@@ -225,6 +225,12 @@ install_packages() {
     sudo install -m 0755 "${kiwix_dir}/kiwix-manage" \
         "${ROOTFS_MNT}/usr/local/bin/kiwix-manage"
 
+    # Self-verification: the arm64 binary cannot run on the build host, but
+    # it must run inside the image's qemu chroot.
+    log "verifying kiwix-serve runs in the image"
+    in_chroot /usr/local/bin/kiwix-serve --version || die \
+        "kiwix-serve --version failed inside the arm64 chroot; the installed binary does not run"
+
     log "installing python3-venv and avahi-daemon in the image"
     in_chroot apt-get update -qq
     in_chroot apt-get install -y -qq python3-venv avahi-daemon

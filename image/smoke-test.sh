@@ -30,7 +30,7 @@ check() {
 check "hub home page (port 80)" "http://${HOST}/"
 check "kiwix home page (port 8080)" "http://${HOST}:8080/"
 check "wikipedia article (Paracetamol, en)" \
-    "http://${HOST}:8080/content/wikipedia_en_medicine_maxi_2026-10/A/Paracetamol"
+    "http://${HOST}:8080/content/wikipedia_en_medicine_maxi_2026-10/Paracetamol"
 
 # The drug search API must answer AND actually find paracetamol.
 api_url="http://${HOST}/api/drugs?q=paracetamol"

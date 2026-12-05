@@ -118,6 +118,10 @@ def test_units_reference_existing_scripts_and_paths():
             f"build-image.sh never creates {APP_DIR}/{suffix}"
         )
     assert "/usr/local/bin/kiwix-serve" in build
+    # The build is self-verifying: kiwix-serve --version runs inside the
+    # qemu chroot after installation (the arm64 binary can't run on the
+    # build host directly).
+    assert "in_chroot /usr/local/bin/kiwix-serve --version" in build
 
     # The build script installs both units and the repo-side files it copies
     # actually exist in image/.
@@ -135,6 +139,9 @@ def test_smoke_test_script_is_executable_and_checks_all_services():
     # kiwix-serve on 8080: home page and one Wikipedia article.
     assert ":8080/" in text
     assert "/content/wikipedia_en_medicine_maxi_2026-10/" in text
+    # kiwix-serve 3.x (libzim 8+) serves namespace-less paths: the article
+    # is stored at "Paracetamol", not "A/Paracetamol".
+    assert "/A/" not in text
 
     # HTTP errors fail the check and any failure exits non-zero.
     assert "curl" in text and re.search(r"curl .*-f", text)
