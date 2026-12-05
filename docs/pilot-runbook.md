@@ -3,7 +3,7 @@
 How to build the pilot content bundle, assemble a flashable appliance
 image, validate it, and hand a unit to a clinic. Validated end-to-end on
 2026-12-05 (see "Validated pilot run" at the bottom for the recorded
-numbers).
+numbers). No Pi hardware? §8 runs the same appliance as an x86 VM.
 
 ## 1. Build the content bundle
 
@@ -249,3 +249,105 @@ on :8081 instead of the appliance's :80):
 queries (and 429s bursts), so the first run got 0 Spanish labels.
 `esnames.py` now chunks at 100 names with pacing and 429/Retry-After
 retries — rerun yielded 430 labels.
+
+## 8. Run the appliance as a VM (no Pi hardware)
+
+The same appliance as an x86_64 VM, built and provisioned entirely
+unprivileged on a Linux host. Where it fits: the **Pi image (§2) is the
+clinic unit**; the VM is for **evaluation on a laptop and for a hospital
+mini-PC** that can't take a Pi.
+
+### Prerequisites (build host)
+
+- Linux with `qemu-system-x86_64`, `qemu-img`, `genisoimage`,
+  `ssh-keygen`, `curl`, `sha256sum`, `sed` (Debian/Ubuntu:
+  `apt install qemu-system-x86 qemu-utils genisoimage`).
+- **KVM**: `/dev/kvm` readable (add your user to the `kvm` group).
+  `image/build-vm.sh` refuses to boot without it — there is no
+  software-emulation fallback in the script.
+- Resources: the guest gets **4 GiB RAM** (2 vCPU); keep **~10 GiB free
+  disk** under `data/vm/` (8 GiB overlay disk + base image + tarballs).
+- The content bundle from §1 and the wheel:
+
+```bash
+uv run python -m compendium.pipeline --content-dir data/   # if not already run
+uv build                                                   # dist/compendium-*-py3-none-any.whl
+```
+
+**Network:** the host needs outbound internet twice — once for
+`build-vm.sh` (downloads the pinned Debian 12 base image and the pinned
+kiwix-tools x86_64 tarball, both sha256-verified) and once during
+provisioning (the guest runs `apt-get`, downloads `uv` and a managed
+CPython 3.12, and pip-installs the wheel's dependencies). **The running
+appliance needs no internet at all**, same as the Pi.
+
+### Build, provision, browse, stop
+
+```bash
+image/build-vm.sh            # build (idempotent) and boot the VM
+image/provision-vm.sh        # provision over ssh (default content dir: data/)
+```
+
+`provision-vm.sh --content-dir DIR` overrides the content location; the
+directory must already exist and follow the pipeline layout from §1 —
+`formulary.db` at the top level and the Wikipedia ZIMs under `zims/`.
+
+Then, from the host:
+
+```bash
+# browse the appliance
+#   hub:          http://localhost:8081
+#   kiwix direct: http://localhost:8080
+
+# smoke test — the same five checks as §3, through the localhost forwards
+HUB_PORT=8081 KIWIX_PORT=8080 image/smoke-test.sh 127.0.0.1
+
+# shut the VM down
+image/build-vm.sh --stop
+```
+
+What `build-vm.sh` does: downloads the pinned Debian 12 genericcloud
+amd64 base image and kiwix-tools (both sha256-verified), creates a qcow2
+overlay at `data/vm/arca-vm.qcow2` (8 GiB; cloud-init grows the rootfs
+on first boot), generates an ed25519 ssh keypair at `data/vm/ssh_key`,
+renders a cloud-init seed, and boots headless with localhost-only
+forwards: `2222→22` (ssh), `8080→8080` (kiwix-serve), `8081→80` (hub).
+It prints the exact ssh command at the end (`arca@127.0.0.1 -p 2222`
+with the generated key). All artifacts live under `data/vm/`
+(gitignored); to force a clean rebuild, `--stop` and delete `data/vm/`.
+
+**Re-provisioning is idempotent and fast.** `provision-vm.sh` gates on
+`cloud-init status --wait`, skips re-copying content the guest already
+has (the ~2.2 GiB of ZIMs are compared by size), reinstalls the wheel,
+restarts both services, and health-checks them on 8080/8081. Re-running
+it after a wheel rebuild or unit edit takes seconds (~8 s when nothing
+changed) — that is the iteration loop, no rebuild needed.
+
+### Handing the appliance over as a VM
+
+For an evaluation machine or a hospital mini-PC (clinics still get the
+Pi), export the disk and hand over one file plus one command. The qcow2
+is an overlay with a backing file, so flatten it first — do not just
+copy `data/vm/arca-vm.qcow2`:
+
+```bash
+qemu-img convert -O qcow2 data/vm/arca-vm.qcow2 arca-appliance.qcow2
+```
+
+Save as `run-vm.sh` next to the exported disk and run it:
+
+```bash
+qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 4096 -display none -drive file=arca-appliance.qcow2,if=virtio,format=qcow2 -netdev user,id=net0,hostfwd=tcp::8081-:80,hostfwd=tcp::8080-:8080 -device virtio-net-pci,netdev=net0
+```
+
+- `-enable-kvm` is strongly recommended; it runs without KVM but very
+  slowly (drop `-enable-kvm -cpu host` on a target with no KVM).
+- These forwards bind all interfaces, so other machines on the LAN
+  browse `http://<host-ip>:8081/`. When clients are remote, point the
+  hub's encyclopedia links at that address: edit
+  `/etc/systemd/system/compendium-hub.service.d/compendium-host.conf`
+  inside the guest (`COMPENDIUM_HOST=<host-ip>`) and
+  `sudo systemctl restart compendium-hub`. (Browsing from the same
+  machine needs no change — the guest drop-in already sets `localhost`.)
+- Verify with the smoke test against the host's address:
+  `HUB_PORT=8081 KIWIX_PORT=8080 image/smoke-test.sh <host-ip>`.

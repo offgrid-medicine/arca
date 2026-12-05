@@ -346,3 +346,40 @@ def test_provision_vm_final_health_check_on_forwarded_ports():
     # services answer through the localhost forwards.
     assert "8080" in text and "8081" in text
     assert "curl" in text
+
+
+# --- Task 3: operator docs ----------------------------------------------------
+
+RUNBOOK = REPO_ROOT / "docs" / "pilot-runbook.md"
+IMAGE_README = IMAGE_DIR / "README.md"
+
+
+def test_runbook_documents_vm_workflow():
+    text = RUNBOOK.read_text(encoding="utf-8")
+
+    # The operator workflow: build, provision, browse, smoke-test, stop.
+    assert "build-vm.sh" in text
+    assert "provision-vm.sh" in text
+    assert "8081" in text
+    assert "--stop" in text
+
+    # The smoke test is run against the localhost forwards with port
+    # overrides, exactly as build-vm.sh prints it.
+    assert "HUB_PORT=8081 KIWIX_PORT=8080" in text
+
+    # The content dir contract: pipeline layout (formulary.db + zims/).
+    assert "--content-dir" in text
+    assert "formulary.db" in text
+
+    # Resource and network requirements an operator must know up front.
+    assert "4 GiB" in text
+    assert "KVM" in text
+
+
+def test_image_readme_links_vm_path():
+    text = IMAGE_README.read_text(encoding="utf-8")
+
+    # The README is Pi-first; it must point at the VM path for evaluation
+    # and mini-PC deployments.
+    assert "build-vm.sh" in text
+    assert "8081" in text

@@ -8,6 +8,9 @@ same network can open:
 - `http://compendium.local/` — the compendium hub (formulary search, EN/ES)
 - `http://compendium.local:8080/` — the offline Wikipedia medicine library
 
+No Pi hardware, or evaluating on a laptop / hospital mini-PC? The same
+appliance also runs as an x86 VM — see "The appliance as an x86 VM" below.
+
 ## What runs on the appliance
 
 | Service | Port | What it serves |
@@ -96,3 +99,22 @@ it at the appliance's IP — no shell access needed:
    default. Delete the file to return to `compendium.local`.
 
 Use a DHCP reservation or static IP so the address doesn't change.
+
+## The appliance as an x86 VM
+
+For evaluation and hospital mini-PCs (clinics still get the Pi image
+above), `build-vm.sh` builds and boots an x86_64 VM of the same
+appliance on any Linux host with KVM — no sudo, no Pi hardware:
+
+```sh
+uv build                      # the wheel provision-vm.sh pushes
+image/build-vm.sh             # build (idempotent) and boot
+image/provision-vm.sh         # provision over ssh (content dir: data/)
+```
+
+Browse `http://localhost:8081/` (kiwix direct on `:8080`), verify with
+`HUB_PORT=8081 KIWIX_PORT=8080 image/smoke-test.sh 127.0.0.1`, and stop
+with `image/build-vm.sh --stop`. The guest needs outbound internet only
+during provisioning; the running appliance is fully offline, same as the
+Pi. Full workflow, resource requirements, and the export-a-qcow2
+hand-off: `docs/pilot-runbook.md` §8.
