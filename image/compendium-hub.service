@@ -1,0 +1,27 @@
+[Unit]
+Description=Compendium hub: offline medical formulary and encyclopedia portal (port 80)
+After=network.target kiwix-serve.service
+Wants=kiwix-serve.service
+
+[Service]
+Type=simple
+User=compendium
+Group=compendium
+# The hub links to kiwix-serve; those links are opened in LAN CLIENTS'
+# browsers, so the base URL must resolve from the clients, not from the Pi
+# (localhost would point at the client machine). Default: the appliance's
+# mDNS name, set by build-image.sh. If mDNS does not work on your LAN,
+# point it at the appliance's IP address instead:
+#   sudo systemctl edit compendium-hub
+#   [Service]
+#   Environment=COMPENDIUM_HOST=192.168.1.50
+#   sudo systemctl restart compendium-hub
+Environment=COMPENDIUM_HOST=compendium.local
+ExecStart=/opt/compendium/venv/bin/python -m compendium.web --db /opt/compendium/formulary.db --port 80 --host 0.0.0.0 --kiwix-base-url http://${COMPENDIUM_HOST}:8080
+Restart=on-failure
+# Bind port 80 without running as root.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

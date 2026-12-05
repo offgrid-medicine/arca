@@ -1,0 +1,89 @@
+# Compendium appliance image
+
+This directory builds a flashable Raspberry Pi image that serves the offline
+medical compendium on a local network — **no internet connection needed at
+the clinic or site**. Once flashed and booted, any computer or phone on the
+same network can open:
+
+- `http://compendium.local/` — the compendium hub (formulary search, EN/ES)
+- `http://compendium.local:8080/` — the offline Wikipedia medicine library
+
+## What runs on the appliance
+
+| Service | Port | What it serves |
+|---|---|---|
+| `compendium-hub.service` | 80 | Hub web app (formulary search + links into the library) |
+| `kiwix-serve.service` | 8080 | Wikipedia EN/ES medicine ZIMs via kiwix-serve |
+
+Content lives under `/opt/compendium/`: `formulary.db`, `zims/`, and
+`library.xml` (the kiwix catalog). Both services run as the unprivileged
+`compendium` user; the hub binds port 80 via `CAP_NET_BIND_SERVICE`.
+
+## Building the image (build machine only)
+
+The build machine needs internet, ~10 GB free disk, and Linux with:
+
+- `sudo`, `curl`, `xz`, `uv`
+- `qemu-user-static` + `binfmt-support` (runs arm64 binaries during the build)
+- `zimwriterfs` from https://download.openzim.org/release/zimwriterfs/
+
+Then:
+
+```sh
+# <content-dir> must contain formulary.db plus the two Wikipedia medicine
+# ZIMs produced by the content pipeline (see manifest.yaml).
+image/build-image.sh <content-dir> compendium.img
+```
+
+The script verifies every tool and download before touching the image, and
+refuses to ship content whose redistribution license is still pending (see
+`manifest.yaml` / `licenses.yaml`).
+
+## Flashing the SD card
+
+Use any of these, writing `compendium.img` to the SD card (16 GB+):
+
+- **Raspberry Pi Imager**: choose "Use custom", pick `compendium.img`.
+- **balenaEtcher**: select the image, select the card, Flash.
+- **Command line**: `sudo dd if=compendium.img of=/dev/sdX bs=4M status=progress && sync`
+  (triple-check `of=` — it overwrites the whole device.)
+
+## First boot
+
+1. Insert the SD card, connect **ethernet**, power on.
+2. Wait 1–2 minutes for the first boot to finish.
+3. From any computer on the same network, open `http://compendium.local/`.
+
+If `compendium.local` does not resolve (some networks block mDNS), find the
+Pi's IP address in your router's DHCP client list and use
+`http://<that-ip>/` instead.
+
+## Smoke test
+
+From any computer on the network:
+
+```sh
+image/smoke-test.sh compendium.local      # or the appliance IP
+```
+
+It checks the hub home page, the drug search API (`paracetamol`), the kiwix
+home page, and one real Wikipedia article, and exits non-zero if anything
+fails. Run it after first boot and after any reboot or network change.
+
+## If the encyclopedia links don't work from client machines
+
+The hub builds library links from `COMPENDIUM_HOST` (default
+`compendium.local`). If your network doesn't resolve `.local` names, point
+it at the appliance's IP on the Pi:
+
+```sh
+sudo systemctl edit compendium-hub
+```
+
+```ini
+[Service]
+Environment=COMPENDIUM_HOST=192.168.1.50
+```
+
+Then `sudo systemctl restart compendium-hub`. Use a DHCP reservation or
+static IP so the address doesn't change.
