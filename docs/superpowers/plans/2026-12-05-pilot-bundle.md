@@ -106,20 +106,24 @@ def test_interrupted_download_resumes_or_restarts_cleanly(...): ... # no corrupt
 
 ---
 
-### Task 3: WHO EML parser (EN + ES) and merger
+### Task 3: EML parser (eEML) + Spanish names + merger
 
 **Files:**
-- Create: `src/compendium/eml.py`, `tests/fixtures/eml_en_sample.csv`, `tests/fixtures/eml_es_sample.csv`
-- Test: `tests/test_eml.py`
+- Create: `src/compendium/eml.py`, `src/compendium/esnames.py`, `tests/fixtures/eeml_sample.html`, `tests/fixtures/wikidata_es_sample.json`
+- Modify: `manifest.yaml` (replace `who-eml-es` entry), `licenses.yaml` (add `cc0-1.0`)
+- Test: `tests/test_eml.py`, `tests/test_esnames.py`
 
 **Interfaces:**
-- Consumes: `FetchResult` paths from Task 2 (xlsx converted to CSV by `xlsx_to_csv(path) -> Path` in this module, via openpyxl).
+- Consumes: `FetchResult` paths from Task 2.
 - Produces (used by Task 5):
   - `EmlEntry` dataclass: `name: str` (INN, lowercased), `section: str`, `atc_code: str | None`, `forms: list[str]`, `notes: str | None`
-  - `FormularyDrug` dataclass: `name_en: str`, `name_es: str | None`, `section: str`, `atc_code: str | None`, `forms: list[str]`, `notes: str | None`, `translation_status: str` (`"source-es"`|`"missing-es"`|`"missing-en"`)
-  - `parse_eml(csv_path: Path, lang: str) -> list[EmlEntry]` — raises `EmlParseError` if the sheet lacks expected columns or yields 0 entries
-  - `merge_eml(en: list[EmlEntry], es: list[EmlEntry]) -> list[FormularyDrug]` — join on normalized name; unmatched kept and flagged
+  - `FormularyDrug` dataclass: `name_en: str`, `name_es: str | None`, `section: str`, `atc_code: str | None`, `forms: list[str]`, `notes: str | None`, `translation_status: str` (`"source-es"`|`"missing-es"`)
+  - `parse_eeml(html_path: Path) -> list[EmlEntry]` — parses the saved eEML full-list page (`https://list.essentialmeds.org/`, the WHO's official machine-readable EML); raises `EmlParseError` if expected structure is absent or fewer than 400 entries parse
+  - `fetch_es_labels(drug_names: list[str], cache_dir: Path) -> dict[str, str]` — one Wikidata SPARQL query (VALUES over EN labels, exact match) returning EN name → ES label; results cached on disk; per-run failure falls back to cache, then to empty dict (never fatal)
+  - `merge_eml(en: list[EmlEntry], es_map: dict[str, str]) -> list[FormularyDrug]` — unmatched names kept and flagged `missing-es`
   - `EmlParseError(Exception)`
+
+(Plan amendment R4: WHO publishes the 23rd EML as PDF only, and no official Spanish 23rd list exists. Source of truth is the eEML web list; Spanish names come from Wikidata (CC0) with exact INN matching, everything unmatched visibly flagged — per the spec's documented-coverage-gap posture.)
 
 - [ ] **Step 1: Create fixtures** — hand-made CSVs mirroring the WHO xlsx header row, ~8 drugs each, including: one drug present in both languages, one EN-only, one ES-only, one with multiple dosage forms.
 - [ ] **Step 2: Write failing tests**
