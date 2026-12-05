@@ -16,12 +16,14 @@ SOURCE_KEYS = {
     "name",
     "license",
     "url",
+    "urls",
     "languages",
     "tiers",
     "fetch_method",
     "expected_sha256",
     "redistributable",
     "placeholder",
+    "license_note",
 }
 
 
@@ -42,6 +44,16 @@ class Source:
     # True marks an entry whose content does not yet match its declared
     # metadata (e.g. wrong language); later tasks must replace or resolve it.
     placeholder: bool = False
+    # Ordered fallback chain (official host first, preservation mirrors
+    # after); ``None`` normalizes to ``[url]`` so single-URL sources keep
+    # working unchanged.
+    urls: list[str] | None = None
+    # Free-text licensing/provenance remark (e.g. why a mirror is acceptable).
+    license_note: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.urls is None:
+            self.urls = [self.url]
 
 
 def load_manifest(path: Path, licenses_path: Path) -> list[Source]:
@@ -100,8 +112,23 @@ def _parse_source(entry: object, allowed: set[str]) -> Source:
         raise fail("must declare 'redistributable: true'")
     if not isinstance(entry.get("name"), str) or not entry["name"]:
         raise fail("missing or invalid 'name'")
-    if not isinstance(entry.get("url"), str) or not entry["url"]:
-        raise fail("missing or invalid 'url'")
+    if "url" in entry and "urls" in entry:
+        raise fail("'url' and 'urls' are mutually exclusive; use one")
+    if "urls" in entry:
+        urls = entry["urls"]
+        if (
+            not isinstance(urls, list)
+            or not urls
+            or not all(isinstance(u, str) and u for u in urls)
+        ):
+            raise fail("'urls' must be a non-empty list of strings")
+    else:
+        if not isinstance(entry.get("url"), str) or not entry["url"]:
+            raise fail("missing or invalid 'url'")
+        urls = [entry["url"]]
+    license_note = entry.get("license_note")
+    if license_note is not None and not isinstance(license_note, str):
+        raise fail("'license_note' must be a string or null")
     languages = entry.get("languages")
     if not isinstance(languages, list) or not all(
         isinstance(lang, str) for lang in languages
@@ -126,11 +153,13 @@ def _parse_source(entry: object, allowed: set[str]) -> Source:
     return Source(
         name=name,
         license=license_key,
-        url=entry["url"],
+        url=urls[0],
         languages=languages,
         tiers=tiers,
         fetch_method=fetch_method,
         expected_sha256=expected_sha256,
         redistributable=True,
         placeholder=placeholder,
+        urls=urls,
+        license_note=license_note,
     )

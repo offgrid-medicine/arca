@@ -164,6 +164,94 @@ sources:
         load_manifest(manifest_path, licenses_path)
 
 
+def test_single_url_normalizes_to_one_element_urls(tmp_path):
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: single-url-source
+    license: cc-by-sa-4.0
+    url: https://example.com/data.zip
+    languages: [en]
+    tiers: [3]
+    fetch_method: http
+    redistributable: true
+""",
+    )
+    (source,) = load_manifest(manifest_path, licenses_path)
+    assert source.url == "https://example.com/data.zip"
+    assert source.urls == ["https://example.com/data.zip"]
+    assert source.license_note is None
+
+
+def test_urls_list_parsing(tmp_path):
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: mirrored-source
+    license: public-domain-us-gov
+    urls:
+      - https://official.example.gov/data.pdf
+      - https://web.archive.org/web/20260101000000/https://official.example.gov/data.pdf
+    languages: [en]
+    tiers: [3]
+    fetch_method: http
+    redistributable: true
+    license_note: "US government work; mirror preserves the official file"
+""",
+    )
+    (source,) = load_manifest(manifest_path, licenses_path)
+    assert source.urls == [
+        "https://official.example.gov/data.pdf",
+        "https://web.archive.org/web/20260101000000/https://official.example.gov/data.pdf",
+    ]
+    # The official host stays the primary URL for filename derivation etc.
+    assert source.url == "https://official.example.gov/data.pdf"
+    assert source.license_note == (
+        "US government work; mirror preserves the official file"
+    )
+
+
+def test_url_and_urls_conflict_raises(tmp_path):
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: conflicted-source
+    license: cc-by-sa-4.0
+    url: https://example.com/data.zip
+    urls:
+      - https://example.com/data.zip
+      - https://mirror.example.com/data.zip
+    languages: [en]
+    tiers: [3]
+    fetch_method: http
+    redistributable: true
+""",
+    )
+    with pytest.raises(ManifestError, match="conflicted-source"):
+        load_manifest(manifest_path, licenses_path)
+
+
+def test_urls_must_be_nonempty_string_list(tmp_path):
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: empty-urls-source
+    license: cc-by-sa-4.0
+    urls: []
+    languages: [en]
+    tiers: [3]
+    fetch_method: http
+    redistributable: true
+""",
+    )
+    with pytest.raises(ManifestError, match="empty-urls-source"):
+        load_manifest(manifest_path, licenses_path)
+
+
 def test_repo_manifest_loads():
     # The repo's real manifest.yaml must pass the license gate in
     # licenses.yaml with all expected pilot sources present.
