@@ -330,6 +330,13 @@ Pi), export the disk and hand over one file plus one command. The qcow2
 is an overlay with a backing file, so flatten it first — do not just
 copy `data/vm/arca-vm.qcow2`:
 
+**Before exporting, revoke your own access:** the exported disk keeps the
+`arca` user with passwordless sudo **and your build host's ssh key** in
+`/home/arca/.ssh/authorized_keys`. If the recipient shouldn't have shell
+access as you, delete that file inside the guest first (`rm
+/home/arca/.ssh/authorized_keys`) — or rebuild the seed with *their*
+public key instead of yours.
+
 ```bash
 qemu-img convert -O qcow2 data/vm/arca-vm.qcow2 arca-appliance.qcow2
 ```

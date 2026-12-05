@@ -117,4 +117,6 @@ Browse `http://localhost:8081/` (kiwix direct on `:8080`), verify with
 with `image/build-vm.sh --stop`. The guest needs outbound internet only
 during provisioning; the running appliance is fully offline, same as the
 Pi. Full workflow, resource requirements, and the export-a-qcow2
-hand-off: `docs/pilot-runbook.md` §8.
+hand-off: `docs/pilot-runbook.md` §8. When handing the qcow2 over, strip
+your ssh key first — the guest's `arca` user (passwordless sudo) keeps
+the build host's key in `/home/arca/.ssh/authorized_keys` (see §8).
