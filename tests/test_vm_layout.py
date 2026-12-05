@@ -132,6 +132,29 @@ def test_build_vm_ssh_key_and_stop_path():
     assert "pidfile" in stop.lower() or "PIDFILE" in stop
     assert "monitor" in stop.lower() or "MONITOR" in stop
 
+    # Final review finding 2: --stop must not trust the pidfile blindly.
+    # Before signalling, it verifies the pid really is qemu (pid-reuse
+    # guard) via /proc/<pid>/cmdline.
+    assert re.search(r"/proc/\$\{?pid\}?/cmdline", stop), (
+        "--stop must check /proc/<pid>/cmdline before killing the pidfile's pid"
+    )
+    # After SIGTERM's grace period it must escalate to SIGKILL if qemu
+    # survives, and only remove the pidfile + report success once the
+    # process is confirmed gone (non-zero exit if it still survives).
+    assert re.search(r"kill\s+-(KILL|9)\b", stop), (
+        "--stop must escalate to SIGKILL when SIGTERM is not enough"
+    )
+    sigkill_at = stop.index("SIGKILL")
+    assert "kill -0" in stop[sigkill_at:], (
+        "liveness must be re-checked after the SIGKILL escalation"
+    )
+    assert "exit 1" in stop[sigkill_at:], (
+        "--stop must exit non-zero if qemu survives SIGKILL"
+    )
+    assert stop.index('rm -f "${PIDFILE}"', sigkill_at) > stop.index(
+        "kill -0", sigkill_at
+    ), "pidfile must only be removed after the final liveness check"
+
     # A fresh overlay means fresh guest host keys: the per-VM known_hosts
     # (used by provision-vm.sh) must be dropped so the next provision
     # re-learns them instead of failing host-key verification.
@@ -207,7 +230,17 @@ def test_provision_vm_script_syntax_strict_mode_and_args():
     # compares sizes against what a previous run already INSTALLED under
     # /opt/compendium (the installer moves content out of the staging dir).
     assert "/opt/compendium/zims/" in text
-    assert "/opt/compendium/formulary.db" in text
+
+    # formulary.db must NOT be size-gated: a pipeline re-run can change the
+    # sqlite without changing its byte size, and a skipped copy would serve
+    # stale dosing data. It is ~11 MB over localhost, so it always copies,
+    # same as the wheel (final review finding 1).
+    assert not re.search(r"copy_if_changed[^\n]*formulary\.db", text), (
+        "formulary.db must never go through the size-compare copy path"
+    )
+    assert '"${CONTENT_DIR}/formulary.db"' in text, (
+        "formulary.db must be in the unconditional scp payload"
+    )
 
 
 def test_provision_vm_gates_on_cloud_init_before_installing():
@@ -383,3 +416,17 @@ def test_image_readme_links_vm_path():
     # and mini-PC deployments.
     assert "build-vm.sh" in text
     assert "8081" in text
+
+
+def test_handoff_docs_warn_about_retained_ssh_trust():
+    # Final review finding 3: the exported qcow2 retains user `arca` with
+    # passwordless sudo AND the build host's ssh key, so the handoff docs
+    # must warn the operator to strip authorized_keys (or rebuild the seed
+    # with the recipient's key) before export.
+    runbook = RUNBOOK.read_text(encoding="utf-8")
+    handoff = runbook.split("Handing the appliance over as a VM", 1)[1]
+    assert "authorized_keys" in handoff
+    assert "passwordless sudo" in handoff
+
+    readme = IMAGE_README.read_text(encoding="utf-8")
+    assert "authorized_keys" in readme

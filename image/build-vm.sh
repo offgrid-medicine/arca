@@ -174,6 +174,13 @@ stop_vm() {
         rm -f "${PIDFILE}"
         return
     fi
+    # Pid-reuse guard: never signal the pidfile's pid blindly — only if it
+    # really is a qemu process (a recycled pid could belong to anything).
+    if ! grep -qa qemu "/proc/${pid}/cmdline" 2>/dev/null; then
+        echo "WARNING: pid ${pid} is not qemu (stale or reused pidfile); removing pidfile without killing" >&2
+        rm -f "${PIDFILE}"
+        return
+    fi
     # Graceful ACPI shutdown via the qemu monitor socket when possible,
     # then fall back to SIGTERM on the pidfile's pid.
     if [[ -S "${MONITOR_SOCK}" ]] && command -v socat >/dev/null 2>&1; then
@@ -191,6 +198,20 @@ stop_vm() {
             kill -0 "${pid}" 2>/dev/null || break
             sleep 1
         done
+    fi
+    if kill -0 "${pid}" 2>/dev/null; then
+        echo "qemu (pid ${pid}) survived SIGTERM; sending SIGKILL"
+        kill -KILL "${pid}"
+        for _ in $(seq 1 10); do
+            kill -0 "${pid}" 2>/dev/null || break
+            sleep 1
+        done
+    fi
+    # Only report success once the process is confirmed gone — never claim
+    # "VM stopped" while qemu is still running.
+    if kill -0 "${pid}" 2>/dev/null; then
+        echo "ERROR: qemu (pid ${pid}) survived SIGKILL; pidfile kept at ${PIDFILE}" >&2
+        exit 1
     fi
     rm -f "${PIDFILE}"
     echo "VM stopped"

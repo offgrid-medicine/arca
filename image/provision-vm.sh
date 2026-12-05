@@ -159,15 +159,17 @@ copy_payload() {
     guest_ssh "mkdir -p '${GUEST_STAGE}'"
 
     # The wheel is tiny and a rebuild can keep the same size: always refresh.
-    # The kiwix tarball (21 MB) also always copies — cheap over localhost,
-    # and the guest re-verifies its sha256 before installing.
+    # The kiwix tarball (21 MB) and formulary.db (~11 MB) also always copy —
+    # cheap over localhost. formulary.db in particular must never be
+    # size-gated: a pipeline re-run can change the sqlite without changing
+    # its byte size, and a skipped copy would serve stale dosing data. The
+    # guest re-verifies the tarball's sha256 before installing.
     local wheel
     wheel="$(compgen -G "${REPO_ROOT}/dist/compendium-*-py3-none-any.whl" | head -n1)"
-    log "  > $(basename "${wheel}") + ${KIWIX_TOOLS_TARBALL}"
+    log "  > $(basename "${wheel}") + ${KIWIX_TOOLS_TARBALL} + formulary.db"
     scp "${SCP_OPTS[@]}" "${wheel}" "${VM_DIR}/${KIWIX_TOOLS_TARBALL}" \
-        "${SSH_TARGET}:${GUEST_STAGE}/"
+        "${CONTENT_DIR}/formulary.db" "${SSH_TARGET}:${GUEST_STAGE}/"
 
-    copy_if_changed "${CONTENT_DIR}/formulary.db" "/opt/compendium/formulary.db"
     local zim
     for zim in "${CONTENT_DIR}"/zims/wikipedia_*_medicine_*.zim; do
         copy_if_changed "${zim}" "/opt/compendium/zims/$(basename "${zim}")"
