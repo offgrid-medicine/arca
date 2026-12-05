@@ -1,0 +1,30 @@
+[project]
+name = "compendium"
+version = "0.1.0"
+description = "Offline medical compendium: license-gated content pipeline (Kiwix appliance)"
+readme = "README.md"
+authors = [
+    { name = "Rikki Schulte", email = "rikki.schulte@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.165.2",
+    "httpx>=0.29.0",
+    "openpyxl>=3.1.5",
+    "pyyaml>=6.0.4",
+    "uvicorn>=0.55.0",
+]
+
+[project.scripts]
+compendium = "compendium:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]

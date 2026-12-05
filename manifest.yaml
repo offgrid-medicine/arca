@@ -1,0 +1,59 @@
+# Content source manifest for the pilot bundle.
+# Every source must pass the license gate: its `license` key must appear in
+# licenses.yaml with redistribution permitted, and the source must declare
+# `redistributable: true`. Anything else fails the build with ManifestError.
+sources:
+  - name: who-eml-en
+    license: who-free-use
+    url: https://www.who.int/publications/i/item/WHO-MHP-HPS-EML-2023.02
+    languages: [en]
+    tiers: [3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+
+  - name: who-eml-es
+    license: who-free-use
+    url: https://www.who.int/publications/i/item/WHO-MHP-HPS-EML-2023.02
+    languages: [es]
+    tiers: [3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+
+  - name: dailymed-labels
+    license: public-domain-us-gov
+    url: https://dailymed.nlm.nih.gov/dailymed/services/v2/
+    languages: [en]
+    tiers: [3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+
+  - name: wikipedia-en-medicine
+    license: cc-by-sa-4.0
+    url: https://download.kiwix.org/zim/wikipedia/wikipedia_en_medicine_maxi_2026-10.zim
+    languages: [en]
+    tiers: [0, 1, 2, 3, 4]
+    fetch_method: zim-download
+    expected_sha256: null
+    redistributable: true
+
+  - name: wikipedia-es-medicine
+    license: cc-by-sa-4.0
+    url: https://download.kiwix.org/zim/wikipedia/wikipedia_es_medicine_maxi_2026-10.zim
+    languages: [es]
+    tiers: [0, 1, 2, 3, 4]
+    fetch_method: zim-download
+    expected_sha256: null
+    redistributable: true
+
+  # Title list is added in Task 7.
+  - name: hesperian-guides
+    license: hesperian-free-distribution
+    url: https://hesperian.org/free-downloads/
+    languages: [en, es]
+    tiers: [1, 2]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
