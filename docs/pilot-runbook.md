@@ -38,9 +38,10 @@ and logs each one; any stage failure exits non-zero naming the stage:
 7. **db-build** — writes `data/formulary.db` (drugs, label sections,
    source versions, failed-label list in `meta`).
 8. **zim-build** — Hesperian ZIMs; skipped in the pilot (placeholder).
-9. **bundle** — prints the bundle manifest (every artifact, sizes,
-   source versions) and validates the total against the 64 GB budget;
-   writes `data/bundle-manifest.json`.
+9. **bundle** — prints the bundle manifest (every artifact with its size
+   and sha256, source versions keyed by sha256 for ZIMs) and validates
+   the total against the 64 GB budget; writes
+   `data/bundle-manifest.json`.
 
 Useful flags:
 
@@ -57,19 +58,28 @@ and per-drug label caches are reused and only the remainder is fetched.
 ## 2. Flash the appliance image
 
 Prerequisites (build host, x86_64 or arm64 Linux): `sudo`, `curl`,
-`xz`, `uv`, `zimwriterfs`, `qemu-user-static` + `binfmt-support`.
+`xz`, `uv`, `parted`, `e2fsprogs` (`e2fsck`/`resize2fs`), `zimwriterfs`,
+`qemu-user-static` + `binfmt-support`.
 
 ```bash
 image/build-image.sh data/ compendium-pilot.img
 ```
 
-The script downloads Raspberry Pi OS Lite (arm64, pinned), installs the
-pinned kiwix-tools release (arm64) and the compendium wheel into a venv
-inside the image via qemu chroot, copies `formulary.db` + the Wikipedia
-ZIMs into `/opt/compendium/`, builds the kiwix `library.xml`, and
-enables the `kiwix-serve` (:8080) and `compendium-hub` (:80) systemd
-units. It refuses to ship Hesperian content (license gate) and verifies
-`kiwix-serve --version` inside the image before finishing.
+`data/` is the pipeline's output directory from §1: `formulary.db` at the
+top level and the Wikipedia ZIMs under `data/zims/` — exactly where the
+pipeline put them, no re-arranging needed. (A `library.xml` in the content
+dir is ignored: the kiwix catalog is rebuilt inside the image so its paths
+point at `/opt/compendium/zims`.)
+
+The script downloads Raspberry Pi OS Lite (arm64, pinned, checksum-verified),
+**grows the image by 8 GB** (`IMAGE_GROW_SIZE`; stock Pi OS Lite leaves only
+~1.2–1.5 GB free — the ~2.2 GiB of ZIMs plus venv and apt packages cannot
+fit), installs the pinned kiwix-tools release (arm64, sha256-pinned) and the
+compendium wheel into a venv inside the image via qemu chroot, copies
+`formulary.db` + `zims/*.zim` into `/opt/compendium/`, builds the kiwix
+`library.xml`, and enables the `kiwix-serve` (:8080) and `compendium-hub`
+(:80) systemd units. It refuses to ship Hesperian content (license gate) and
+verifies `kiwix-serve --version` inside the image before finishing.
 
 Flash the image to an SD card (Raspberry Pi Imager, or):
 
@@ -88,26 +98,33 @@ image/smoke-test.sh compendium.local     # or the unit's IP
 
 Checks: hub home page (port 80), hub drug search API
 (`/api/drugs?q=paracetamol` must actually find paracetamol), kiwix home
-page (port 8080), and one real Wikipedia article
+page (port 8080), the kiwix viewer page (`:8080/viewer` — the target of
+the hub's encyclopedia links), and one real Wikipedia article
 (`/content/wikipedia_en_medicine_maxi_2026-10/Paracetamol` —
 namespace-less path; kiwix-serve 3.x / libzim 9 stores articles without
-the old `/A/` prefix). All four must pass before the unit ships.
+the old `/A/` prefix). All five must pass before the unit ships.
 
 ## 4. Handing a unit to a clinic
 
 1. Run the smoke test against the unit on your bench LAN — all checks
    must pass.
-2. Label the unit with its hostname (`compendium`) and the bundle build
+2. In a browser, open the hub and **click one hub→Wikipedia link** (any
+   tier card's "Open the medical encyclopedia"): it must land on a working
+   kiwix viewer. This exercises the `COMPENDIUM_HOST` base URL the way a
+   clinic user will; if it fails, set the host override (see
+   `image/README.md`: create `compendium-host.conf` on the SD card's boot
+   partition — no shell access needed).
+3. Label the unit with its hostname (`compendium`) and the bundle build
    date (from `data/bundle-manifest.json` / the db `meta.built_at`).
-3. At the clinic: plug into power and the clinic LAN (or a standalone
+4. At the clinic: plug into power and the clinic LAN (or a standalone
    router/switch for a closed network). No internet is needed, ever.
-4. On any clinic computer/phone on that network, open
+5. On any clinic computer/phone on that network, open
    `http://compendium.local/` (or `http://<unit-ip>/`). The hub's five
    tier cards (L0–L4) link to the formulary and the encyclopedias.
-5. Show staff the drug search (try "paracetamol" and "paracetamol" in
+6. Show staff the drug search (try "paracetamol" and "paracetamol" in
    Spanish: the same entry is found under both names) and the medical
    disclaimer that renders on every page.
-6. Leave the printed disclaimer sheet from the hub footer with the
+7. Leave the printed disclaimer sheet from the hub footer with the
    clinic lead.
 
 ## 5. Hesperian permission action (required before Hesperian content ships)
@@ -169,7 +186,11 @@ rebuild the image. Also remove the license-gate refusal in
   `SELECT value FROM meta WHERE key = 'labels_failed'` (JSON list of INN
   names) — in the validated run 159 of 650: mostly vaccines,
   immunoglobulins, fixed-dose combination products, and drugs not
-  marketed in the US. Also note: the label is DailyMed's *first* search
+  marketed in the US. Prodrug/active pairs are deliberately not aliased
+  either: carbimazole is NOT mapped to methimazole (a prodrug with
+  different potency and dosing), so carbimazole appears in
+  `labels_failed` rather than carrying the wrong label. Also note: the
+  label is DailyMed's *first* search
   hit for the name, which can be a combination product (e.g. the
   "acetaminophen" hit is a codeine-combination label); treat label text
   as reference, not gospel — the per-page disclaimer says the same.
