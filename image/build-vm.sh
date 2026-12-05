@@ -119,6 +119,10 @@ create_overlay() {
     fi
     qemu-img create -f qcow2 -b "${BASE_IMAGE}" -F qcow2 "${VM_DISK}" >/dev/null
     qemu-img resize "${VM_DISK}" "${VM_DISK_SIZE}" >/dev/null
+    # A fresh overlay generates fresh guest host keys on first boot; drop the
+    # per-VM known_hosts (used by provision-vm.sh) so the next provision
+    # re-learns them instead of failing host-key verification.
+    rm -f "${VM_DIR}/known_hosts"
     echo "created VM disk: ${VM_DISK} (${VM_DISK_SIZE} overlay on ${DEBIAN_IMAGE})"
 }
 
@@ -153,7 +157,7 @@ boot_vm() {
     fi
     echo
     echo "ssh into the appliance (after cloud-init finishes, ~1 min):"
-    echo "  ssh -i ${SSH_KEY} -p 2222 -o StrictHostKeyChecking=accept-new arca@127.0.0.1"
+    echo "  ssh -i ${SSH_KEY} -p 2222 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=${VM_DIR}/known_hosts arca@127.0.0.1"
     echo "smoke-test the appliance from this host:"
     echo "  HUB_PORT=8081 KIWIX_PORT=8080 ${SCRIPT_DIR}/smoke-test.sh 127.0.0.1"
 }

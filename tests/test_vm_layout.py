@@ -1,8 +1,9 @@
-"""Layout tests for the x86 VM appliance path (VM appliance plan, Task 1).
+"""Layout tests for the x86 VM appliance path (VM appliance plan, Tasks 1-2).
 
-These tests do not boot a VM (that is Task 2's live run); they verify that
-image/build-vm.sh, the cloud-init seed templates, and the smoke test's port
-overrides agree with the VM layout:
+These tests do not boot a VM; they verify that image/build-vm.sh, the
+cloud-init seed templates, image/provision-vm.sh, the guest-side installer
+image/vm/install-in-guest.sh, and the smoke test's port overrides agree with
+the VM layout:
 
     data/vm/arca-vm.qcow2   overlay on the pinned Debian 12 genericcloud base
     data/vm/seed.iso        cloud-init seed rendered from image/vm/*.tmpl
@@ -23,7 +24,11 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 IMAGE_DIR = REPO_ROOT / "image"
 
 BUILD_VM = IMAGE_DIR / "build-vm.sh"
+PROVISION_VM = IMAGE_DIR / "provision-vm.sh"
+INSTALL_IN_GUEST = IMAGE_DIR / "vm" / "install-in-guest.sh"
 SMOKE_TEST = IMAGE_DIR / "smoke-test.sh"
+HUB_UNIT = IMAGE_DIR / "compendium-hub.service"
+KIWIX_UNIT = IMAGE_DIR / "kiwix-serve.service"
 USER_DATA_TMPL = IMAGE_DIR / "vm" / "user-data.tmpl"
 META_DATA_TMPL = IMAGE_DIR / "vm" / "meta-data.tmpl"
 
@@ -127,6 +132,12 @@ def test_build_vm_ssh_key_and_stop_path():
     assert "pidfile" in stop.lower() or "PIDFILE" in stop
     assert "monitor" in stop.lower() or "MONITOR" in stop
 
+    # A fresh overlay means fresh guest host keys: the per-VM known_hosts
+    # (used by provision-vm.sh) must be dropped so the next provision
+    # re-learns them instead of failing host-key verification.
+    overlay = text.split("create_overlay()", 1)[1].split("\n}", 1)[0]
+    assert "known_hosts" in overlay
+
 
 def test_cloud_init_templates_create_arca_user():
     for path in (USER_DATA_TMPL, META_DATA_TMPL):
@@ -158,3 +169,180 @@ def test_smoke_test_honors_port_overrides_with_same_defaults():
     # The override values are actually used to build the request URLs.
     assert "${HUB_PORT}" in text.split('HUB_PORT="${HUB_PORT:-80}"', 1)[1]
     assert "${KIWIX_PORT}" in text.split('KIWIX_PORT="${KIWIX_PORT:-8080}"', 1)[1]
+
+
+# --- Task 2: provisioning + guest installer ---------------------------------
+
+
+def test_provision_vm_script_syntax_strict_mode_and_args():
+    assert PROVISION_VM.is_file(), "missing image/provision-vm.sh"
+    assert os.access(PROVISION_VM, os.X_OK), "provision-vm.sh is not executable"
+    bash_syntax_ok(PROVISION_VM)
+    text = PROVISION_VM.read_text(encoding="utf-8")
+
+    assert "set -euo pipefail" in text
+
+    # Optional content-dir override, defaulting to the pipeline output dir.
+    assert "--content-dir" in text
+
+    # Connects to Task 1's VM: key data/vm/ssh_key, arca@127.0.0.1:2222.
+    assert "ssh_key" in text
+    assert "2222" in text
+    assert "arca@" in text
+
+    # Host keys live in a per-VM known_hosts under data/vm/, NOT the
+    # operator's ~/.ssh/known_hosts: every fresh VM build regenerates the
+    # guest host key, and a shared known_hosts would hard-fail the next
+    # provision with "REMOTE HOST IDENTIFICATION HAS CHANGED" (seen live).
+    assert "UserKnownHostsFile" in text
+
+    # Pushes the wheel, the content, the guest installer, and the units.
+    assert "dist/" in text or "compendium-*-py3-none-any.whl" in text
+    assert "formulary.db" in text
+    assert "install-in-guest.sh" in text
+    assert "compendium-hub.service" in text
+    assert "kiwix-serve.service" in text
+
+    # Re-provision must not re-copy the ~2.2 GiB of ZIMs: the copy step
+    # compares sizes against what a previous run already INSTALLED under
+    # /opt/compendium (the installer moves content out of the staging dir).
+    assert "/opt/compendium/zims/" in text
+    assert "/opt/compendium/formulary.db" in text
+
+
+def test_provision_vm_gates_on_cloud_init_before_installing():
+    text = PROVISION_VM.read_text(encoding="utf-8")
+
+    # Review Focus 2: cloud-init must be finished before any provisioning.
+    assert "cloud-init status --wait" in text, (
+        "provision-vm.sh must gate on `cloud-init status --wait`"
+    )
+
+    # ssh itself comes up asynchronously after boot: a bounded retry loop
+    # (not a single shot, not an infinite wait).
+    assert re.search(r"^(wait_for_ssh|wait_for_cloud_init)\(\)", text, re.MULTILINE)
+    wait_section = text.split("wait_for_ssh()", 1)[1]
+    assert re.search(r"for .* in .*seq|while .* -lt|attempt", wait_section), (
+        "wait_for_ssh must be a bounded retry loop"
+    )
+
+    # The gate runs before anything is copied or installed: the main flow at
+    # the bottom of the script calls the phases in pipeline order, with the
+    # cloud-init gate ahead of the payload copy and the guest installer.
+    for func in ("copy_payload", "run_installer"):
+        assert re.search(rf"^{func}\(\)", text, re.MULTILINE), (
+            f"provision-vm.sh is missing phase function {func}()"
+        )
+    main_flow = text[text.rindex("wait_for_ssh") :]
+    assert (
+        main_flow.index("wait_for_cloud_init")
+        < main_flow.index("copy_payload")
+        < main_flow.index("run_installer")
+    ), (
+        "main flow must be: wait_for_ssh, wait_for_cloud_init, copy_payload, run_installer"
+    )
+
+
+def test_install_in_guest_syntax_strict_mode_idempotent():
+    assert INSTALL_IN_GUEST.is_file(), "missing image/vm/install-in-guest.sh"
+    assert os.access(INSTALL_IN_GUEST, os.X_OK), "install-in-guest.sh not executable"
+    bash_syntax_ok(INSTALL_IN_GUEST)
+    text = INSTALL_IN_GUEST.read_text(encoding="utf-8")
+
+    assert "set -euo pipefail" in text
+    # Runs as root inside the guest (via the arca user's sudo).
+    assert "EUID" in text or "id -u" in text
+    # Idempotent user creation (safe to re-run the whole installer).
+    assert re.search(r"getent passwd|id -u", text), (
+        "compendium user creation must be guarded for idempotency"
+    )
+
+    # Re-runs must tolerate content already installed by a previous run
+    # (provision-vm.sh skips re-copying it): payload-or-installed fallback.
+    assert "already installed" in text
+
+
+def test_install_in_guest_kiwix_x86_pin_matches_build_vm():
+    text = INSTALL_IN_GUEST.read_text(encoding="utf-8")
+    build = BUILD_VM.read_text(encoding="utf-8")
+
+    # The x86_64 kiwix pin lives in the guest installer and must be a real
+    # 64-hex sha256 that matches the tarball build-vm.sh downloaded.
+    match = re.search(r'^KIWIX_X86_SHA256="([0-9a-f]{64})"', text, re.MULTILINE)
+    assert match, "install-in-guest.sh must pin KIWIX_X86_SHA256 (64 hex)"
+    build_pin = re.search(r'^KIWIX_TOOLS_SHA256="([0-9a-f]{64})"', build, re.MULTILINE)
+    assert build_pin and match.group(1) == build_pin.group(1), (
+        "guest kiwix pin must equal build-vm.sh's verified tarball sha256"
+    )
+
+    # The copied tarball is re-verified inside the guest before install.
+    assert "sha256sum -c" in text
+    # Both kiwix binaries land where the kiwix-serve unit expects them.
+    assert "/usr/local/bin" in text
+    assert "kiwix-serve" in text and "kiwix-manage" in text
+
+
+def test_install_in_guest_layout_matches_units():
+    text = INSTALL_IN_GUEST.read_text(encoding="utf-8")
+    hub_unit = HUB_UNIT.read_text(encoding="utf-8")
+    kiwix_unit = KIWIX_UNIT.read_text(encoding="utf-8")
+
+    # Normalize ${APP_DIR} references so the checks below see the real paths.
+    app_dir = re.search(r'^APP_DIR="([^"]+)"', text, re.MULTILINE)
+    assert app_dir, "install-in-guest.sh must define APP_DIR"
+    norm = text.replace("${APP_DIR}", app_dir.group(1))
+
+    # Content layout the units reference.
+    assert "/opt/compendium/formulary.db" in hub_unit
+    assert f"{app_dir.group(1)}/formulary.db" in norm
+    assert f"{app_dir.group(1)}/zims" in norm
+    assert "/opt/compendium/library.xml" in kiwix_unit
+    assert "library.xml" in norm
+
+    # The venv the installer creates must be exactly the one the hub unit's
+    # ExecStart runs (reconciliation point: Pi unit vs Debian guest).
+    exec_start = re.search(r"^ExecStart=(\S+)", hub_unit, re.MULTILINE)
+    assert exec_start, "hub unit has no ExecStart"
+    venv_python = exec_start.group(1)  # e.g. /opt/compendium/venv/bin/python
+    venv_dir = str(Path(venv_python).parent.parent)
+    norm_with_venv = norm.replace(
+        "${VENV_DIR}", re.search(r'^VENV_DIR="([^"]+)"', norm, re.MULTILINE).group(1)
+    )
+    assert venv_dir in norm_with_venv, (
+        f"installer must create the venv at {venv_dir} (hub unit ExecStart)"
+    )
+
+    # kiwix-manage rebuilds the catalog from the installed ZIMs.
+    assert "kiwix-manage" in norm and " add " in norm
+
+
+def test_unit_reconciliation_via_dropin_not_unit_edits():
+    # The Pi units stay untouched (test_image_layout.py pins them); the VM
+    # adapts them with a drop-in that overrides COMPENDIUM_HOST so the hub's
+    # kiwix links resolve from the operator's browser on the host.
+    text = INSTALL_IN_GUEST.read_text(encoding="utf-8")
+
+    hub_unit = HUB_UNIT.read_text(encoding="utf-8")
+    assert "Environment=COMPENDIUM_HOST=compendium.local" in hub_unit, (
+        "hub unit's Pi default must remain untouched"
+    )
+    # Optional Pi bootfs override must be '-'-prefixed (absent on Debian).
+    assert "EnvironmentFile=-/boot/firmware/" in hub_unit
+
+    # The drop-in: compendium-hub.service.d/*.conf setting localhost.
+    assert "compendium-hub.service.d" in text
+    assert "COMPENDIUM_HOST=localhost" in text
+
+    # Both units are installed, enabled, and (re)started.
+    assert "/etc/systemd/system" in text
+    assert "daemon-reload" in text
+    assert re.search(r"systemctl enable", text)
+    assert re.search(r"systemctl (restart|start)", text)
+
+
+def test_provision_vm_final_health_check_on_forwarded_ports():
+    text = PROVISION_VM.read_text(encoding="utf-8")
+    # After the guest installer finishes, the host-side script confirms the
+    # services answer through the localhost forwards.
+    assert "8080" in text and "8081" in text
+    assert "curl" in text

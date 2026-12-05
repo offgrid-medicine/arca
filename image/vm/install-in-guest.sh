@@ -1,0 +1,239 @@
+#!/usr/bin/env bash
+# Guest-side installer for the ARCA x86 VM appliance. Runs INSIDE the VM as
+# root (image/provision-vm.sh invokes it via the arca user's passwordless
+# sudo). Idempotent: safe to re-run to pick up a new wheel or content.
+#
+# Usage: install-in-guest.sh <payload-dir>
+#   <payload-dir> contains everything provision-vm.sh copied over:
+#     compendium-*-py3-none-any.whl            (uv build output)
+#     formulary.db                             (pipeline db-build stage)
+#     wikipedia_en_medicine_*.zim              (pipeline fetch-zim stage)
+#     wikipedia_es_medicine_*.zim
+#     kiwix-tools_linux-x86_64-3.8.2.tar.gz    (sha256-verified by build-vm.sh)
+#     compendium-hub.service, kiwix-serve.service
+#
+# Debian 12 ships Python 3.11 but the compendium wheel requires >=3.12, so
+# the venv uses a uv-managed CPython 3.12 under /opt/compendium/python (uv
+# verifies its own python downloads; the uv tarball itself is pinned below).
+# The Pi systemd units are installed verbatim; the VM-only difference
+# (COMPENDIUM_HOST=localhost, since the operator browses from the host
+# through the port forward) is a drop-in, not a unit edit.
+
+set -euo pipefail
+
+# --- Pinned versions (bump deliberately, then re-test the whole pipeline) ---
+# kiwix-tools x86_64 tarball, copied in by provision-vm.sh. This MUST equal
+# KIWIX_TOOLS_SHA256 in image/build-vm.sh (which verified the download on the
+# host); it is re-verified here before anything is installed from it.
+KIWIX_X86_SHA256="b0ae98dd344aa0469a15ab42feff6d5aafb79541a82fb4e2647c74b073123815"
+# uv standalone binary (github.com/astral-sh/uv releases), used to install a
+# managed CPython 3.12 and to create/populate the venv. To bump: take the
+# newest tag from https://github.com/astral-sh/uv/releases and record
+# `curl -fL <tarball-url> | sha256sum` below.
+UV_VERSION="0.13.13"
+UV_TARBALL="uv-x86_64-unknown-linux-gnu.tar.gz"
+UV_URL="https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/${UV_TARBALL}"
+UV_SHA256="f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9"
+# Managed CPython minor version for the venv (wheel requires-python >=3.12).
+PYTHON_VERSION="3.12"
+# --- End pins ---------------------------------------------------------------
+
+APP_USER="compendium"
+APP_DIR="/opt/compendium"
+VENV_DIR="/opt/compendium/venv"
+PYTHON_INSTALL_DIR="/opt/compendium/python"
+
+WORK_DIR=""
+
+log() {
+    echo "[install-in-guest] $*"
+}
+
+die() {
+    echo "[install-in-guest] ERROR: $*" >&2
+    exit 1
+}
+
+preflight() {
+    [[ "${EUID}" -eq 0 ]] || die "must run as root (provision-vm.sh uses sudo)"
+    local payload="$1"
+    [[ -d "${payload}" ]] || die "payload dir not found: ${payload}"
+    local missing=0 f
+    for f in compendium-hub.service kiwix-serve.service; do
+        if [[ ! -f "${payload}/${f}" ]]; then
+            echo "preflight: missing payload file: ${f}" >&2
+            missing=1
+        fi
+    done
+    compgen -G "${payload}/compendium-*-py3-none-any.whl" >/dev/null || {
+        echo "preflight: missing payload file: compendium-*-py3-none-any.whl" >&2
+        missing=1
+    }
+    # Content may be in the payload (first run) or already installed by a
+    # previous run (provision-vm.sh skips re-copying it).
+    if [[ ! -f "${payload}/formulary.db" && ! -f "${APP_DIR}/formulary.db" ]]; then
+        echo "preflight: no formulary.db in payload or ${APP_DIR}" >&2
+        missing=1
+    fi
+    if ! compgen -G "${payload}/wikipedia_*_medicine_*.zim" >/dev/null &&
+        ! compgen -G "${APP_DIR}/zims/wikipedia_*_medicine_*.zim" >/dev/null; then
+        echo "preflight: no ZIMs in payload or ${APP_DIR}/zims" >&2
+        missing=1
+    fi
+    compgen -G "${payload}/kiwix-tools_linux-x86_64-*.tar.gz" >/dev/null || {
+        echo "preflight: missing payload file: kiwix-tools x86_64 tarball" >&2
+        missing=1
+    }
+    ((missing == 0)) || exit 1
+    WORK_DIR="$(mktemp -d)"
+}
+
+install_packages() {
+    log "installing apt packages (curl, ca-certificates)"
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    apt-get install -y -qq curl ca-certificates
+}
+
+install_kiwix() {
+    local payload="$1"
+    local tarball
+    tarball="$(compgen -G "${payload}/kiwix-tools_linux-x86_64-*.tar.gz" | head -n1)"
+
+    log "verifying kiwix-tools tarball sha256"
+    echo "${KIWIX_X86_SHA256}  ${tarball}" | sha256sum -c -
+
+    log "installing kiwix-serve + kiwix-manage to /usr/local/bin"
+    tar -xzf "${tarball}" -C "${WORK_DIR}"
+    local kiwix_dir
+    kiwix_dir="${WORK_DIR}/$(basename "${tarball}" .tar.gz)"
+    install -m 0755 "${kiwix_dir}/kiwix-serve" /usr/local/bin/kiwix-serve
+    install -m 0755 "${kiwix_dir}/kiwix-manage" /usr/local/bin/kiwix-manage
+
+    /usr/local/bin/kiwix-serve --version >/dev/null ||
+        die "kiwix-serve --version failed; the installed binary does not run"
+}
+
+install_uv() {
+    # uv --version prints e.g. "uv 0.13.13 (0f1b2107a 2025-11-01)" — prefix match
+    if command -v uv >/dev/null 2>&1 &&
+        [[ "$(uv --version)" == "uv ${UV_VERSION}"* ]]; then
+        log "uv ${UV_VERSION} already installed"
+        return
+    fi
+    log "installing uv ${UV_VERSION}"
+    curl -fL --retry 3 -o "${WORK_DIR}/${UV_TARBALL}" "${UV_URL}"
+    echo "${UV_SHA256}  ${WORK_DIR}/${UV_TARBALL}" | sha256sum -c -
+    tar -xzf "${WORK_DIR}/${UV_TARBALL}" -C "${WORK_DIR}"
+    install -m 0755 "${WORK_DIR}/uv-x86_64-unknown-linux-gnu/uv" /usr/local/bin/uv
+}
+
+install_python() {
+    # Managed CPython lives under /opt/compendium/python so the `compendium`
+    # service user can read it (uv's default would be root's home).
+    export UV_PYTHON_INSTALL_DIR="${PYTHON_INSTALL_DIR}"
+    log "installing managed CPython ${PYTHON_VERSION} into ${PYTHON_INSTALL_DIR}"
+    uv python install "${PYTHON_VERSION}"
+}
+
+create_user() {
+    if getent passwd "${APP_USER}" >/dev/null; then
+        log "user ${APP_USER} already exists"
+        return
+    fi
+    log "creating service user ${APP_USER}"
+    useradd --system --home-dir "${APP_DIR}" --shell /usr/sbin/nologin "${APP_USER}"
+}
+
+install_app() {
+    local payload="$1"
+    log "installing compendium wheel into ${VENV_DIR}"
+    mkdir -p "${APP_DIR}"
+    export UV_PYTHON_INSTALL_DIR="${PYTHON_INSTALL_DIR}"
+    if [[ ! -x "${VENV_DIR}/bin/python" ]]; then
+        uv venv "${VENV_DIR}" --python "${PYTHON_VERSION}" \
+            --python-preference only-managed
+    fi
+    local wheels=("${payload}"/compendium-*-py3-none-any.whl)
+    uv pip install --python "${VENV_DIR}/bin/python" \
+        --reinstall-package compendium "${wheels[@]}"
+}
+
+install_content() {
+    local payload="$1"
+    log "installing content into ${APP_DIR}"
+    mkdir -p "${APP_DIR}/zims"
+    # move (not copy): the payload and /opt/compendium share the rootfs, and
+    # the ZIMs are ~2.2 GiB — duplicating them would strain the 8 GiB disk.
+    # Content already installed by a previous run (not re-copied by
+    # provision-vm.sh) is kept as-is.
+    if [[ -f "${payload}/formulary.db" ]]; then
+        mv -f "${payload}/formulary.db" "${APP_DIR}/formulary.db"
+    else
+        log "  = formulary.db (already installed)"
+    fi
+    local zim
+    for zim in "${payload}"/wikipedia_*_medicine_*.zim; do
+        # unmatched glob = no ZIMs in payload (already installed): skip
+        [[ -e "${zim}" ]] || continue
+        log "  + $(basename "${zim}")"
+        mv -f "${zim}" "${APP_DIR}/zims/"
+    done
+    if ! compgen -G "${APP_DIR}/zims/*.zim" >/dev/null; then
+        die "no ZIMs in ${APP_DIR}/zims after content install"
+    fi
+
+    log "building kiwix library catalog"
+    rm -f "${APP_DIR}/library.xml"
+    for zim in "${APP_DIR}"/zims/*.zim; do
+        /usr/local/bin/kiwix-manage "${APP_DIR}/library.xml" add "${zim}"
+    done
+
+    chown -R "${APP_USER}:${APP_USER}" "${APP_DIR}"
+}
+
+install_units() {
+    local payload="$1"
+    log "installing systemd units (Pi units verbatim + VM drop-in)"
+    install -m 0644 "${payload}/kiwix-serve.service" \
+        "${payload}/compendium-hub.service" /etc/systemd/system/
+
+    # VM reconciliation: the hub's kiwix links must resolve from the
+    # operator's browser on the HOST (via the 8080 forward), not from a LAN
+    # client — so COMPENDIUM_HOST=localhost here. Drop-in, not a unit edit:
+    # the Pi units keep their mDNS default for real appliances.
+    mkdir -p /etc/systemd/system/compendium-hub.service.d
+    cat >/etc/systemd/system/compendium-hub.service.d/compendium-host.conf <<'EOF'
+[Service]
+Environment=COMPENDIUM_HOST=localhost
+EOF
+
+    systemctl daemon-reload
+    systemctl enable kiwix-serve.service compendium-hub.service
+    # restart (not just start) so re-provisioning picks up the new install
+    systemctl restart kiwix-serve.service compendium-hub.service
+}
+
+cleanup() {
+    local payload="$1"
+    # Content was moved out; what remains is the wheel, the kiwix tarball,
+    # and the units — safe to drop.
+    rm -rf "${payload}" "${WORK_DIR}"
+}
+
+main() {
+    local payload="${1:?usage: install-in-guest.sh <payload-dir>}"
+    preflight "${payload}"
+    install_packages
+    install_kiwix "${payload}"
+    install_uv
+    install_python
+    create_user
+    install_app "${payload}"
+    install_content "${payload}"
+    install_units "${payload}"
+    cleanup "${payload}"
+    log "done"
+}
+
+main "$@"
