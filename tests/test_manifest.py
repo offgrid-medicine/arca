@@ -1,6 +1,10 @@
+from pathlib import Path
+
 import pytest
 
 from compendium.manifest import ManifestError, load_manifest
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 LICENSES_YAML = """\
 cc-by-sa-4.0:
@@ -158,3 +162,22 @@ sources:
     )
     with pytest.raises(ManifestError, match="typo-source"):
         load_manifest(manifest_path, licenses_path)
+
+
+def test_repo_manifest_loads():
+    # The repo's real manifest.yaml must pass the license gate in
+    # licenses.yaml with all expected pilot sources present.
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    expected = {
+        "who-eml-en",
+        "wikidata-inn-es",
+        "dailymed-labels",
+        "wikipedia-en-medicine",
+        "wikipedia-es-medicine",
+        "hesperian-guides",
+    }
+    assert expected <= set(by_name)
+    assert all(source.redistributable for source in sources)
+    # Hesperian stays a placeholder until redistribution permission (R7).
+    assert by_name["hesperian-guides"].placeholder is True

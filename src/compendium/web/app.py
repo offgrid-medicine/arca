@@ -13,6 +13,7 @@ import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
@@ -308,7 +309,7 @@ def create_app(db_path: Path, kiwix_base_url: str = "http://localhost:8080") -> 
                 "request": request,
                 "q": q,
                 "results": results,
-                "toggle_url": f"/formulary?lang={other}&q={q}",
+                "toggle_url": f"/formulary?lang={other}&q={quote(q, safe='')}",
             }
         )
         return templates.TemplateResponse(request, "search.html", context)

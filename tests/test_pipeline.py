@@ -6,6 +6,7 @@ dir, so the whole manifest → EML parse → ES merge → DailyMed → db build 
 bundle-manifest flow runs hermetically on the Task 3/4 fixtures.
 """
 
+import hashlib
 import json
 import shutil
 import sqlite3
@@ -81,6 +82,10 @@ ACETAMINOPHEN_LABEL = {
     "source_url": "https://dailymed.nlm.nih.gov/dailymed/services/v2/spls/fake-setid.xml",
 }
 
+ZIM_NAME = "wikipedia_en_medicine_maxi_2026-10.zim"
+ZIM_BYTES = b"fake zim payload for hashing"
+ZIM_SHA256 = hashlib.sha256(ZIM_BYTES).hexdigest()
+
 
 @pytest.fixture
 def content_dir(tmp_path, monkeypatch):
@@ -95,6 +100,8 @@ def content_dir(tmp_path, monkeypatch):
     shutil.copyfile(
         FIXTURES / "eeml_sample.html", content / "sources" / "who-eml-en.html"
     )
+    (content / "zims").mkdir()
+    (content / "zims" / ZIM_NAME).write_bytes(ZIM_BYTES)
     cache = content / "cache"
     (cache / "dailymed").mkdir(parents=True)
     (cache / "wikidata_es_labels.json").write_text(json.dumps(ES_CACHE))
@@ -170,11 +177,23 @@ def test_offline_run_builds_db_and_bundle_manifest(content_dir, capsys):
     assert "paracetamol (acetaminophen)" not in failed
     assert "source:who-eml-en" in meta
 
-    # The bundle manifest is also written next to the artifacts.
+    # ZIM source versions record the content sha256 (not the size); a ZIM
+    # reused under --skip-fetch is marked cached but still hashed.
+    assert meta[f"source:{Path(ZIM_NAME).stem}"] == f"sha256:{ZIM_SHA256} (cached)"
+
+    # The bundle manifest is also written next to the artifacts, with the
+    # sha256 and byte size of each artifact recorded separately.
     bundle = json.loads((content / "bundle-manifest.json").read_text())
     assert bundle["within_budget"] is True
     paths = [a["path"] for a in bundle["artifacts"]]
     assert any(p.endswith("formulary.db") for p in paths)
+    zim_entry = next(a for a in bundle["artifacts"] if a["path"].endswith(".zim"))
+    assert zim_entry["sha256"] == ZIM_SHA256
+    assert zim_entry["bytes"] == len(ZIM_BYTES)
+    db_entry = next(
+        a for a in bundle["artifacts"] if a["path"].endswith("formulary.db")
+    )
+    assert len(db_entry["sha256"]) == 64
 
 
 def test_missing_eeml_page_fails_naming_stage(tmp_path, monkeypatch, capsys):
@@ -207,4 +226,7 @@ def test_inn_to_usan_alias_map_is_curated():
     assert INN_TO_USAN["rifampicin"] == "rifampin"
     assert INN_TO_USAN["co-trimoxazole"] == "sulfamethoxazole and trimethoprim"
     assert INN_TO_USAN["lignocaine"] == "lidocaine"
+    # Carbimazole is a prodrug of methimazole, not a synonym: no alias, so
+    # carbimazole lands in labels_failed rather than borrowing the wrong label.
+    assert "carbimazole" not in INN_TO_USAN
     assert 10 <= len(INN_TO_USAN) <= 30

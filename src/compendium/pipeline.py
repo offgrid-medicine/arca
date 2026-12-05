@@ -18,6 +18,7 @@ and ``--skip-zim`` skips the multi-GB ZIM downloads and ZIM builds.
 
 import argparse
 import dataclasses
+import hashlib
 import json
 import sys
 from datetime import UTC, datetime
@@ -29,7 +30,7 @@ from compendium.dailymed import fetch_labels
 from compendium.db import build_formulary_db
 from compendium.eml import MIN_ENTRIES, merge_eml, parse_eeml
 from compendium.esnames import fetch_es_labels
-from compendium.fetch import fetch_source
+from compendium.fetch import FetchResult, fetch_source
 from compendium.manifest import Source, load_manifest
 
 BUDGET_GB = 64.0
@@ -46,7 +47,10 @@ EEML_PAGE_FILENAME = "who-eml-en.html"
 # Labels are fetched under the USAN name but recorded keyed to the EML
 # (INN) name so the db join works. Keep this map small and curated —
 # only true synonyms, never merely similar drugs (e.g. gliclazide is
-# NOT mapped to glipizide).
+# NOT mapped to glipizide). Prodrug/active pairs are deliberately not
+# aliased either: carbimazole is NOT mapped to methimazole (it is a
+# prodrug with different potency and dosing), so carbimazole honestly
+# lands in labels_failed instead of borrowing the wrong label.
 INN_TO_USAN = {
     "paracetamol": "acetaminophen",
     "paracetamol (acetaminophen)": "acetaminophen",
@@ -66,7 +70,6 @@ INN_TO_USAN = {
     "suxamethonium": "succinylcholine",
     "phytomenadione": "phytonadione",
     "desferrioxamine": "deferoxamine",
-    "carbimazole": "methimazole",
     "hyoscine": "scopolamine",
     "amoxicillin + clavulanic acid": "amoxicillin and clavulanate potassium",
     "artemether + lumefantrine": "artemether and lumefantrine",
@@ -160,36 +163,39 @@ def _fetch_eml_page(gate: Source, sources_dir: Path, skip_fetch: bool) -> Path:
     return result.path
 
 
-def _download_zims(sources, zims_dir: Path, skip: bool) -> list[Path]:
+def _download_zims(sources, zims_dir: Path, skip: bool) -> list[FetchResult]:
     zim_sources = [
         s for s in sources if s.fetch_method == "zim-download" and not s.placeholder
     ]
-    paths = []
+    results = []
     for source in zim_sources:
         filename = source.url.rsplit("/", 1)[-1]
         target = zims_dir / filename
-        if skip:
-            if target.is_file():
-                _log(
-                    "fetch-zim",
-                    f"{source.name}: using existing {target} "
-                    f"({_human(target.stat().st_size)}; not re-verified)",
-                )
-                paths.append(target)
-            else:
-                _log("fetch-zim", f"{source.name}: skipped (--skip-fetch/--skip-zim)")
-            continue
         # Fetch under the ZIM's own filename so the cache check in
         # fetch_source finds it on reruns.
         fetch_src = dataclasses.replace(source, name=filename)
+        if skip:
+            if target.is_file():
+                # fetch_source's cache path only hashes the existing file;
+                # no network happens under --skip-fetch/--skip-zim.
+                result = fetch_source(fetch_src, zims_dir)
+                _log(
+                    "fetch-zim",
+                    f"{source.name}: using existing {result.path} "
+                    f"(sha256:{result.sha256[:12]}, {_human(result.bytes)})",
+                )
+                results.append(result)
+            else:
+                _log("fetch-zim", f"{source.name}: skipped (--skip-fetch/--skip-zim)")
+            continue
         result = fetch_source(fetch_src, zims_dir)
         _log(
             "fetch-zim",
             f"{source.name} sha256:{result.sha256[:12]} -> {result.path} "
             f"({_human(result.bytes)})",
         )
-        paths.append(result.path)
-    return paths
+        results.append(result)
+    return results
 
 
 def _build_hesperian_zims(manifest_path, licenses_path, zims_dir) -> list[Path]:
@@ -215,18 +221,28 @@ def _build_hesperian_zims(manifest_path, licenses_path, zims_dir) -> list[Path]:
     return built
 
 
+def _sha256_file(path: Path) -> str:
+    hasher = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
 def _write_bundle_manifest(
     content_dir: Path,
     artifacts: list[Path],
     source_versions: dict[str, str],
     budget_gb: float,
+    digests: dict[Path, str] | None = None,
 ) -> bool:
     entries = []
     total = 0
     for path in artifacts:
         size = path.stat().st_size
         total += size
-        entries.append({"path": str(path), "bytes": size})
+        digest = (digests or {}).get(path) or _sha256_file(path)
+        entries.append({"path": str(path), "bytes": size, "sha256": digest})
 
     budget_bytes = int(budget_gb * 1024**3)
     within = total <= budget_bytes
@@ -288,7 +304,7 @@ def run_pipeline(args) -> int:
     )
 
     # --- fetch-zim (Wikipedia ZIMs) ---
-    zim_paths = _stage(
+    zim_results = _stage(
         "fetch-zim",
         lambda: _download_zims(active, zims_dir, skip=args.skip_fetch or args.skip_zim),
     )
@@ -338,12 +354,9 @@ def run_pipeline(args) -> int:
             f"DailyMed v2 {today}, {len(labels)} labels, {len(labels_failed)} failed"
         ),
     }
-    for zim_path in zim_paths:
-        source_versions[zim_path.stem] = (
-            f"{_human(zim_path.stat().st_size)}"
-            if not args.skip_fetch and not args.skip_zim
-            else f"{_human(zim_path.stat().st_size)} (cached)"
-        )
+    cached_suffix = " (cached)" if args.skip_fetch or args.skip_zim else ""
+    for result in zim_results:
+        source_versions[result.path.stem] = f"sha256:{result.sha256}{cached_suffix}"
     db_path = content_dir / "formulary.db"
     db_path.unlink(missing_ok=True)  # rebuild from scratch
     _stage(
@@ -370,11 +383,12 @@ def run_pipeline(args) -> int:
         _log("zim-build", "Hesperian ZIM build skipped (placeholder or --skip-zim)")
 
     # --- bundle manifest ---
-    artifacts = [db_path, *zim_paths, *hesperian_zims]
+    artifacts = [db_path, *[r.path for r in zim_results], *hesperian_zims]
+    digests = {r.path: r.sha256 for r in zim_results}
     within = _stage(
         "bundle",
         lambda: _write_bundle_manifest(
-            content_dir, artifacts, source_versions, args.budget_gb
+            content_dir, artifacts, source_versions, args.budget_gb, digests
         ),
     )
     if not within:

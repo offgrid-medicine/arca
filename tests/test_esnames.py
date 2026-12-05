@@ -98,6 +98,62 @@ def test_chunk_delay_between_requests(tmp_path, monkeypatch):
     assert sleeps == [7.0]
 
 
+def empty_transport(request):
+    # A "successful" SPARQL response with zero bindings (observed from
+    # Wikidata under load): must not clobber a good cache.
+    return httpx.Response(200, json={"results": {"bindings": []}})
+
+
+def test_empty_successful_response_keeps_cache(tmp_path):
+    seeded = fetch_es_labels(
+        DRUG_NAMES, tmp_path, transport=httpx.MockTransport(fixture_transport)
+    )
+    assert seeded == EXPECTED
+
+    # An empty-but-successful fresh response falls back to the cache...
+    mapping = fetch_es_labels(
+        DRUG_NAMES, tmp_path, transport=httpx.MockTransport(empty_transport)
+    )
+    assert mapping == EXPECTED
+    # ...and the cache file is NOT overwritten with the empty mapping.
+    cache_file = tmp_path / "wikidata_es_labels.json"
+    assert json.loads(cache_file.read_text()) == EXPECTED
+
+
+def test_smaller_fresh_response_merges_with_cache(tmp_path):
+    # Cache holds a full earlier run...
+    seeded = fetch_es_labels(
+        DRUG_NAMES, tmp_path, transport=httpx.MockTransport(fixture_transport)
+    )
+    assert seeded == EXPECTED
+
+    # ...a later run answers with only one name (fresh wins per key, the
+    # rest of the cache is kept).
+    def partial_transport(request):
+        return httpx.Response(
+            200,
+            json={
+                "results": {
+                    "bindings": [
+                        {
+                            "enLabel": {"value": "abacavir"},
+                            "esLabel": {"value": "abacavir (nuevo)"},
+                        }
+                    ]
+                }
+            },
+        )
+
+    mapping = fetch_es_labels(
+        DRUG_NAMES, tmp_path, transport=httpx.MockTransport(partial_transport)
+    )
+    assert mapping["abacavir"] == "abacavir (nuevo)"
+    for name, es in EXPECTED.items():
+        if name != "abacavir":
+            assert mapping[name] == es
+    assert json.loads((tmp_path / "wikidata_es_labels.json").read_text()) == mapping
+
+
 def test_429_is_retried_with_retry_after(tmp_path, monkeypatch):
     sleeps = []
     monkeypatch.setattr("compendium.esnames.time.sleep", sleeps.append)

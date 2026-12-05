@@ -45,9 +45,18 @@ def fetch_es_labels(
     cache_dir = Path(cache_dir)
     cache_path = cache_dir / CACHE_FILENAME
     try:
-        mapping = _query_wikidata(drug_names, transport)
+        fresh = _query_wikidata(drug_names, transport)
     except (httpx.HTTPError, OSError, ValueError, KeyError, TypeError):
         return _read_cache(cache_path)
+    cached = _read_cache(cache_path)
+    # An empty-but-successful response (Wikidata hiccup) must not clobber
+    # a good cache: fall back to the cached mapping instead.
+    if drug_names and not fresh:
+        return cached
+    # A fresh mapping smaller than the cache (partial answer, truncated
+    # result) is merged over the cache rather than replacing it; fresh
+    # values win per key.
+    mapping = {**cached, **fresh} if len(fresh) < len(cached) else fresh
     try:
         cache_dir.mkdir(parents=True, exist_ok=True)
         cache_path.write_text(json.dumps(mapping, indent=2, sort_keys=True) + "\n")

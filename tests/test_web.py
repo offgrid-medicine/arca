@@ -20,6 +20,7 @@ SOURCE_VERSIONS = {"eeml": "23rd", "dailymed": "2026-12"}
 
 ACETAMINOPHEN_ID = 1
 OBSCUREDRUG_ID = 2
+COMBO_DRUG_ID = 3
 
 
 def make_drug(**overrides):
@@ -63,6 +64,14 @@ def db_path(tmp_path):
             forms=[],
             notes="WHO note.",
             translation_status="missing-es",
+        ),
+        make_drug(
+            name_en="amoxicillin + clavulanic acid",
+            name_es="amoxicilina + ácido clavulánico",
+            section="6.2 Antibacterials",
+            forms=[],
+            notes=None,
+            translation_status="source-es",
         ),
     ]
     path = tmp_path / "formulary.db"
@@ -139,6 +148,24 @@ def test_missing_es_label_visible(client):
     # source-es drugs get their own badge
     source_es = client.get(f"/drug/{ACETAMINOPHEN_ID}", params={"lang": "en"})
     assert "badge-source-es" in source_es.text
+
+
+def test_language_toggle_preserves_query_with_special_characters(client):
+    # '+' and '&' in a search query must survive the language toggle:
+    # the toggle URL has to URL-encode q, not paste it raw.
+    q = "amoxicillin + clavulanic acid"
+    page = client.get("/formulary", params={"q": q, "lang": "en"})
+    assert page.status_code == 200
+    assert f"/drug/{COMBO_DRUG_ID}" in page.text
+
+    match = re.search(r'href="(/formulary\?[^"]*)"', page.text)
+    assert match, "no language toggle link on the search page"
+    toggle = match.group(1).replace("&amp;", "&")
+    assert "%2B" in toggle, f"query not URL-encoded in toggle URL: {toggle}"
+
+    followed = client.get(toggle)
+    assert followed.status_code == 200
+    assert f"/drug/{COMBO_DRUG_ID}" in followed.text
 
 
 def test_drug_page_shows_disclaimer_and_trained_warning(client):
