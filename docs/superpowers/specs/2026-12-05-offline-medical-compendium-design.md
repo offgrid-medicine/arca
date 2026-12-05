@@ -47,6 +47,12 @@ Spanish and English are the only required languages for now.
   Each school is sequenced (module N unlocks the concepts module N+1
   assumes), references the compendium's own content, and ends in
   competency checklists a supervisor can sign off against.
+- **Beyond clinical medicine**: public health, emergency management,
+  civil defense, and community-level resources — everything medical,
+  administrative, and public-sector staff need to know for unforeseen
+  circumstances. Training, knowledge, and information are the backbone
+  of the whole system; resiliency of a complete medical system of any
+  scale is the goal.
 - Drug manufacturing section focused on **compounding and small-scale
   formulation** from existing APIs/precursors (WHO extemporaneous
   preparation guidance, pharmacopeial methods). Synthesis of active
@@ -232,6 +238,25 @@ regardless of whether it arrives via HTTP, torrent, or archive.org.
   with rollback, designed to be updated by non-technical staff. Sites
   with intermittent connectivity may optionally pull delta updates over
   LAN/WAN, but nothing requires it.
+
+## Future complementary projects (explicitly not this project)
+
+Ideas raised during design, recorded so they aren't lost, each needing
+its own brainstorm/spec when picked up:
+
+- **Offline LMS "university"**: serve the schools through a LAN/WLAN
+  learning platform with enrollment, progress tracking, and assessments,
+  fully off-grid (no ISP uplink). Candidate platforms: Kolibri
+  (purpose-built for offline learning), Moodle/MoodleBox. The compendium
+  appliance is the same hardware pattern; content cross-links both ways.
+- **Open-source EMR/HIS**: OpenMRS or GNU Health for patient records and
+  hospital operations, integrated with (but separate from) the
+  compendium. The compendium remains the library, never the record
+  system.
+- **Topic expansion beyond medicine**: public-health administration,
+  emergency management, civil defense, community resilience resources —
+  partially folded into this project's goals; deeper coverage may split
+  into its own content project.
 
 ## Left to the builder
 
