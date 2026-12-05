@@ -12,6 +12,18 @@ import yaml
 
 FETCH_METHODS = {"http", "zim-download"}
 
+SOURCE_KEYS = {
+    "name",
+    "license",
+    "url",
+    "languages",
+    "tiers",
+    "fetch_method",
+    "expected_sha256",
+    "redistributable",
+    "placeholder",
+}
+
 
 class ManifestError(Exception):
     """A manifest or license-allowlist violation."""
@@ -27,6 +39,9 @@ class Source:
     fetch_method: str  # "http" | "zim-download"
     expected_sha256: str | None
     redistributable: bool
+    # True marks an entry whose content does not yet match its declared
+    # metadata (e.g. wrong language); later tasks must replace or resolve it.
+    placeholder: bool = False
 
 
 def load_manifest(path: Path, licenses_path: Path) -> list[Source]:
@@ -69,6 +84,10 @@ def _parse_source(entry: object, allowed: set[str]) -> Source:
     def fail(reason: str) -> ManifestError:
         return ManifestError(f"source {name!r}: {reason}")
 
+    unknown = set(entry) - SOURCE_KEYS
+    if unknown:
+        raise fail(f"unknown keys: {sorted(unknown)}")
+
     license_key = entry.get("license")
     if license_key is None:
         raise fail("missing 'license' key")
@@ -100,6 +119,9 @@ def _parse_source(entry: object, allowed: set[str]) -> Source:
     expected_sha256 = entry.get("expected_sha256")
     if expected_sha256 is not None and not isinstance(expected_sha256, str):
         raise fail("'expected_sha256' must be a string or null")
+    placeholder = entry.get("placeholder", False)
+    if not isinstance(placeholder, bool):
+        raise fail("'placeholder' must be a boolean")
 
     return Source(
         name=name,
@@ -110,4 +132,5 @@ def _parse_source(entry: object, allowed: set[str]) -> Source:
         fetch_method=fetch_method,
         expected_sha256=expected_sha256,
         redistributable=True,
+        placeholder=placeholder,
     )

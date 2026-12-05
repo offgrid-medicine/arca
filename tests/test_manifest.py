@@ -112,3 +112,49 @@ sources:
     )
     with pytest.raises(ManifestError, match="read-only-source"):
         load_manifest(manifest_path, licenses_path)
+
+
+def test_placeholder_flag(tmp_path):
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: placeholder-source
+    license: cc-by-sa-4.0
+    url: https://example.com/english-only.zip
+    languages: [es]
+    tiers: [3]
+    fetch_method: http
+    redistributable: true
+    placeholder: true
+  - name: real-source
+    license: cc-by-sa-4.0
+    url: https://example.com/data.zip
+    languages: [en]
+    tiers: [3]
+    fetch_method: http
+    redistributable: true
+""",
+    )
+    sources = load_manifest(manifest_path, licenses_path)
+    assert sources[0].placeholder is True
+    assert sources[1].placeholder is False
+
+
+def test_rejects_unknown_key(tmp_path):
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: typo-source
+    license: cc-by-sa-4.0
+    url: https://example.com/data.zip
+    languages: [en]
+    tiers: [3]
+    fetch_method: http
+    redistributable: true
+    placeholer: true
+""",
+    )
+    with pytest.raises(ManifestError, match="typo-source"):
+        load_manifest(manifest_path, licenses_path)
