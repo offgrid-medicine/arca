@@ -24,20 +24,25 @@ Content lives under `/opt/compendium/`: `formulary.db`, `zims/`, and
 The build machine needs internet, ~10 GB free disk, and Linux with:
 
 - `sudo`, `curl`, `xz`, `uv`
+- `parted`, `e2fsprogs` (`e2fsck`/`resize2fs`) — the image is grown before
+  content is installed; stock Pi OS Lite is too small for the payload
 - `qemu-user-static` + `binfmt-support` (runs arm64 binaries during the build)
 - `zimwriterfs` from https://download.openzim.org/release/zimwriterfs/
 
 Then:
 
 ```sh
-# <content-dir> must contain formulary.db plus the two Wikipedia medicine
-# ZIMs produced by the content pipeline (see manifest.yaml).
+# <content-dir> is the content pipeline's output directory: it must
+# contain formulary.db at the top level and the two Wikipedia medicine
+# ZIMs under zims/ (see manifest.yaml and docs/pilot-runbook.md §1).
 image/build-image.sh <content-dir> compendium.img
 ```
 
-The script verifies every tool and download before touching the image, and
-refuses to ship content whose redistribution license is still pending (see
-`manifest.yaml` / `licenses.yaml`).
+The script verifies every tool and download (the OS image against its
+published checksum, the kiwix-tools tarball against a pinned sha256)
+before touching the image, and refuses to ship content whose
+redistribution license is still pending (see `manifest.yaml` /
+`licenses.yaml`).
 
 ## Flashing the SD card
 
@@ -67,23 +72,27 @@ image/smoke-test.sh compendium.local      # or the appliance IP
 ```
 
 It checks the hub home page, the drug search API (`paracetamol`), the kiwix
-home page, and one real Wikipedia article, and exits non-zero if anything
+home page, the kiwix viewer page (the target of the hub's encyclopedia
+links), and one real Wikipedia article, and exits non-zero if anything
 fails. Run it after first boot and after any reboot or network change.
 
 ## If the encyclopedia links don't work from client machines
 
 The hub builds library links from `COMPENDIUM_HOST` (default
 `compendium.local`). If your network doesn't resolve `.local` names, point
-it at the appliance's IP on the Pi:
+it at the appliance's IP — no shell access needed:
 
-```sh
-sudo systemctl edit compendium-hub
-```
+1. Power off the Pi and put the SD card in any computer.
+2. On the card's **boot partition** (the FAT volume, labelled `bootfs`),
+   create a file named `compendium-host.conf` containing one line:
 
-```ini
-[Service]
-Environment=COMPENDIUM_HOST=192.168.1.50
-```
+   ```
+   COMPENDIUM_HOST=192.168.1.50
+   ```
 
-Then `sudo systemctl restart compendium-hub`. Use a DHCP reservation or
-static IP so the address doesn't change.
+3. Put the card back and boot. The hub reads the file at startup
+   (`EnvironmentFile=-/boot/firmware/compendium-host.conf` in
+   `compendium-hub.service`) and the override wins over the built-in
+   default. Delete the file to return to `compendium.local`.
+
+Use a DHCP reservation or static IP so the address doesn't change.

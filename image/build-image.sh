@@ -4,12 +4,15 @@
 # compendium hub on :80, serving a LAN with zero internet access.
 #
 # Usage: build-image.sh <content-dir> <out-img>
-#   <content-dir> must contain:
-#     formulary.db                        (Task 5)
-#     wikipedia_en_medicine_*.zim         (Task 2)
-#     wikipedia_es_medicine_*.zim         (Task 2)
+#   <content-dir> is the content pipeline's output directory and must contain:
+#     formulary.db                        (pipeline db-build stage)
+#     zims/wikipedia_en_medicine_*.zim    (pipeline fetch-zim stage)
+#     zims/wikipedia_es_medicine_*.zim    (pipeline fetch-zim stage)
+#   A library.xml in the content dir is NOT used: the kiwix catalog is
+#   rebuilt inside the image so its paths point at /opt/compendium/zims.
 #
-# The script downloads Raspberry Pi OS Lite (arm64), loop-mounts it, installs
+# The script downloads Raspberry Pi OS Lite (arm64), grows the image (the
+# content does not fit the stock rootfs), loop-mounts it, installs
 # kiwix-serve (official arm64 release binary), this repo's wheel (into a venv
 # inside the image, via qemu chroot), and the content, then enables the two
 # systemd units. No pi-gen; direct image modification only.
@@ -29,11 +32,19 @@ RASPBIOS_IMG="2026-12-04-raspios-trixie-arm64-lite.img.xz"
 RASPBIOS_URL="https://downloads.raspberrypi.com/raspios_lite_arm64/images/raspios_lite_arm64-${RASPBIOS_IMAGE_DATE}/${RASPBIOS_IMG}"
 # kiwix-tools official release (kiwix-serve + kiwix-manage), arm64 glibc
 # build. To bump: check https://download.kiwix.org/release/kiwix-tools/ for
-# the newest kiwix-tools_linux-aarch64-<version>.tar.gz.
+# the newest kiwix-tools_linux-aarch64-<version>.tar.gz, and record its
+# sha256 (`curl -fL <url> | sha256sum`) in KIWIX_TOOLS_SHA256 below.
 KIWIX_TOOLS_VERSION="3.8.2"
 KIWIX_TOOLS_TARBALL="kiwix-tools_linux-aarch64-${KIWIX_TOOLS_VERSION}.tar.gz"
 KIWIX_TOOLS_URL="https://download.kiwix.org/release/kiwix-tools/${KIWIX_TOOLS_TARBALL}"
+KIWIX_TOOLS_SHA256="a9898fc5363437327350db669bbc03dcc7ecfd498dae727d7184bebe77019514"
 # --- End pins ---------------------------------------------------------------
+
+# How much to grow the image file before mounting. Stock Pi OS Lite leaves
+# only ~1.2-1.5 GB free in the rootfs; the pilot content payload (~2.2 GiB
+# of ZIMs) plus the venv and apt packages needs ~3 GB more, so 8G leaves
+# comfortable headroom for logs and future content.
+IMAGE_GROW_SIZE="8G"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -47,6 +58,7 @@ CONTENT_DIR=""
 OUT_IMG=""
 LOOP_DEV=""
 ROOTFS_MNT=""
+RESOLV_CONF_LINK=""
 
 log() { printf '==> %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -54,7 +66,7 @@ die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 usage() {
     cat >&2 <<EOF
 usage: $0 <content-dir> <out-img>
-  <content-dir>  directory with formulary.db and the Wikipedia medicine ZIMs
+  <content-dir>  pipeline output dir: formulary.db + zims/*.zim
   <out-img>      path for the finished flashable image
 EOF
     exit 2
@@ -90,10 +102,11 @@ preflight() {
     OUT_IMG="$2"
 
     local cmd
-    for cmd in curl xz sudo uv qemu-aarch64-static; do
+    for cmd in curl xz sudo uv qemu-aarch64-static truncate parted e2fsck resize2fs; do
         command -v "${cmd}" >/dev/null 2>&1 || die \
             "required tool '${cmd}' not found on PATH.
-  On Debian/Ubuntu: sudo apt install curl xz-utils qemu-user-static binfmt-support
+  On Debian/Ubuntu: sudo apt install curl xz-utils parted e2fsprogs qemu-user-static binfmt-support
+  (truncate is in coreutils, installed by default)
   uv: https://docs.astral.sh/uv/getting-started/installation/"
     done
 
@@ -120,17 +133,19 @@ preflight() {
   On Debian/Ubuntu: sudo apt install qemu-user-static binfmt-support
   (or: sudo systemctl restart systemd-binfmt)"
 
+    # The content dir is the pipeline's output directory (runbook §1):
+    # formulary.db at the top level, ZIMs under zims/.
     [[ -f "${CONTENT_DIR}/formulary.db" ]] || die \
-        "content dir is missing formulary.db (build it with the Task 5 pipeline)"
-    compgen -G "${CONTENT_DIR}/wikipedia_en_medicine_*.zim" >/dev/null || die \
-        "content dir is missing wikipedia_en_medicine_*.zim"
-    compgen -G "${CONTENT_DIR}/wikipedia_es_medicine_*.zim" >/dev/null || die \
-        "content dir is missing wikipedia_es_medicine_*.zim"
+        "content dir is missing formulary.db (build it with the content pipeline)"
+    compgen -G "${CONTENT_DIR}/zims/wikipedia_en_medicine_*.zim" >/dev/null || die \
+        "content dir is missing zims/wikipedia_en_medicine_*.zim (run the pipeline first)"
+    compgen -G "${CONTENT_DIR}/zims/wikipedia_es_medicine_*.zim" >/dev/null || die \
+        "content dir is missing zims/wikipedia_es_medicine_*.zim (run the pipeline first)"
 
     # License gate: Hesperian content is excluded from the pilot bundle
     # (redistribution permission pending); refuse to ship it by accident.
     local zim
-    for zim in "${CONTENT_DIR}"/*.zim; do
+    for zim in "${CONTENT_DIR}"/zims/*.zim; do
         [[ -e "${zim}" ]] || continue
         [[ "${zim,,}" != *hesperian* ]] || die \
             "refusing to ship Hesperian content (${zim##*/}): redistribution license pending"
@@ -160,12 +175,38 @@ download_base_image() {
     xz -dk -T0 "${img_xz}"
 
     log "downloading kiwix-tools ${KIWIX_TOOLS_VERSION}"
-    curl -fL --retry 3 -C - -o "${WORK_DIR}/${KIWIX_TOOLS_TARBALL}" "${KIWIX_TOOLS_URL}"
+    if [[ ! -f "${WORK_DIR}/${KIWIX_TOOLS_TARBALL}" ]]; then
+        curl -fL --retry 3 -C - -o "${WORK_DIR}/${KIWIX_TOOLS_TARBALL}" "${KIWIX_TOOLS_URL}"
+    else
+        log "reusing cached ${WORK_DIR}/${KIWIX_TOOLS_TARBALL}"
+    fi
+
+    log "verifying kiwix-tools sha256 against the pinned checksum"
+    echo "${KIWIX_TOOLS_SHA256}  ${WORK_DIR}/${KIWIX_TOOLS_TARBALL}" \
+        | sha256sum -c - \
+        || die "kiwix-tools checksum mismatch; delete ${WORK_DIR}/${KIWIX_TOOLS_TARBALL} and retry"
+
     tar -tzf "${WORK_DIR}/${KIWIX_TOOLS_TARBALL}" | grep -q 'kiwix-serve' || die \
         "${KIWIX_TOOLS_TARBALL} does not contain kiwix-serve"
 
     log "building compendium wheel"
     (cd "${REPO_ROOT}" && uv build --wheel --out-dir "${WORK_DIR}/dist")
+}
+
+# Stock Pi OS Lite leaves ~1.2-1.5 GB free in the rootfs — far too small
+# for the content payload. Grow the image file, then partition 2; the
+# filesystem itself is resized on the loop device in mount_image().
+grow_image() {
+    local img="${WORK_DIR}/${RASPBIOS_IMG%.xz}"
+    [[ -f "${img}" ]] || die "decompressed image missing: ${img}"
+
+    log "growing image file by ${IMAGE_GROW_SIZE}"
+    truncate -s "+${IMAGE_GROW_SIZE}" "${img}"
+
+    # parted's resizepart keeps the partition start and works fully
+    # non-interactively with -s (fdisk would need scripted input).
+    log "growing root partition (2) to fill the image"
+    sudo parted -s "${img}" resizepart 2 100%
 }
 
 mount_image() {
@@ -185,6 +226,16 @@ mount_image() {
 
     ROOTFS_MNT="${WORK_DIR}/mnt"
     mkdir -p "${ROOTFS_MNT}"
+
+    # Grow the root filesystem into the space grow_image() added to
+    # partition 2, before anything is installed onto it.
+    log "resizing the root filesystem to fill partition 2"
+    local fsck_rc=0
+    sudo e2fsck -f -y "${rootfs}" || fsck_rc=$?
+    # e2fsck exit codes 0 (clean) and 1 (errors corrected) are success.
+    (( fsck_rc <= 1 )) || die "e2fsck failed on ${rootfs} (exit ${fsck_rc})"
+    sudo resize2fs "${rootfs}"
+
     sudo mount "${rootfs}" "${ROOTFS_MNT}"
 }
 
@@ -201,6 +252,14 @@ install_packages() {
         sudo mount --bind "/${bind}" "${ROOTFS_MNT}/${bind}"
     done
     # DNS inside the chroot: a localhost stub resolver is useless there.
+    # The in-image /etc/resolv.conf is a symlink to an ABSOLUTE /run path
+    # on current Pi OS — writing through it would land in the BUILD HOST's
+    # /run — so it is replaced with a regular file here and the symlink is
+    # restored in unmount_image().
+    if [[ -L "${ROOTFS_MNT}/etc/resolv.conf" ]]; then
+        RESOLV_CONF_LINK="$(readlink "${ROOTFS_MNT}/etc/resolv.conf")"
+        sudo rm -f "${ROOTFS_MNT}/etc/resolv.conf"
+    fi
     if grep -qE '^nameserver 127\.' /etc/resolv.conf; then
         printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' \
             | sudo tee "${ROOTFS_MNT}/etc/resolv.conf" >/dev/null
@@ -254,13 +313,16 @@ install_content() {
     sudo install -m 0644 "${CONTENT_DIR}/formulary.db" \
         "${ROOTFS_MNT}${APP_DIR}/formulary.db"
 
+    # The pipeline writes ZIMs to <content-dir>/zims/ (runbook §1).
     local zim
-    for zim in "${CONTENT_DIR}"/wikipedia_en_medicine_*.zim \
-               "${CONTENT_DIR}"/wikipedia_es_medicine_*.zim; do
+    for zim in "${CONTENT_DIR}"/zims/wikipedia_en_medicine_*.zim \
+               "${CONTENT_DIR}"/zims/wikipedia_es_medicine_*.zim; do
         log "  + ${zim##*/}"
         sudo install -m 0644 "${zim}" "${ROOTFS_MNT}${APP_DIR}/zims/"
     done
 
+    # library.xml is built here, not copied from the content dir: its
+    # entries must point at /opt/compendium/zims inside the image.
     log "building kiwix library catalog"
     sudo rm -f "${ROOTFS_MNT}${APP_DIR}/library.xml"
     for zim in "${ROOTFS_MNT}${APP_DIR}"/zims/*.zim; do
@@ -290,6 +352,13 @@ unmount_image() {
         sudo umount "${ROOTFS_MNT}/${bind}"
     done
     sudo rm -f "${ROOTFS_MNT}/usr/bin/qemu-aarch64-static"
+    # Put back the resolv.conf symlink replaced for the chroot, so the
+    # appliance boots with its stock resolver setup.
+    if [[ -n "${RESOLV_CONF_LINK}" ]]; then
+        sudo rm -f "${ROOTFS_MNT}/etc/resolv.conf"
+        sudo ln -s "${RESOLV_CONF_LINK}" "${ROOTFS_MNT}/etc/resolv.conf"
+        RESOLV_CONF_LINK=""
+    fi
     sync
     sudo umount "${ROOTFS_MNT}"
     sudo losetup -d "${LOOP_DEV}"
@@ -300,6 +369,7 @@ unmount_image() {
 main() {
     preflight "$@"
     download_base_image
+    grow_image
     mount_image
     install_packages
     install_content

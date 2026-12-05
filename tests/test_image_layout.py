@@ -53,6 +53,7 @@ def test_build_script_syntax_strict_mode_and_phases():
     for func in (
         "preflight",
         "download_base_image",
+        "grow_image",
         "mount_image",
         "install_packages",
         "install_content",
@@ -79,6 +80,75 @@ def test_build_script_syntax_strict_mode_and_phases():
     assert "downloads.raspberrypi.com/raspios_lite_arm64" in text
 
 
+def test_build_script_grows_the_image_before_mounting():
+    # Stock Pi OS Lite leaves ~1.2-1.5 GB free in the rootfs; the content
+    # payload (~2.2 GiB of ZIMs + venv + apt packages) cannot fit. The
+    # image file, root partition, and filesystem are grown before mount.
+    text = BUILD_SCRIPT.read_text(encoding="utf-8")
+
+    assert re.search(r'^IMAGE_GROW_SIZE="\d+G"', text, re.MULTILINE), (
+        "image growth must be a variable with a size like 8G"
+    )
+    assert "truncate -s" in text
+    assert re.search(r"parted .*resizepart 2", text), (
+        "partition 2 must be grown non-interactively with parted"
+    )
+    assert "e2fsck" in text and "resize2fs" in text
+
+    # The growth tools are declared as preflight dependencies.
+    preflight = text.split("preflight()", 1)[1]
+    for tool in ("parted", "e2fsck", "resize2fs"):
+        assert tool in preflight, f"preflight does not check for {tool}"
+
+    # Growth happens after download/decompress, before mounting.
+    def def_pos(func):
+        return re.search(rf"^{func}\(\)", text, re.MULTILINE).start()
+
+    assert (
+        def_pos("download_base_image") < def_pos("grow_image") < def_pos("mount_image")
+    )
+
+
+def test_build_script_pins_and_verifies_kiwix_tools_sha256():
+    text = BUILD_SCRIPT.read_text(encoding="utf-8")
+    assert re.search(r'^KIWIX_TOOLS_SHA256="[0-9a-f]{64}"', text, re.MULTILINE), (
+        "kiwix-tools tarball must have a pinned sha256 next to its version"
+    )
+    # Verified like the OS image: one sha256sum -c for the base image,
+    # one for the kiwix-tools tarball.
+    assert text.count("sha256sum -c") >= 2
+    assert "KIWIX_TOOLS_SHA256" in text.split("download_base_image()", 1)[1]
+
+
+def test_build_script_expects_the_pipeline_content_layout():
+    # The content pipeline writes ZIMs to <content-dir>/zims/ and the db
+    # to <content-dir>/formulary.db; build-image.sh must consume exactly
+    # that layout (the runbook says `image/build-image.sh data/ ...`).
+    text = BUILD_SCRIPT.read_text(encoding="utf-8")
+
+    # Every ZIM reference (preflight globs AND install_content) is under
+    # the zims/ subdirectory.
+    assert text.count("zims/wikipedia_en_medicine_*.zim") >= 2
+    assert text.count("zims/wikipedia_es_medicine_*.zim") >= 2
+    assert not re.search(r"\$\{CONTENT_DIR\}/wikipedia_", text), (
+        "flat content-dir ZIM paths are the old, wrong layout"
+    )
+    assert re.search(r'"\$\{CONTENT_DIR\}/formulary\.db"', text)
+    # The Hesperian license gate scans the zims/ subdirectory too.
+    assert re.search(r'"\$\{CONTENT_DIR\}"/zims/\*\.zim', text)
+
+
+def test_build_script_replaces_resolv_conf_symlink_safely():
+    # The in-image /etc/resolv.conf is a symlink to an absolute /run path;
+    # writing through it would modify the BUILD HOST. It must be removed
+    # first and the symlink restored before unmount.
+    text = BUILD_SCRIPT.read_text(encoding="utf-8")
+    assert 'rm -f "${ROOTFS_MNT}/etc/resolv.conf"' in text
+    assert "RESOLV_CONF_LINK" in text
+    unmount = text.split("unmount_image()", 1)[1]
+    assert "ln -s" in unmount and "resolv.conf" in unmount
+
+
 def test_units_reference_existing_scripts_and_paths():
     for path in (HUB_UNIT, KIWIX_UNIT, BUILD_SCRIPT, SMOKE_TEST):
         assert path.is_file(), f"missing {path.relative_to(REPO_ROOT)}"
@@ -100,6 +170,11 @@ def test_units_reference_existing_scripts_and_paths():
     assert "--kiwix-base-url" in hub_exec
     assert "localhost" not in hub_exec and "127.0.0.1" not in hub_exec
     assert "COMPENDIUM_HOST" in hub
+
+    # COMPENDIUM_HOST is overridable from a file on the boot partition, so
+    # operators with no shell access can edit it from any computer.
+    assert "COMPENDIUM_HOST=compendium.local" in hub
+    assert "EnvironmentFile=-/boot/firmware/compendium-host.conf" in hub
 
     # Both services run unprivileged as the appliance user.
     for unit in (kiwix, hub):
@@ -136,8 +211,10 @@ def test_smoke_test_script_is_executable_and_checks_all_services():
     # Hub on port 80: home page and the drug search API.
     assert re.search(r"http://\$\{?HOST\}?/", text)
     assert "/api/drugs?q=paracetamol" in text
-    # kiwix-serve on 8080: home page and one Wikipedia article.
+    # kiwix-serve on 8080: home page, the viewer page the hub's
+    # /viewer#<zimname> links target, and one Wikipedia article.
     assert ":8080/" in text
+    assert ":8080/viewer" in text
     assert "/content/wikipedia_en_medicine_maxi_2026-10/" in text
     # kiwix-serve 3.x (libzim 8+) serves namespace-less paths: the article
     # is stored at "Paracetamol", not "A/Paracetamol".
@@ -156,6 +233,10 @@ def test_readme_explains_flash_first_boot_and_smoke_test():
         "smoke",
         "compendium.local",
         "compendium_host",
+        # The host override is a file on the SD card's boot partition, so
+        # it can be edited from any computer (no shell access needed).
+        "compendium-host.conf",
+        "boot partition",
     ):
         assert topic in text, f"image/README.md does not mention {topic}"
 

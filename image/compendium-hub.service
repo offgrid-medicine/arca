@@ -10,13 +10,15 @@ Group=compendium
 # The hub links to kiwix-serve; those links are opened in LAN CLIENTS'
 # browsers, so the base URL must resolve from the clients, not from the Pi
 # (localhost would point at the client machine). Default: the appliance's
-# mDNS name, set by build-image.sh. If mDNS does not work on your LAN,
-# point it at the appliance's IP address instead:
-#   sudo systemctl edit compendium-hub
-#   [Service]
-#   Environment=COMPENDIUM_HOST=192.168.1.50
-#   sudo systemctl restart compendium-hub
+# mDNS name, set by build-image.sh.
 Environment=COMPENDIUM_HOST=compendium.local
+# If mDNS does not work on your LAN, override the host WITHOUT shell
+# access: put the SD card in any computer and create the file
+# compendium-host.conf on its boot partition (the FAT "bootfs" volume):
+#   COMPENDIUM_HOST=192.168.1.50
+# The file is optional (the '-' prefix); values here override the default
+# above. Use a DHCP reservation or static IP so the address doesn't change.
+EnvironmentFile=-/boot/firmware/compendium-host.conf
 ExecStart=/opt/compendium/venv/bin/python -m compendium.web --db /opt/compendium/formulary.db --port 80 --host 0.0.0.0 --kiwix-base-url http://${COMPENDIUM_HOST}:8080
 Restart=on-failure
 # Bind port 80 without running as root.

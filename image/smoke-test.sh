@@ -29,6 +29,9 @@ check() {
 
 check "hub home page (port 80)" "http://${HOST}/"
 check "kiwix home page (port 8080)" "http://${HOST}:8080/"
+# The hub's encyclopedia cards link to /viewer#<zimname>; prove the viewer
+# page itself exists (the fragment is resolved client-side).
+check "kiwix viewer page (hub link target)" "http://${HOST}:8080/viewer"
 check "wikipedia article (Paracetamol, en)" \
     "http://${HOST}:8080/content/wikipedia_en_medicine_maxi_2026-10/Paracetamol"
 
