@@ -12,18 +12,17 @@ sources:
     expected_sha256: null
     redistributable: true
 
-  # PLACEHOLDER: no official Spanish 23rd WHO EML was found on who.int/iris;
-  # the URL below is the ENGLISH publication page. Task 3 replaces this entry
-  # with a Wikidata-based Spanish-name source (plan ruling R4).
-  - name: who-eml-es
-    license: who-free-use
-    url: https://www.who.int/publications/i/item/WHO-MHP-HPS-EML-2023.02
+  # No official Spanish 23rd WHO EML exists (plan ruling R4); Spanish INN
+  # names come from one Wikidata SPARQL query (exact en-label match),
+  # cached on disk. Unmatched drugs are flagged missing-es, never dropped.
+  - name: wikidata-inn-es
+    license: cc0-1.0
+    url: https://query.wikidata.org/sparql
     languages: [es]
     tiers: [3]
     fetch_method: http
     expected_sha256: null
     redistributable: true
-    placeholder: true
 
   - name: dailymed-labels
     license: public-domain-us-gov

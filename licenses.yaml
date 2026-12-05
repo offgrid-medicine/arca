@@ -23,3 +23,6 @@ who-free-use:
 cdla-permissive-2.0:
   spdx_or_url: https://cdla.io/permissive-2-0/
   redistribution: true
+cc0-1.0:
+  spdx_or_url: CC0-1.0
+  redistribution: true
