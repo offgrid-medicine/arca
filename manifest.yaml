@@ -64,3 +64,122 @@ sources:
     expected_sha256: null
     redistributable: true
     placeholder: true
+
+  # --- Wave 1, Task 2: clinical depth (OpenStax + WHO guidelines) ---
+  # OpenStax license vetting (2026-12-05): the CURRENT editions are CC
+  # BY-NC-SA 4.0, not the CC BY 4.0 older editions carried (the plan's
+  # assumption). Verified from the copyright page of each fetched PDF.
+  # Non-commercial + share-alike is compatible with this non-commercial
+  # offline compendium; license key cc-by-nc-sa-4.0 is allowlisted.
+  # `#name.pdf` fragments name the staged file (never sent to the server).
+  - name: openstax-anatomy-physiology
+    license: cc-by-nc-sa-4.0
+    url: "https://assets.openstax.org/oscms-prodcms/media/documents/anatomy-and-physiology-2e_-_WEB.pdf#openstax-anatomy-and-physiology-2e.pdf"
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    license_note: >-
+      Copyright page of the served PDF (©2026 Rice University), verified
+      2026-12-05: "Textbook content produced by OpenStax is licensed under
+      a Creative Commons Attribution Non-Commercial ShareAlike 4.0
+      International License (CC BY-NC-SA 4.0) ... share, remix, and build
+      upon the content for noncommercial purposes only." Terms:
+      https://openstax.org/license (defers to the per-book statement).
+      Book page: https://openstax.org/details/books/anatomy-and-physiology-2e.
+      PDF verified live 2026-12-05: %PDF-1.7 magic, 476335014 bytes.
+
+  - name: openstax-microbiology
+    license: cc-by-nc-sa-4.0
+    url: "https://assets.openstax.org/oscms-prodcms/media/documents/microbiology_-_WEB.pdf#openstax-microbiology.pdf"
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    license_note: >-
+      Copyright page of the served PDF (©2026 Rice University), verified
+      2026-12-05: "Textbook content produced by OpenStax is licensed under
+      a Creative Commons Attribution Non-Commercial ShareAlike 4.0
+      International License (CC BY-NC-SA 4.0) ... share, remix, and build
+      upon the content for noncommercial purposes only." Terms:
+      https://openstax.org/license (defers to the per-book statement).
+      Book page: https://openstax.org/details/books/microbiology.
+      PDF verified live 2026-12-05: %PDF-1.7 magic, 332873038 bytes.
+
+  - name: openstax-biology-2e
+    license: cc-by-nc-sa-4.0
+    url: "https://assets.openstax.org/oscms-prodcms/media/documents/Biology-2e_-_WEB.pdf#openstax-biology-2e.pdf"
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    license_note: >-
+      Copyright page of the served PDF (©2026 Rice University), verified
+      2026-12-05: "Textbook content produced by OpenStax is licensed under
+      a Creative Commons Attribution Non-Commercial ShareAlike 4.0
+      International License (CC BY-NC-SA 4.0) ... share, remix, and build
+      upon the content for noncommercial purposes only." Terms:
+      https://openstax.org/license (defers to the per-book statement).
+      Book page: https://openstax.org/details/books/biology-2e.
+      PDF verified live 2026-12-05: %PDF-1.7 magic, 401298122 bytes.
+
+  # WHO guidelines bundles, one source per language so Task 4 emits
+  # who_guidelines_<lang>_2026-12.zim (the brief's single
+  # "who-guidelines-bundle" was split by language to match that naming).
+  # iris.who.int serves PDFs from opaque bitstream /content endpoints, so
+  # each URL carries a #name.pdf fragment for the staged filename.
+  # Vetting rejected these candidate titles as "All rights reserved"
+  # (pre-open-access, permission required): Pocket book of hospital care
+  # for children 2e (2013), WHO guidelines on hand hygiene in health care
+  # (2009), WHO guidelines for safe surgery (2009), surgical safety
+  # checklist manual EN+ES (2009), WHO safe childbirth checklist guide
+  # EN+ES (2015), Pregnancy childbirth postpartum and newborn care (2015).
+  - name: who-guidelines-en
+    license: who-free-use
+    urls:
+      - "https://iris.who.int/server/api/core/bitstreams/d811a2ad-3c7f-48a2-b88b-4935da71a87b/content#who-ipc-core-components-en.pdf"
+      - "https://iris.who.int/server/api/core/bitstreams/63432b9f-8808-44c5-9692-cea717c0cbda/content#who-basic-emergency-care-en.pdf"
+      - "https://iris.who.int/server/api/core/bitstreams/3bda1306-da5d-487d-b2ad-aff995112a7a/content#who-managing-complications-pregnancy-childbirth-2e-en.pdf"
+      - "https://iris.who.int/server/api/core/bitstreams/61517f8b-3a34-413c-ae36-67a059ebe485/content#who-aware-antibiotic-book-en.pdf"
+    languages: [en]
+    tiers: [2, 3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    license_note: >-
+      Every PDF's copyright page (checked 2026-12-05 on the fetched files)
+      carries CC BY-NC-SA 3.0 IGO: "you may copy, redistribute and adapt
+      the work for non-commercial purposes, provided the work is
+      appropriately cited"; WHO policy:
+      https://www.who.int/about/policies/publishing/copyright. Titles
+      (iris.who.int, all verified live with %PDF magic): Guidelines on core
+      components of infection prevention and control programmes (2016,
+      2000652 B); Basic emergency care: approach to the acutely ill and
+      injured (2018, WHO/ICRC, 4257552 B); Managing complications in
+      pregnancy and childbirth, 2nd ed (2017, 5110597 B); The WHO AWaRe
+      antibiotic book (2022, 10323301 B).
+
+  - name: who-guidelines-es
+    license: who-free-use
+    urls:
+      - "https://iris.who.int/server/api/core/bitstreams/177e3565-337f-41e3-b4c2-a6e3abe1f066/content#who-ipc-core-components-es.pdf"
+      - "https://iris.who.int/server/api/core/bitstreams/f34df79f-c036-4255-9f7f-86df9dad9985/content#who-basic-emergency-care-es.pdf"
+    languages: [es]
+    tiers: [2, 3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    license_note: >-
+      Spanish editions of two of the EN bundle titles (ES editions of the
+      other two were not found on iris.who.int). Both copyright pages
+      (checked 2026-12-05 on the fetched files) carry CC BY-NC-SA 3.0 IGO:
+      "se permite copiar, redistribuir y adaptar la obra para fines no
+      comerciales"; policy:
+      https://www.who.int/about/policies/publishing/copyright. Titles
+      (iris.who.int, verified live with %PDF magic): Directrices sobre
+      componentes básicos para los programas de prevención y control de
+      infecciones (OPS 2017, 751395 B); Atención básica de emergencia:
+      abordaje de lesionados y enfermos agudos (OMS/CICR 2020, 3983929 B).
