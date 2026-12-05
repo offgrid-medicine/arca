@@ -9,6 +9,10 @@ that section through the Task 2 fetcher (atomic, cached, hash-verified).
 Hesperian asks that the pages, not the files, be treated as canonical —
 file names change when books are revised — so chapter URLs are discovered
 from the page at fetch time rather than hardcoded here.
+
+The license is not hardcoded: it is inherited from the ``hesperian-guides``
+entry in ``manifest.yaml`` loaded through :func:`load_manifest`, so the
+license allowlist gate in ``licenses.yaml`` applies to every download.
 """
 
 import re
@@ -17,7 +21,7 @@ from pathlib import Path
 import httpx
 
 from compendium.fetch import FetchError, fetch_source
-from compendium.manifest import Source
+from compendium.manifest import ManifestError, Source, load_manifest
 
 HESPERIAN_TITLES: list[dict] = [
     {
@@ -59,9 +63,18 @@ _TIMEOUT = httpx.Timeout(connect=30.0, read=60.0, write=30.0, pool=30.0)
 
 
 def fetch_hesperian(
-    dest_dir: Path, transport: httpx.BaseTransport | None = None
+    dest_dir: Path,
+    manifest_path: Path,
+    licenses_path: Path,
+    transport: httpx.BaseTransport | None = None,
 ) -> list[Path]:
-    """Download every chapter PDF of every pilot title into ``dest_dir``."""
+    """Download every chapter PDF of every pilot title into ``dest_dir``.
+
+    Shared Source fields (license, tiers, fetch method) are inherited from
+    the ``hesperian-guides`` manifest entry, which must pass the license
+    allowlist gate in ``load_manifest`` before anything is downloaded.
+    """
+    gate = _load_gate_source(manifest_path, licenses_path)
     dest_dir = Path(dest_dir)
     pages: dict[str, str] = {}
     paths: list[Path] = []
@@ -69,19 +82,32 @@ def fetch_hesperian(
         page_url, _, anchor = entry["url"].partition("#")
         if page_url not in pages:
             pages[page_url] = _fetch_page(page_url, transport)
-        for pdf_url in _PDF_HREF.findall(_extract_section(pages[page_url], anchor)):
+        pdf_urls = _PDF_HREF.findall(_extract_section(pages[page_url], anchor))
+        if not pdf_urls:
+            raise FetchError(
+                f"no PDF links found for {entry['title']!r} in section "
+                f"{anchor!r} of {page_url} — the page layout may have changed"
+            )
+        for pdf_url in pdf_urls:
             source = Source(
                 name=f"hesperian-{anchor}-{entry['lang']}-{pdf_url.rsplit('/', 1)[-1]}",
-                license="hesperian-free-distribution",
+                license=gate.license,
                 url=pdf_url,
                 languages=[entry["lang"]],
-                tiers=[1, 2],
-                fetch_method="http",
+                tiers=gate.tiers,
+                fetch_method=gate.fetch_method,
                 expected_sha256=None,
-                redistributable=True,
+                redistributable=gate.redistributable,
             )
             paths.append(fetch_source(source, dest_dir, transport=transport).path)
     return paths
+
+
+def _load_gate_source(manifest_path: Path, licenses_path: Path) -> Source:
+    for source in load_manifest(manifest_path, licenses_path):
+        if source.name == "hesperian-guides":
+            return source
+    raise ManifestError(f"{manifest_path}: no 'hesperian-guides' source entry")
 
 
 def _fetch_page(url: str, transport: httpx.BaseTransport | None) -> str:

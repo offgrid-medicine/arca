@@ -14,8 +14,7 @@ import tempfile
 from pathlib import Path
 
 SOURCE_NAME = "Hesperian Health Guides"
-SOURCE_URL = "https://hesperian.org/free-downloads/"
-LICENSE_KEY = "hesperian-free-distribution"
+POLICY_URL = "https://hesperian.org/open-copyright-policy/"
 
 INSTALL_INSTRUCTIONS = (
     "zimwriterfs is required to build ZIM files but was not found on PATH.\n"
@@ -100,9 +99,11 @@ def _render_index(pdf_paths: list[Path], title: str) -> str:
   </ul>
   <footer>
     <p>Source: {SOURCE_NAME},
-       <a href="{SOURCE_URL}">{SOURCE_URL}</a></p>
-    <p>License: {LICENSE_KEY} — Hesperian Health Guides permits free
-       distribution of these PDFs.</p>
+       <a href="{POLICY_URL}">Open Copyright Policy</a></p>
+    <p>License: Hesperian Open Copyright License — free for
+       non-commercial use with credit. Digital redistribution permission
+       must be confirmed with Hesperian (permissions@hesperian.org)
+       before this ZIM is redistributed.</p>
   </footer>
 </body>
 </html>

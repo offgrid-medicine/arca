@@ -15,7 +15,7 @@ cc-by-nc-sa-4.0:
   spdx_or_url: CC-BY-NC-SA-4.0
   redistribution: true
 hesperian-free-distribution:
-  spdx_or_url: https://hesperian.org/free-downloads/
+  spdx_or_url: https://hesperian.org/open-copyright-policy/
   redistribution: true
 who-free-use:
   spdx_or_url: https://www.who.int/about/policies/publishing/copyright

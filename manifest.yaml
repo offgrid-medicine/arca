@@ -51,7 +51,10 @@ sources:
     expected_sha256: null
     redistributable: true
 
-  # Title list is added in Task 7.
+  # EXCLUDED from shipped pilot bundles (ruling R7): Hesperian's Open
+  # Copyright Policy requires written permission for digital redistribution,
+  # which has not been obtained. placeholder: true keeps this entry out of
+  # built bundles until permission arrives from permissions@hesperian.org.
   - name: hesperian-guides
     license: hesperian-free-distribution
     url: https://hesperian.org/free-downloads/
@@ -60,3 +63,4 @@ sources:
     fetch_method: http
     expected_sha256: null
     redistributable: true
+    placeholder: true

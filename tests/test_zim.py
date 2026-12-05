@@ -3,7 +3,9 @@ from pathlib import Path
 import httpx
 import pytest
 
+from compendium.fetch import FetchError
 from compendium.hesperian import HESPERIAN_TITLES, fetch_hesperian
+from compendium.manifest import ManifestError
 from compendium.zim import ZimToolError, build_pdf_zim
 
 
@@ -66,8 +68,11 @@ def test_index_html_lists_all_pdfs_and_license(monkeypatch, tmp_path):
     for pdf in pdfs:
         assert f'href="{pdf.name}"' in html
         assert pdf.stem in html
-    assert "hesperian-free-distribution" in html
-    assert "https://hesperian.org/free-downloads/" in html
+    # The footer states the actual Open Copyright Policy condition, not a
+    # blanket redistribution grant.
+    assert "https://hesperian.org/open-copyright-policy/" in html
+    assert "non-commercial" in html
+    assert "redistribution permission" in html
     # Every PDF is staged next to the index page inside the ZIM.
     assert captured["staged"] == sorted(["index.html"] + [p.name for p in pdfs])
 
@@ -147,9 +152,41 @@ def hesperian_transport(request):
     raise AssertionError(f"unexpected request: {url}")
 
 
+MANIFEST_YAML = """\
+sources:
+  - name: hesperian-guides
+    license: hesperian-free-distribution
+    url: https://hesperian.org/free-downloads/
+    languages: [en, es]
+    tiers: [1, 2]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    placeholder: true
+"""
+
+LICENSES_YAML = """\
+hesperian-free-distribution:
+  spdx_or_url: https://hesperian.org/open-copyright-policy/
+  redistribution: true
+"""
+
+
+def write_gate_files(tmp_path, licenses_text=LICENSES_YAML):
+    manifest_path = tmp_path / "manifest.yaml"
+    licenses_path = tmp_path / "licenses.yaml"
+    manifest_path.write_text(MANIFEST_YAML)
+    licenses_path.write_text(licenses_text)
+    return manifest_path, licenses_path
+
+
 def test_fetch_hesperian_downloads_every_title_pdf(tmp_path):
+    manifest_path, licenses_path = write_gate_files(tmp_path)
     paths = fetch_hesperian(
-        tmp_path, transport=httpx.MockTransport(hesperian_transport)
+        tmp_path,
+        manifest_path,
+        licenses_path,
+        transport=httpx.MockTransport(hesperian_transport),
     )
 
     expected = [
@@ -166,3 +203,56 @@ def test_fetch_hesperian_downloads_every_title_pdf(tmp_path):
         assert path.read_bytes().startswith(b"%PDF")
     assert len(HESPERIAN_TITLES) == 6
     assert {(t["lang"]) for t in HESPERIAN_TITLES} == {"en", "es"}
+
+
+def test_fetch_hesperian_unlisted_license_raises(tmp_path):
+    # The license gate cannot be bypassed: dropping hesperian-free-distribution
+    # from licenses.yaml stops the fetch before any network access.
+    manifest_path, licenses_path = write_gate_files(
+        tmp_path,
+        licenses_text="""\
+cc0-1.0:
+  spdx_or_url: CC0-1.0
+  redistribution: true
+""",
+    )
+
+    def exploding_transport(request):
+        raise AssertionError(f"network hit despite license gate: {request.url}")
+
+    with pytest.raises(ManifestError, match="hesperian-free-distribution"):
+        fetch_hesperian(
+            tmp_path,
+            manifest_path,
+            licenses_path,
+            transport=httpx.MockTransport(exploding_transport),
+        )
+
+
+def test_fetch_hesperian_section_without_pdfs_raises(tmp_path):
+    # A found section that yields zero PDF links means the page layout
+    # changed; fail loudly instead of silently shipping a missing title.
+    page_without_midw_pdfs = EN_PAGE.replace(
+        '<li><a href="https://hesperian.org/wp-content/uploads/pdf/en_midw_2026/en_midw_2026_fm.pdf">Front Matter</a></li>',
+        "<li>Download links moved</li>",
+    )
+
+    def layout_changed_transport(request):
+        url = str(request.url)
+        if url.startswith("https://languages.hesperian.org/pages/en/pdf.html"):
+            return httpx.Response(200, text=page_without_midw_pdfs)
+        if url.startswith("https://languages.hesperian.org/pages/es/pdf.html"):
+            return httpx.Response(200, text=ES_PAGE)
+        if url.endswith(".pdf"):
+            return httpx.Response(200, content=b"%PDF fake")
+        raise AssertionError(f"unexpected request: {url}")
+
+    manifest_path, licenses_path = write_gate_files(tmp_path)
+    with pytest.raises(FetchError, match="A Book for Midwives") as excinfo:
+        fetch_hesperian(
+            tmp_path,
+            manifest_path,
+            licenses_path,
+            transport=httpx.MockTransport(layout_changed_transport),
+        )
+    assert "https://languages.hesperian.org/pages/en/pdf.html" in str(excinfo.value)
