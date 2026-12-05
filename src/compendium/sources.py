@@ -23,6 +23,11 @@ staged names when the host serves opaque URLs such as iris bitstream
 
 Sources marked ``placeholder: true`` (license vetting unresolved, ruling
 R7) stage nothing and return an empty list without touching the network.
+
+:func:`stage_pdf_source_results` returns the full :class:`FetchResult`
+list instead of bare paths, exposing ``served_url`` provenance (which
+candidate — official host or preservation mirror — actually served each
+file) for the pipeline's per-source provenance lines.
 """
 
 from dataclasses import replace
@@ -31,7 +36,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from compendium.fetch import fetch_source
+from compendium.fetch import FetchResult, fetch_source
 from compendium.manifest import Source
 
 
@@ -45,16 +50,33 @@ def stage_pdf_source(
     Returns the staged paths in manifest order. Placeholder sources are
     skipped (empty list, no network).
     """
+    return [
+        result.path
+        for result in stage_pdf_source_results(source, dest_dir, transport=transport)
+    ]
+
+
+def stage_pdf_source_results(
+    source: Source,
+    dest_dir: Path,
+    transport: httpx.BaseTransport | None = None,
+) -> list[FetchResult]:
+    """Like :func:`stage_pdf_source` but returns ``FetchResult`` objects.
+
+    Each result carries ``served_url`` provenance: on a fresh download it
+    names the candidate that actually served (official host or fallback
+    mirror); on a cache hit it reports the first candidate (documented
+    approximation — no provenance is persisted for cached files).
+    """
     if source.placeholder:
         return []
-    paths = []
+    results = []
     for target, candidates in _group_candidates(source).items():
         file_source = replace(source, name=target, url=candidates[0], urls=candidates)
-        result = fetch_source(
-            file_source, Path(dest_dir), transport=transport, sniff="pdf"
+        results.append(
+            fetch_source(file_source, Path(dest_dir), transport=transport, sniff="pdf")
         )
-        paths.append(result.path)
-    return paths
+    return results
 
 
 def _group_candidates(source: Source) -> dict[str, list[str]]:

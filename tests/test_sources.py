@@ -1,9 +1,15 @@
+import re
+from pathlib import Path
+
 import httpx
 import pytest
 
 from compendium.fetch import FetchError
-from compendium.manifest import Source
-from compendium.sources import stage_pdf_source
+from compendium.manifest import Source, load_manifest
+from compendium.sources import stage_pdf_source, stage_pdf_source_results
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+WAYBACK_PINNED = re.compile(r"^https://web\.archive\.org/web/\d{14}id_/")
 
 PDF_A = b"%PDF-1.7\nalpha\n%%EOF\n"
 PDF_B = b"%PDF-1.7\nbeta\n%%EOF\n"
@@ -135,3 +141,97 @@ def test_second_staging_uses_cache(tmp_path):
     second = stage_pdf_source(source, tmp_path, transport=exploding_transport)
     assert second == first
     assert second[0].read_bytes() == PDF_A
+
+
+# --- Wave 1, Task 3: public health via preservation mirrors ---
+
+TASK3_REAL = {"fda-emergency-reference", "cdc-principles-epidemiology"}
+TASK3_PLACEHOLDERS = {
+    "cdc-yellow-book",
+    "cdc-field-epi-manual",
+    "nih-medlineplus-topics",
+}
+
+
+def load_real_sources():
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    return {source.name: source for source in sources}
+
+
+def test_task3_public_health_entries_present():
+    by_name = load_real_sources()
+    assert TASK3_REAL | TASK3_PLACEHOLDERS <= set(by_name)
+    for name in TASK3_REAL:
+        assert by_name[name].placeholder is False, name
+    for name in TASK3_PLACEHOLDERS:
+        assert by_name[name].placeholder is True, name
+
+
+def test_task3_real_sources_official_first_then_pinned_wayback():
+    by_name = load_real_sources()
+    for name in TASK3_REAL:
+        urls = by_name[name].urls
+        assert len(urls) >= 2, name
+        official_host = httpx.URL(urls[0]).host
+        assert official_host.endswith(".gov"), (name, urls[0])
+        assert "web.archive.org" not in official_host, name
+        assert WAYBACK_PINNED.match(urls[1]), (name, urls[1])
+
+
+def test_no_unpinned_wayback_links_anywhere_in_manifest():
+    for source in load_real_sources().values():
+        for url in source.urls:
+            if "web.archive.org" in url:
+                assert WAYBACK_PINNED.match(url), (source.name, url)
+
+
+def test_task3_entries_record_vetting_evidence():
+    by_name = load_real_sources()
+    for name in TASK3_REAL | TASK3_PLACEHOLDERS:
+        note = by_name[name].license_note
+        assert note and "2026-12-05" in note, name
+
+
+def test_task3_placeholders_stage_nothing_without_network(tmp_path):
+    by_name = load_real_sources()
+    for name in TASK3_PLACEHOLDERS:
+        assert (
+            stage_pdf_source(
+                by_name[name], tmp_path / name, transport=exploding_transport
+            )
+            == []
+        )
+        assert not (tmp_path / name).exists()
+
+
+def test_task3_official_candidate_serves_first(tmp_path):
+    source = load_real_sources()["fda-emergency-reference"]
+
+    def transport(request):
+        assert "web.archive.org" not in str(request.url)
+        return httpx.Response(200, content=PDF_A)
+
+    results = stage_pdf_source_results(
+        source, tmp_path, transport=httpx.MockTransport(transport)
+    )
+
+    assert [r.served_url for r in results] == [source.urls[0]]
+    assert [r.path.name for r in results] == ["fda-bad-bug-book-2e.pdf"]
+    assert results[0].path.read_bytes() == PDF_A
+
+
+def test_task3_wayback_fallback_serves_and_provenance_recorded(tmp_path):
+    source = load_real_sources()["fda-emergency-reference"]
+
+    def transport(request):
+        if "web.archive.org" not in str(request.url):
+            return httpx.Response(404, content=b"gone")
+        return httpx.Response(200, content=PDF_B)
+
+    results = stage_pdf_source_results(
+        source, tmp_path, transport=httpx.MockTransport(transport)
+    )
+
+    assert [r.served_url for r in results] == [source.urls[1]]
+    assert results[0].path.name == "fda-bad-bug-book-2e.pdf"
+    assert results[0].path.read_bytes() == PDF_B
