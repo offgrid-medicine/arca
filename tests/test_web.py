@@ -1,0 +1,229 @@
+import re
+import sqlite3
+
+import pytest
+from fastapi.testclient import TestClient
+
+from compendium.dailymed import LabelDoc
+from compendium.db import build_formulary_db
+from compendium.eml import FormularyDrug
+from compendium.web.app import (
+    DISCLAIMER_EN,
+    DISCLAIMER_ES,
+    DISCLAIMER_VERSION,
+    TRAINED_WARNING_EN,
+    TRAINED_WARNING_ES,
+    create_app,
+)
+
+SOURCE_VERSIONS = {"eeml": "23rd", "dailymed": "2026-12"}
+
+ACETAMINOPHEN_ID = 1
+OBSCUREDRUG_ID = 2
+
+
+def make_drug(**overrides):
+    drug = FormularyDrug(
+        name_en="acetaminophen",
+        name_es="paracetamol",
+        section="1.1 Analgesics",
+        atc_code=None,
+        forms=["Oral > Solid: 500 mg tablet"],
+        notes=None,
+        translation_status="source-es",
+    )
+    for key, value in overrides.items():
+        setattr(drug, key, value)
+    return drug
+
+
+def make_label(**overrides):
+    label = LabelDoc(
+        drug_name="acetaminophen",
+        setid="setid-1",
+        sections={
+            "indications_and_usage": "Relief of mild to moderate pain.",
+            "warnings": "Severe liver damage may occur.",
+        },
+        source_url="https://dailymed.nlm.nih.gov/dailymed/services/v2/spls/setid-1.xml",
+    )
+    for key, value in overrides.items():
+        setattr(label, key, value)
+    return label
+
+
+@pytest.fixture
+def db_path(tmp_path):
+    drugs = [
+        make_drug(),
+        make_drug(
+            name_en="obscuredrug",
+            name_es=None,
+            section="6.2 Antibacterials",
+            forms=[],
+            notes="WHO note.",
+            translation_status="missing-es",
+        ),
+    ]
+    path = tmp_path / "formulary.db"
+    build_formulary_db(drugs, [make_label()], path, SOURCE_VERSIONS)
+    return path
+
+
+@pytest.fixture
+def client(db_path):
+    return TestClient(create_app(db_path, kiwix_base_url="http://localhost:8080"))
+
+
+def test_hub_lists_five_audience_tiers(client):
+    en = client.get("/", params={"lang": "en"})
+    assert en.status_code == 200
+    for tier in ("L0", "L1", "L2", "L3", "L4"):
+        assert tier in en.text
+    assert "Public &amp; first aid" in en.text
+    assert "Physician / pharmacist" in en.text
+    assert "lang=es" in en.text  # language toggle
+
+    es = client.get("/", params={"lang": "es"})
+    assert es.status_code == 200
+    for tier in ("L0", "L1", "L2", "L3", "L4"):
+        assert tier in es.text
+    assert "Público y primeros auxilios" in es.text
+    assert "lang=en" in es.text
+
+    # cards link into kiwix (via the configurable base URL) and the formulary
+    assert "http://localhost:8080/viewer#" in en.text
+    assert "/formulary?lang=en" in en.text
+    assert "http://localhost:8080/viewer#" in es.text
+    assert "/formulary?lang=es" in es.text
+
+
+def test_search_matches_en_and_es(client):
+    # EN query hits the English name
+    en = client.get("/api/drugs", params={"q": "acetaminophen", "lang": "en"})
+    assert en.status_code == 200
+    hits = en.json()
+    assert hits[0]["name"] == "acetaminophen"
+    assert hits[0]["id"] == ACETAMINOPHEN_ID
+    assert hits[0]["translation_status"] == "source-es"
+
+    # ES query hits the same drug through its Spanish name
+    es = client.get("/api/drugs", params={"q": "paracetamol", "lang": "es"})
+    assert es.status_code == 200
+    hits_es = es.json()
+    assert hits_es[0]["name"] == "paracetamol"
+    assert hits_es[0]["id"] == ACETAMINOPHEN_ID
+
+    # HTML search page renders results server-side too
+    page = client.get("/formulary", params={"q": "paracetamol", "lang": "en"})
+    assert page.status_code == 200
+    assert f"/drug/{ACETAMINOPHEN_ID}" in page.text
+    assert "acetaminophen" in page.text
+
+
+def test_missing_es_label_visible(client):
+    en = client.get("/formulary", params={"q": "obscuredrug", "lang": "en"})
+    assert "No verified Spanish name" in en.text
+    assert "badge-missing-es" in en.text
+
+    es = client.get("/formulary", params={"q": "obscuredrug", "lang": "es"})
+    assert "Nombre en español no disponible" in es.text
+    assert "badge-missing-es" in es.text
+
+    # badge also visible on the drug detail page, both languages
+    detail_en = client.get(f"/drug/{OBSCUREDRUG_ID}", params={"lang": "en"})
+    assert "No verified Spanish name" in detail_en.text
+    detail_es = client.get(f"/drug/{OBSCUREDRUG_ID}", params={"lang": "es"})
+    assert "Nombre en español no disponible" in detail_es.text
+
+    # source-es drugs get their own badge
+    source_es = client.get(f"/drug/{ACETAMINOPHEN_ID}", params={"lang": "en"})
+    assert "badge-source-es" in source_es.text
+
+
+def test_drug_page_shows_disclaimer_and_trained_warning(client):
+    for lang in ("en", "es"):
+        page = client.get(f"/drug/{ACETAMINOPHEN_ID}", params={"lang": lang})
+        assert page.status_code == 200
+        assert DISCLAIMER_EN in page.text
+        assert DISCLAIMER_ES in page.text
+        assert TRAINED_WARNING_EN in page.text
+        assert TRAINED_WARNING_ES in page.text
+        assert DISCLAIMER_VERSION in page.text
+
+
+def test_every_page_has_source_and_build_metadata(client, db_path):
+    conn = sqlite3.connect(db_path)
+    built_at = conn.execute("SELECT value FROM meta WHERE key = 'built_at'").fetchone()[
+        0
+    ]
+    conn.close()
+
+    pages = [
+        client.get("/", params={"lang": "en"}),
+        client.get("/", params={"lang": "es"}),
+        client.get("/formulary", params={"q": "paracetamol", "lang": "en"}),
+        client.get(f"/drug/{ACETAMINOPHEN_ID}", params={"lang": "en"}),
+        client.get(f"/drug/{ACETAMINOPHEN_ID}", params={"lang": "es"}),
+        client.get("/drug/999"),
+    ]
+    for page in pages:
+        assert "eeml" in page.text
+        assert "23rd" in page.text
+        assert "dailymed" in page.text
+        assert "2026-12" in page.text
+        assert built_at in page.text
+        assert DISCLAIMER_VERSION in page.text
+        assert DISCLAIMER_EN in page.text
+        assert DISCLAIMER_ES in page.text
+
+
+def test_no_external_urls_in_rendered_html(client):
+    url_re = re.compile(r"https?://[^\s\"'<>]+")
+    pages = [
+        client.get("/", params={"lang": "en"}),
+        client.get("/", params={"lang": "es"}),
+        client.get("/formulary", params={"lang": "en"}),
+        client.get("/formulary", params={"q": "paracetamol", "lang": "es"}),
+        client.get("/api/drugs", params={"q": "paracetamol", "lang": "es"}),
+        client.get(f"/drug/{ACETAMINOPHEN_ID}", params={"lang": "en"}),
+        client.get(f"/drug/{ACETAMINOPHEN_ID}", params={"lang": "es"}),
+        client.get(f"/drug/{OBSCUREDRUG_ID}", params={"lang": "en"}),
+        client.get("/drug/999"),
+    ]
+    for page in pages:
+        for url in url_re.findall(page.text):
+            host = re.sub(r"^https?://", "", url).split("/")[0].split(":")[0]
+            assert host in {"localhost", "127.0.0.1"}, (
+                f"external URL {url} in {page.url}"
+            )
+
+
+def test_drug_without_label_shows_no_label_message(client):
+    en = client.get(f"/drug/{OBSCUREDRUG_ID}", params={"lang": "en"})
+    assert "No label text available" in en.text
+    es = client.get(f"/drug/{OBSCUREDRUG_ID}", params={"lang": "es"})
+    assert "texto de etiqueta" in es.text
+
+
+def test_drug_page_renders_label_sections_and_fields(client):
+    page = client.get(f"/drug/{ACETAMINOPHEN_ID}", params={"lang": "en"})
+    assert "Indications and usage" in page.text
+    assert "Relief of mild to moderate pain." in page.text
+    assert "Warnings" in page.text
+    assert "Severe liver damage may occur." in page.text
+    assert "1.1 Analgesics" in page.text
+    assert "Oral &gt; Solid: 500 mg tablet" in page.text
+    assert "paracetamol" in page.text  # Spanish name shown alongside English
+
+
+def test_unknown_drug_returns_html_404(client):
+    page = client.get("/drug/999")
+    assert page.status_code == 404
+    assert "not found" in page.text.lower()
+
+
+def test_api_empty_query_returns_empty_list(client):
+    response = client.get("/api/drugs", params={"q": "", "lang": "en"})
+    assert response.status_code == 200
+    assert response.json() == []

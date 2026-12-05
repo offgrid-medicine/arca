@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}
+  {%- if drug -%}{{ drug.name_en }}{% else %}{{ t('drug_not_found') }}{% endif %} — {{ t('site_title') }}
+{% endblock %}
+{% block content %}
+{% if drug %}
+<article class="drug-detail">
+  <h2>
+    {{ drug.name_en }}
+    {% if drug.name_es and drug.name_es != drug.name_en %}
+    <span class="name-es" lang="es">({{ drug.name_es }})</span>
+    {% endif %}
+  </h2>
+  <p>
+    <span class="badge badge-{{ drug.translation_status }}">
+      {{- t('badge_' + drug.translation_status | replace('-', '_')) -}}
+    </span>
+  </p>
+  <dl class="drug-meta">
+    {% if drug.atc_code %}
+    <dt>{{ t('atc_label') }}</dt>
+    <dd>{{ drug.atc_code }}</dd>
+    {% endif %}
+    {% if drug.eml_section %}
+    <dt>{{ t('eml_section_label') }}</dt>
+    <dd>{{ drug.eml_section }}</dd>
+    {% endif %}
+  </dl>
+  {% if drug.forms %}
+  <h3>{{ t('forms_heading') }}</h3>
+  <ul>
+    {% for form in drug.forms %}
+    <li>{{ form }}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if drug.notes %}
+  <h3>{{ t('notes_heading') }}</h3>
+  <p>{{ drug.notes }}</p>
+  {% endif %}
+  <aside class="trained-warning">
+    <h3>{{ t('trained_warning_heading') }}</h3>
+    <p lang="en">{{ trained_warning_en }}</p>
+    <p lang="es">{{ trained_warning_es }}</p>
+  </aside>
+  <section class="label-sections">
+    <h3>{{ t('label_heading') }}</h3>
+    {% if sections %}
+      {% for section in sections %}
+      <h4>{{ section.heading }}</h4>
+      <p>{{ section.text }}</p>
+      {% endfor %}
+    {% else %}
+      <p class="no-label-text">{{ t('no_label_text') }}</p>
+    {% endif %}
+  </section>
+</article>
+{% else %}
+<p class="not-found">{{ t('drug_not_found') }}</p>
+{% endif %}
+<p><a href="/formulary?lang={{ lang }}">{{ t('back_to_search') }}</a></p>
+{% endblock %}

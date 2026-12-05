@@ -1,0 +1,378 @@
+"""Bilingual (EN/ES) hub and formulary web service.
+
+Serves the landing hub (five audience tier cards L0–L4, links into the
+kiwix-served ZIMs and the formulary) and the formulary search UI. Built
+for an offline LAN appliance: nothing references an external host — CSS
+is local, and encyclopedia links are built from the configurable
+``kiwix_base_url``. All UI copy lives in :data:`STRINGS`; the medical
+disclaimer renders in both languages on every page, and drug/label pages
+additionally carry the trained-personnel warning.
+"""
+
+import json
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+
+DISCLAIMER_VERSION = "1.0"
+
+DISCLAIMER_EN = (
+    "This compendium is an offline reference work. It does not replace "
+    "professional medical judgment, diagnosis, or treatment. Always verify "
+    "doses, indications, and contraindications against current local "
+    "protocols and the product label before administering any "
+    "medication."
+)
+DISCLAIMER_ES = (
+    "Este compendio es una obra de referencia sin conexión. No sustituye "
+    "el juicio médico profesional, el diagnóstico ni el tratamiento. "
+    "Verifique siempre las dosis, indicaciones y contraindicaciones con "
+    "los protocolos locales vigentes y la etiqueta del fabricante antes "
+    "de administrar cualquier medicamento."
+)
+TRAINED_WARNING_EN = (
+    "Warning: this page contains clinical information intended for trained "
+    "health personnel. Do not use it to self-diagnose or self-medicate."
+)
+TRAINED_WARNING_ES = (
+    "Advertencia: esta página contiene información clínica destinada a "
+    "personal sanitario capacitado. No la utilice para autodiagnosticarse "
+    "ni automedicarse."
+)
+
+LANGS = ("en", "es")
+
+TIER_IDS = ("L0", "L1", "L2", "L3", "L4")
+
+# Wikipedia medicine ZIMs bundled by the pilot (manifest.yaml); kiwix-serve
+# exposes each as /viewer#<zim-basename>.
+KIWIX_ZIM_NAMES = {
+    "en": "wikipedia_en_medicine_maxi_2026-10",
+    "es": "wikipedia_es_medicine_maxi_2026-10",
+}
+
+LABEL_SECTION_KEYS = (
+    "indications_and_usage",
+    "dosage_and_administration",
+    "warnings",
+    "contraindications",
+    "pregnancy",
+    "pediatric_use",
+    "geriatric_use",
+)
+
+STRINGS: dict[str, dict[str, str]] = {
+    "site_title": {"en": "Medical Compendium", "es": "Compendio Médico"},
+    "hub_heading": {
+        "en": "Choose your starting point",
+        "es": "Elija su punto de partida",
+    },
+    "hub_intro": {
+        "en": "Offline medical reference for every role. Pick the tier "
+        "that matches you; everything works without internet.",
+        "es": "Referencia médica sin conexión para cada rol. Elija el "
+        "nivel que le corresponda; todo funciona sin internet.",
+    },
+    "tier_l0_title": {
+        "en": "L0 — Public & first aid",
+        "es": "L0 — Público y primeros auxilios",
+    },
+    "tier_l0_desc": {
+        "en": "Recognize emergencies, basic first aid, hygiene, water and food safety.",
+        "es": "Reconocer emergencias, primeros auxilios básicos, higiene, "
+        "seguridad del agua y de los alimentos.",
+    },
+    "tier_l1_title": {
+        "en": "L1 — Community health worker",
+        "es": "L1 — Agente comunitario de salud",
+    },
+    "tier_l1_desc": {
+        "en": "Primary care, maternal and child health, common illness management.",
+        "es": "Atención primaria, salud maternoinfantil, manejo de "
+        "enfermedades comunes.",
+    },
+    "tier_l2_title": {
+        "en": "L2 — Nurse / technician",
+        "es": "L2 — Enfermería / técnico",
+    },
+    "tier_l2_desc": {
+        "en": "Clinical procedures, medication administration, lab and "
+        "imaging technique, ward operations.",
+        "es": "Procedimientos clínicos, administración de medicamentos, "
+        "técnica de laboratorio e imagen, operación de salas.",
+    },
+    "tier_l3_title": {
+        "en": "L3 — Physician / pharmacist",
+        "es": "L3 — Médico / farmacéutico",
+    },
+    "tier_l3_desc": {
+        "en": "Clinical references, formularies, compounding, diagnostics.",
+        "es": "Referencias clínicas, formularios, preparación de "
+        "medicamentos, diagnóstico.",
+    },
+    "tier_l4_title": {
+        "en": "L4 — Administration / operations",
+        "es": "L4 — Administración / operaciones",
+    },
+    "tier_l4_desc": {
+        "en": "Hospital operations, supply chain, staffing and training, "
+        "emergency operations planning.",
+        "es": "Operación hospitalaria, cadena de suministro, personal y "
+        "capacitación, planificación de emergencias.",
+    },
+    "card_encyclopedia_link": {
+        "en": "Open the medical encyclopedia",
+        "es": "Abrir la enciclopedia médica",
+    },
+    "card_formulary_link": {
+        "en": "Search the formulary",
+        "es": "Buscar en el formulario",
+    },
+    "formulary_title": {
+        "en": "Formulary search",
+        "es": "Búsqueda en el formulario",
+    },
+    "search_placeholder": {
+        "en": "Search by drug name (English or Spanish)…",
+        "es": "Buscar por nombre de medicamento (inglés o español)…",
+    },
+    "search_button": {"en": "Search", "es": "Buscar"},
+    "no_results": {
+        "en": "No matching drugs.",
+        "es": "No hay medicamentos coincidentes.",
+    },
+    "badge_source_es": {
+        "en": "Spanish name from source",
+        "es": "Nombre en español de la fuente",
+    },
+    "badge_missing_es": {
+        "en": "No verified Spanish name",
+        "es": "Nombre en español no disponible",
+    },
+    "drug_not_found": {
+        "en": "Drug not found.",
+        "es": "Medicamento no encontrado.",
+    },
+    "no_label_text": {
+        "en": "No label text available for this drug.",
+        "es": "No hay texto de etiqueta disponible para este medicamento.",
+    },
+    "label_heading": {
+        "en": "Label information (DailyMed, in English)",
+        "es": "Información de etiqueta (DailyMed, en inglés)",
+    },
+    "sources_heading": {"en": "Content sources", "es": "Fuentes de contenido"},
+    "built_at_label": {"en": "Built", "es": "Generado"},
+    "disclaimer_version_label": {
+        "en": "Disclaimer version",
+        "es": "Versión del aviso",
+    },
+    "forms_heading": {"en": "Forms", "es": "Formas"},
+    "notes_heading": {"en": "Notes", "es": "Notas"},
+    "atc_label": {"en": "ATC code", "es": "Código ATC"},
+    "eml_section_label": {
+        "en": "WHO EML section",
+        "es": "Sección de la lista OMS",
+    },
+    "section_indications_and_usage": {
+        "en": "Indications and usage",
+        "es": "Indicaciones y uso",
+    },
+    "section_dosage_and_administration": {
+        "en": "Dosage and administration",
+        "es": "Dosificación y administración",
+    },
+    "section_warnings": {"en": "Warnings", "es": "Advertencias"},
+    "section_contraindications": {
+        "en": "Contraindications",
+        "es": "Contraindicaciones",
+    },
+    "section_pregnancy": {"en": "Pregnancy", "es": "Embarazo"},
+    "section_pediatric_use": {"en": "Pediatric use", "es": "Uso pediátrico"},
+    "section_geriatric_use": {"en": "Geriatric use", "es": "Uso geriátrico"},
+    "trained_warning_heading": {
+        "en": "Trained personnel only",
+        "es": "Solo personal capacitado",
+    },
+    "back_to_search": {"en": "Back to search", "es": "Volver a la búsqueda"},
+    "back_to_hub": {"en": "Home", "es": "Inicio"},
+}
+
+
+def _clamp_lang(lang: str) -> str:
+    return lang if lang in LANGS else "en"
+
+
+def _other_lang(lang: str) -> str:
+    return "es" if lang == "en" else "en"
+
+
+def _display_name(row: sqlite3.Row, lang: str) -> str:
+    if lang == "es" and row["name_es"]:
+        return row["name_es"]
+    return row["name_en"]
+
+
+def create_app(db_path: Path, kiwix_base_url: str = "http://localhost:8080") -> FastAPI:
+    app = FastAPI(title="compendium-hub")
+    db_path = Path(db_path)
+    package_dir = Path(__file__).parent
+    templates = Jinja2Templates(directory=package_dir / "templates")
+    app.mount(
+        "/static",
+        StaticFiles(directory=package_dir / "static"),
+        name="static",
+    )
+
+    def connect() -> sqlite3.Connection:
+        conn = sqlite3.connect(db_path)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    def base_context(conn: sqlite3.Connection, lang: str) -> dict:
+        meta = dict(conn.execute("SELECT key, value FROM meta"))
+        sources = [
+            {"name": key.split(":", 1)[1], "version": value}
+            for key, value in sorted(meta.items())
+            if key.startswith("source:")
+        ]
+        return {
+            "lang": lang,
+            "t": lambda key: STRINGS[key][lang],
+            "sources": sources,
+            "built_at": meta.get("built_at", "unknown"),
+            "disclaimer_version": DISCLAIMER_VERSION,
+            "disclaimer_en": DISCLAIMER_EN,
+            "disclaimer_es": DISCLAIMER_ES,
+            "trained_warning_en": TRAINED_WARNING_EN,
+            "trained_warning_es": TRAINED_WARNING_ES,
+        }
+
+    def search_drugs(conn: sqlite3.Connection, q: str, lang: str) -> list[dict]:
+        like = f"%{q.strip()}%"
+        rows = conn.execute(
+            "SELECT id, name_en, name_es, translation_status FROM drugs "
+            "WHERE name_en LIKE ? OR name_es LIKE ? "
+            "ORDER BY name_en LIMIT 50",
+            (like, like),
+        ).fetchall()
+        return [
+            {
+                "id": row["id"],
+                "name": _display_name(row, lang),
+                "translation_status": row["translation_status"],
+            }
+            for row in rows
+        ]
+
+    @app.get("/", response_class=HTMLResponse)
+    def hub(request: Request, lang: str = "en"):
+        lang = _clamp_lang(lang)
+        tiers = [
+            {
+                "id": tier,
+                "title": STRINGS[f"tier_{tier.lower()}_title"][lang],
+                "description": STRINGS[f"tier_{tier.lower()}_desc"][lang],
+                "kiwix_url": f"{kiwix_base_url}/viewer#{KIWIX_ZIM_NAMES[lang]}",
+            }
+            for tier in TIER_IDS
+        ]
+        with closing(connect()) as conn:
+            context = base_context(conn, lang)
+        context.update(
+            {
+                "request": request,
+                "tiers": tiers,
+                "formulary_url": f"/formulary?lang={lang}",
+                "toggle_url": f"/?lang={_other_lang(lang)}",
+            }
+        )
+        return templates.TemplateResponse(request, "hub.html", context)
+
+    @app.get("/formulary", response_class=HTMLResponse)
+    def formulary(request: Request, q: str = "", lang: str = "en"):
+        lang = _clamp_lang(lang)
+        results: list[dict] = []
+        with closing(connect()) as conn:
+            if q.strip():
+                results = search_drugs(conn, q, lang)
+            context = base_context(conn, lang)
+        other = _other_lang(lang)
+        context.update(
+            {
+                "request": request,
+                "q": q,
+                "results": results,
+                "toggle_url": f"/formulary?lang={other}&q={q}",
+            }
+        )
+        return templates.TemplateResponse(request, "search.html", context)
+
+    @app.get("/api/drugs")
+    def api_drugs(q: str = "", lang: str = "en"):
+        lang = _clamp_lang(lang)
+        if not q.strip():
+            return []
+        with closing(connect()) as conn:
+            return search_drugs(conn, q, lang)
+
+    @app.get("/drug/{drug_id}", response_class=HTMLResponse)
+    def drug_detail(request: Request, drug_id: int, lang: str = "en"):
+        lang = _clamp_lang(lang)
+        with closing(connect()) as conn:
+            context = base_context(conn, lang)
+            row = conn.execute(
+                "SELECT * FROM drugs WHERE id = ?", (drug_id,)
+            ).fetchone()
+            if row is None:
+                context.update(
+                    {
+                        "request": request,
+                        "drug": None,
+                        "toggle_url": f"/drug/{drug_id}?lang={_other_lang(lang)}",
+                    }
+                )
+                return templates.TemplateResponse(
+                    request, "drug.html", context, status_code=404
+                )
+            label_rows = conn.execute(
+                "SELECT section, text_en FROM label_sections WHERE drug_id = ?",
+                (drug_id,),
+            ).fetchall()
+        order = {key: i for i, key in enumerate(LABEL_SECTION_KEYS)}
+        label_rows = sorted(label_rows, key=lambda r: order.get(r["section"], 99))
+        sections = [
+            {
+                "heading": STRINGS.get(f"section_{r['section']}", {}).get(
+                    lang, r["section"].replace("_", " ")
+                ),
+                "text": r["text_en"],
+            }
+            for r in label_rows
+        ]
+        drug = {
+            "id": row["id"],
+            "name_en": row["name_en"],
+            "name_es": row["name_es"],
+            "atc_code": row["atc_code"],
+            "eml_section": row["eml_section"],
+            "forms": json.loads(row["forms"] or "[]"),
+            "notes": row["notes"],
+            "translation_status": row["translation_status"],
+        }
+        context.update(
+            {
+                "request": request,
+                "drug": drug,
+                "sections": sections,
+                "toggle_url": f"/drug/{drug_id}?lang={_other_lang(lang)}",
+            }
+        )
+        return templates.TemplateResponse(request, "drug.html", context)
+
+    return app

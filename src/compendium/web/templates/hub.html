@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>{{ t('hub_heading') }}</h2>
+<p>{{ t('hub_intro') }}</p>
+<div class="tier-cards">
+  {% for tier in tiers %}
+  <section class="tier-card" id="tier-{{ tier.id }}">
+    <h3>{{ tier.title }}</h3>
+    <p>{{ tier.description }}</p>
+    <ul class="tier-links">
+      <li><a href="{{ tier.kiwix_url }}">{{ t('card_encyclopedia_link') }}</a></li>
+      <li><a href="{{ formulary_url }}">{{ t('card_formulary_link') }}</a></li>
+    </ul>
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}
