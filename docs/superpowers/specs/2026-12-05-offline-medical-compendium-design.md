@@ -53,6 +53,13 @@ Spanish and English are the only required languages for now.
   circumstances. Training, knowledge, and information are the backbone
   of the whole system; resiliency of a complete medical system of any
   scale is the goal.
+- **Deep biomedical sciences for the long haul**: comprehensive
+  pathology, immunology, microbiology, epidemiology, and research
+  methods. A system that may operate for decades without outside
+  connection must let its users *discover* answers to emerging or
+  unknown illnesses, not just look up known ones. This is what makes
+  the compendium a "university hospital in a box": training any
+  specialization, operating hospitals, and supporting medical research.
 - Drug manufacturing section focused on **compounding and small-scale
   formulation** from existing APIs/precursors (WHO extemporaneous
   preparation guidance, pharmacopeial methods). Synthesis of active
@@ -257,6 +264,12 @@ its own brainstorm/spec when picked up:
   emergency management, civil defense, community resilience resources —
   partially folded into this project's goals; deeper coverage may split
   into its own content project.
+- **Medical ERP / logistics**: sourcing, distribution, and production
+  planning for everything the medical system consumes (medicines,
+  consumables, equipment), able to integrate with EMR/HIS deployments
+  across institutional networks when connectivity exists. A massive
+  system in its own right; the compendium's L4 administration school is
+  where its future operators get trained.
 
 ## Left to the builder
 
