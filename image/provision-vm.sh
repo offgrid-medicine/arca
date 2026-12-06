@@ -180,6 +180,17 @@ copy_payload() {
         scp "${SCP_OPTS[@]}" "${CONTENT_DIR}/zims/zims.json" \
             "${SSH_TARGET}:${GUEST_STAGE}/"
     fi
+    # Expected-ZIM list: the guest installer deletes anything in
+    # /opt/compendium/zims that is NOT on this list, so re-provisioning
+    # converges the appliance to exactly this content set instead of
+    # serving ZIMs dropped from the bundle forever.
+    local expected_list
+    expected_list="$(mktemp)"
+    (cd "${CONTENT_DIR}/zims" && printf '%s\n' ./*.zim | sed 's|^\./||') \
+        >"${expected_list}"
+    scp "${SCP_OPTS[@]}" "${expected_list}" \
+        "${SSH_TARGET}:${GUEST_STAGE}/zims.expected"
+    rm -f "${expected_list}"
     # Small files: always refresh so edits to units/installer take effect.
     scp "${SCP_OPTS[@]}" \
         "${SCRIPT_DIR}/vm/install-in-guest.sh" \

@@ -185,6 +185,19 @@ install_content() {
     if [[ -f "${payload}/zims.json" ]]; then
         mv -f "${payload}/zims.json" "${APP_DIR}/zims/zims.json"
     fi
+    # Converge on the provisioned content set: a ZIM dropped from the
+    # bundle must not linger in the guest (it would be re-added to
+    # library.xml on every rebuild).
+    if [[ -f "${payload}/zims.expected" ]]; then
+        local installed
+        for installed in "${APP_DIR}"/zims/*.zim; do
+            [[ -e "${installed}" ]] || continue
+            if ! grep -qxF "$(basename "${installed}")" "${payload}/zims.expected"; then
+                log "  - removing stale $(basename "${installed}")"
+                rm -f "${installed}"
+            fi
+        done
+    fi
     if ! compgen -G "${APP_DIR}/zims/*.zim" >/dev/null; then
         die "no ZIMs in ${APP_DIR}/zims after content install"
     fi

@@ -389,6 +389,27 @@ def test_provision_vm_final_health_check_on_forwarded_ports():
     assert "curl" in text
 
 
+def test_reprovision_prunes_stale_guest_zims():
+    # Final review finding: re-provisioning must converge the guest to the
+    # content dir. provision-vm.sh ships the expected ZIM list; the guest
+    # installer deletes /opt/compendium/zims/*.zim files not on it BEFORE
+    # rebuilding library.xml (otherwise dropped ZIMs are served forever).
+    provision = PROVISION_VM.read_text(encoding="utf-8")
+    assert "zims.expected" in provision, (
+        "provision-vm.sh must ship the expected-ZIM list (zims.expected)"
+    )
+
+    text = INSTALL_IN_GUEST.read_text(encoding="utf-8")
+    content_fn = text.split("install_content()", 1)[1].split("\n}", 1)[0]
+    assert "zims.expected" in content_fn
+    prune_at = content_fn.index("zims.expected")
+    catalog_at = content_fn.index("kiwix-manage")
+    assert prune_at < catalog_at, (
+        "stale-ZIM prune must run before the library.xml rebuild"
+    )
+    assert "rm -f" in content_fn[prune_at:catalog_at]
+
+
 # --- Task 3: operator docs ----------------------------------------------------
 
 RUNBOOK = REPO_ROOT / "docs" / "pilot-runbook.md"
