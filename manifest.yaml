@@ -940,10 +940,10 @@ sources:
   # the item pages via the pid/find -> bundles -> bitstreams REST chain.
   # Every title carries "License: CC BY-NC-SA 3.0 IGO" both on its
   # copyright page and in the iris item's dc.rights metadata.
-  # NOTE: who-bec-workbook-en.pdf is the same iris bitstream as
-  # who-guidelines-en's who-basic-emergency-care-en.pdf (10665/275635) —
-  # deliberate per the task brief: the training bundle targets tiers
-  # [1,2,3] while the guidelines bundle targets [2,3,4].
+  # NOTE (W2-R12): the BEC participant workbook (10665/275635) is NOT
+  # here — it is a byte-duplicate of wave-1's who-guidelines-en entry and
+  # we do not ship duplicates; it stays in who_guidelines_en_2026-12.zim
+  # and the training curriculum references it there.
   # Vetting REJECTED the pre-2016 canon as "All rights reserved"
   # (permission required, not redistributable): IMCI chart booklet 2014,
   # Pocket book of hospital care for children 2e (2013), mhGAP
@@ -955,7 +955,6 @@ sources:
     license: cc-by-nc-sa-3.0-igo
     urls:
       - "https://iris.who.int/server/api/core/bitstreams/b9f09202-a320-4c07-ba2c-afe0d1186339/content#who-pen-en.pdf"
-      - "https://iris.who.int/server/api/core/bitstreams/63432b9f-8808-44c5-9692-cea717c0cbda/content#who-bec-workbook-en.pdf"
       - "https://iris.who.int/server/api/core/bitstreams/e5a2ace4-c5ae-462d-b28c-1ac1d1a351ca/content#who-imci-young-infant-en.pdf"
     languages: [en]
     tiers: [1, 2, 3]
@@ -964,7 +963,6 @@ sources:
     redistributable: true
     sha256:
       who-pen-en.pdf: a09cc0ea4b39fd6ebfceb4d73f20bee7c4a7baeb3ae60150160cad646d6ec7e6
-      who-bec-workbook-en.pdf: 51e5000a8f268d67f28a8206e7b8a35ba7877bec0b45e28084970b074e00043e
       who-imci-young-infant-en.pdf: 9006d2df0a1833e487f1a8e53e2a0c16a41339e0e73a99397f66dcc81e0d57f5
     license_note: >-
       Every PDF's copyright page (checked 2026-12-06 on the fetched
@@ -981,12 +979,12 @@ sources:
       permitted). Titles (iris.who.int, all verified live 2026-12-06
       with %PDF magic): WHO package of essential noncommunicable (PEN)
       disease interventions for primary health care (2020, 2584724 B,
-      handle 10665/334186); Basic emergency care: approach to the
-      acutely ill and injured — participant workbook (WHO/ICRC 2018,
-      4257552 B, handle 10665/275635); Integrated management of
-      childhood illness: management of the sick young infant aged up to
-      2 months — IMCI chart booklet (2019, 1198852 B, handle
-      10665/326448).
+      handle 10665/334186); Integrated management of childhood illness:
+      management of the sick young infant aged up to 2 months — IMCI
+      chart booklet (2019, 1198852 B, handle 10665/326448). The Basic
+      emergency care participant workbook (handle 10665/275635) is NOT
+      duplicated here (W2-R12): it ships in the who_guidelines bundle
+      (who-guidelines-en), where the training curriculum references it.
 
   - name: who-training-es
     title: "WHO Training (Español)"

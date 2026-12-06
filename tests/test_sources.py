@@ -339,9 +339,9 @@ TASK6_SOURCES = {
     "who-training-en": (
         ["en"],
         [1, 2, 3],
+        # W2-R12: no BEC workbook here — it ships once, in who-guidelines-en.
         {
             "who-pen-en.pdf",
-            "who-bec-workbook-en.pdf",
             "who-imci-young-infant-en.pdf",
         },
     ),
@@ -359,7 +359,7 @@ TASK6_SOURCES = {
 TASK6_REJECTED_MARKERS = ("pocket-book", "mhgap", "aiepi", "imci-2014")
 
 TASK6_HANDLES = {
-    "who-training-en": ("10665/334186", "10665/275635", "10665/326448"),
+    "who-training-en": ("10665/334186", "10665/326448"),
     "who-training-es": ("10665.2/52998", "10665.2/49550"),
 }
 
@@ -433,3 +433,19 @@ def test_task6_license_notes_carry_igo_evidence_and_relicense_condition():
         # (plain) with the WHO/PAHO non-endorsement disclaimer.
         assert "re-licensed" in note, name
         assert "non-endorsement" in note, name
+
+
+BEC_WORKBOOK_SHA256 = "51e5000a8f268d67f28a8206e7b8a35ba7877bec0b45e28084970b074e00043e"
+
+
+def test_bec_workbook_ships_in_exactly_one_source():
+    # W2-R12: the BEC participant workbook (10665/275635) is a
+    # byte-duplicate of wave-1's who-guidelines-en entry — we do not ship
+    # duplicates. Its digest must appear in exactly one manifest source,
+    # and that source is who-guidelines-en (it shipped there first).
+    owners = [
+        source.name
+        for source in load_real_sources().values()
+        if BEC_WORKBOOK_SHA256 in (source.sha256 or {}).values()
+    ]
+    assert owners == ["who-guidelines-en"]
