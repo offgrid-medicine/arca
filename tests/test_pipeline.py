@@ -379,6 +379,45 @@ def test_zims_stage_skip_zim_stages_nothing_builds_nothing(pdf_content_dir, caps
     assert all("openstax" not in a["path"] for a in bundle["artifacts"])
 
 
+def test_zims_stage_reports_pin_backfill_and_verification(
+    pdf_content_dir, monkeypatch, capsys
+):
+    content, manifest_path = pdf_content_dir
+
+    def fake_build(pdf_paths, title, lang, out_path, **kwargs):
+        Path(out_path).write_bytes(b"fake built zim")
+        return Path(out_path)
+
+    monkeypatch.setattr("compendium.zim.build_pdf_zim", fake_build)
+
+    # Unpinned staged file: the stage records the digest and says it must be
+    # backfilled into the manifest's sha256 map.
+    assert run_without_skip_zim(content, manifest_path) == 0
+    out = capsys.readouterr().out
+    staged_sha = hashlib.sha256(STAGED_PDF).hexdigest()
+    assert any(
+        "openstax-microbiology.pdf" in line
+        and staged_sha in line
+        and "unpinned" in line.lower()
+        for line in out.splitlines()
+    )
+
+    # Pinned staged file: the stage reports the pin as verified.
+    pinned = manifest_path.read_text().replace(
+        "    redistributable: true\n    payload: pdf\n",
+        "    redistributable: true\n    payload: pdf\n"
+        f"    sha256:\n      openstax-microbiology.pdf: {staged_sha}\n",
+    )
+    manifest_path.write_text(pinned)
+    (content / "zims" / "openstax_microbiology_en_2026-12.zim").unlink()
+    assert run_without_skip_zim(content, manifest_path) == 0
+    out = capsys.readouterr().out
+    assert any(
+        "openstax-microbiology.pdf" in line and "pin verified" in line
+        for line in out.splitlines()
+    )
+
+
 def test_zim_filename_wave1_convention():
     from compendium.manifest import Source
     from compendium.pipeline import zim_filename

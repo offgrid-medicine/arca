@@ -5,11 +5,14 @@ on the allowlist in ``licenses.yaml`` and the source declares itself
 redistributable. Every violation raises :class:`ManifestError`.
 """
 
+import re
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 import yaml
+
+_SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 
 FETCH_METHODS = {"http", "zim-download"}
 
@@ -24,6 +27,7 @@ SOURCE_KEYS = {
     "tiers",
     "fetch_method",
     "expected_sha256",
+    "sha256",
     "redistributable",
     "placeholder",
     "license_note",
@@ -59,6 +63,11 @@ class Source:
     # lane: REST/SPARQL APIs, web pages, XML — anything the generic pdf/zim
     # staging does not consume).
     payload: str = "api"
+    # Per-file integrity pins: staged filename -> expected sha256 hex digest.
+    # ``fetch_source`` verifies the pin on download AND on cache reuse; a
+    # mismatch is a hard FetchError. Files fetched while unpinned are
+    # recorded (log + bundle manifest) and backfilled here.
+    sha256: dict[str, str] | None = None
 
     def __post_init__(self) -> None:
         if self.urls is None:
@@ -86,15 +95,26 @@ def _load_yaml(path: Path, kind: str) -> dict:
     return data
 
 
-def _load_allowed_licenses(licenses_path: Path) -> set[str]:
-    data = _load_yaml(licenses_path, "licenses")
-    allowed = set()
+def load_licenses(path: Path) -> dict[str, dict]:
+    """The full license allowlist: license key -> entry mapping.
+
+    Every entry must carry ``spdx_or_url``; entries may also carry a
+    human-readable ``name`` (used in ZIM attribution footers) and must set
+    ``redistribution: true`` to admit sources.
+    """
+    data = _load_yaml(path, "licenses")
     for key, entry in data.items():
         if not isinstance(entry, dict) or "spdx_or_url" not in entry:
             raise ManifestError(f"license {key!r}: entry must include 'spdx_or_url'")
-        if entry.get("redistribution") is True:
-            allowed.add(key)
-    return allowed
+    return data
+
+
+def _load_allowed_licenses(licenses_path: Path) -> set[str]:
+    return {
+        key
+        for key, entry in load_licenses(licenses_path).items()
+        if entry.get("redistribution") is True
+    }
 
 
 def _parse_source(entry: object, allowed: set[str]) -> Source:
@@ -155,6 +175,18 @@ def _parse_source(entry: object, allowed: set[str]) -> Source:
     expected_sha256 = entry.get("expected_sha256")
     if expected_sha256 is not None and not isinstance(expected_sha256, str):
         raise fail("'expected_sha256' must be a string or null")
+    sha256 = entry.get("sha256")
+    if sha256 is not None and (
+        not isinstance(sha256, dict)
+        or not all(
+            isinstance(filename, str)
+            and filename
+            and isinstance(digest, str)
+            and _SHA256_HEX.fullmatch(digest)
+            for filename, digest in sha256.items()
+        )
+    ):
+        raise fail("'sha256' must be a mapping of staged filename to 64-hex digest")
     placeholder = entry.get("placeholder", False)
     if not isinstance(placeholder, bool):
         raise fail("'placeholder' must be a boolean")
@@ -177,6 +209,7 @@ def _parse_source(entry: object, allowed: set[str]) -> Source:
         urls=urls,
         license_note=license_note,
         payload=payload,
+        sha256=sha256,
     )
 
 

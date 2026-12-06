@@ -79,6 +79,11 @@ def stage_pdf_source_results(
     return results
 
 
+def expected_staged_filenames(source: Source) -> list[str]:
+    """The staged filename each URL group of ``source`` resolves to."""
+    return list(_group_candidates(source))
+
+
 def _group_candidates(source: Source) -> dict[str, list[str]]:
     """Map each staged filename to its ordered fallback URL candidates."""
     groups: dict[str, list[str]] = {}

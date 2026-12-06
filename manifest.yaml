@@ -8,6 +8,13 @@
 #   zim — a ready-made ZIM download (fetch_method: zim-download)
 #   api — a bespoke lane the generic staging does not consume (REST/SPARQL
 #         APIs, the eEML web page, and placeholders awaiting an HTML/XML lane)
+#
+# `sha256` pins integrity PER STAGED FILE (staged filename -> digest), so a
+# multi-file source pins each of its files. fetch_source verifies the pin on
+# fresh download AND on cache reuse; a mismatch is a hard FetchError naming
+# the file, expected/got digests, and serving candidate. A file fetched
+# while unpinned is recorded (stage log + bundle manifest) and backfilled
+# here from data/bundle-manifest.json.
 sources:
   - name: who-eml-en
     payload: api
@@ -51,6 +58,8 @@ sources:
     fetch_method: zim-download
     expected_sha256: null
     redistributable: true
+    sha256:
+      wikipedia_en_medicine_maxi_2026-10.zim: 9a1570f2f346aa18694ee520e0483f19b7447f69e0970e2f727c53ccf0dcc7d6
 
   - name: wikipedia-es-medicine
     payload: zim
@@ -61,6 +70,8 @@ sources:
     fetch_method: zim-download
     expected_sha256: null
     redistributable: true
+    sha256:
+      wikipedia_es_medicine_maxi_2026-10.zim: 692e606f9173798e1193707e5de50f278fbeed415e187426b6522eab002835d7
 
   # EXCLUDED from shipped pilot bundles (ruling R7): Hesperian's Open
   # Copyright Policy requires written permission for digital redistribution,
@@ -93,6 +104,8 @@ sources:
     fetch_method: http
     expected_sha256: null
     redistributable: true
+    sha256:
+      openstax-anatomy-and-physiology-2e.pdf: aa2e577b2083c343f4d57b38f00dd935dd2d98befdb38c0f368d72d636d0ff46
     license_note: >-
       Copyright page of the served PDF (©2026 Rice University), verified
       2026-12-05: "Textbook content produced by OpenStax is licensed under
@@ -112,6 +125,8 @@ sources:
     fetch_method: http
     expected_sha256: null
     redistributable: true
+    sha256:
+      openstax-microbiology.pdf: e3dd075104421429b41493171eb9380312610b68843bff07c3cdf6e9ecfc1751
     license_note: >-
       Copyright page of the served PDF (©2026 Rice University), verified
       2026-12-05: "Textbook content produced by OpenStax is licensed under
@@ -131,6 +146,8 @@ sources:
     fetch_method: http
     expected_sha256: null
     redistributable: true
+    sha256:
+      openstax-biology-2e.pdf: 4d1f413fd779f114838cdaeab7859dcb2922ca7529230d3bfd7d36a77b4e27b6
     license_note: >-
       Copyright page of the served PDF (©2026 Rice University), verified
       2026-12-05: "Textbook content produced by OpenStax is licensed under
@@ -165,6 +182,11 @@ sources:
     fetch_method: http
     expected_sha256: null
     redistributable: true
+    sha256:
+      who-ipc-core-components-en.pdf: 2d6fb222e2efc95e715171535c6588683c430f6afb107c3013209568dceba9c2
+      who-basic-emergency-care-en.pdf: 51e5000a8f268d67f28a8206e7b8a35ba7877bec0b45e28084970b074e00043e
+      who-managing-complications-pregnancy-childbirth-2e-en.pdf: f472f20b1dd63f0fe5cddb20f43819d498184b58fe1d633474ab0818229a6b09
+      who-aware-antibiotic-book-en.pdf: 4960ecc4fa5bab8281feda656a0da3176dafa1fd21971d87e3b2092d7dac562f
     license_note: >-
       Every PDF's copyright page (checked 2026-12-05 on the fetched files)
       carries CC BY-NC-SA 3.0 IGO: "you may copy, redistribute and adapt
@@ -189,6 +211,9 @@ sources:
     fetch_method: http
     expected_sha256: null
     redistributable: true
+    sha256:
+      who-ipc-core-components-es.pdf: 0d505e451bf5b814972e31bde940320fc439e7011550df04b858dd1c674df89d
+      who-basic-emergency-care-es.pdf: fcaaf68708729d417b2cdd27cdff78a13cebfef08ebcf15792e5f616b4b1025f
     license_note: >-
       Spanish editions of two of the EN bundle titles (ES editions of the
       other two were not found on iris.who.int). Both copyright pages
@@ -231,6 +256,8 @@ sources:
     fetch_method: http
     expected_sha256: null
     redistributable: true
+    sha256:
+      fda-bad-bug-book-2e.pdf: b76d65edc9cce029a8e864f51eee8f7ae124157d55532019c6ea9de529ff21d7
     license_note: >-
       FDA Bad Bug Book, 2nd ed. (foodborne pathogenic microorganisms and
       natural toxins). FDA website policies
@@ -263,6 +290,8 @@ sources:
     fetch_method: http
     expected_sha256: null
     redistributable: true
+    sha256:
+      cdc-principles-of-epidemiology-ss1978.pdf: 30256d4fa0d56481e6b55ae91eb2b45452ccca0c035ebdecc6ede3b7c7d8ee8b
     license_note: >-
       CDC self-study course SS1978, "Principles of Epidemiology in Public
       Health Practice: An Introduction to Applied Epidemiology and

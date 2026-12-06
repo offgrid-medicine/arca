@@ -1,4 +1,5 @@
 import re
+from dataclasses import replace
 from pathlib import Path
 
 import httpx
@@ -143,6 +144,53 @@ def test_second_staging_uses_cache(tmp_path):
     assert second[0].read_bytes() == PDF_A
 
 
+def test_multi_file_source_per_file_pins(tmp_path):
+    import hashlib
+
+    pin_a = hashlib.sha256(PDF_A).hexdigest()
+    pin_b = hashlib.sha256(PDF_B).hexdigest()
+    source = make_source(
+        name="who-guidelines-en",
+        license="who-free-use",
+        url=None,
+        urls=[
+            f"{IRIS}/uuid-1/content#who-ipc-en.pdf",
+            f"{IRIS}/uuid-2/content#who-bec-en.pdf",
+        ],
+        sha256={"who-ipc-en.pdf": pin_a, "who-bec-en.pdf": pin_b},
+    )
+
+    def transport(request):
+        if "uuid-1" in str(request.url):
+            return httpx.Response(200, content=PDF_A)
+        return httpx.Response(200, content=PDF_B)
+
+    results = stage_pdf_source_results(
+        source, tmp_path, transport=httpx.MockTransport(transport)
+    )
+    assert [r.sha256 for r in results] == [pin_a, pin_b]
+
+    # A wrong pin on ONE file of the bundle hard-fails naming that file.
+    bad = make_source(
+        name="who-guidelines-en",
+        license="who-free-use",
+        url=None,
+        urls=[
+            f"{IRIS}/uuid-1/content#who-ipc-en.pdf",
+            f"{IRIS}/uuid-2/content#who-bec-en.pdf",
+        ],
+        sha256={"who-ipc-en.pdf": pin_a, "who-bec-en.pdf": "f" * 64},
+    )
+    with pytest.raises(FetchError) as excinfo:
+        stage_pdf_source_results(
+            bad, tmp_path / "bad", transport=httpx.MockTransport(transport)
+        )
+    message = str(excinfo.value)
+    assert "who-bec-en.pdf" in message
+    assert "f" * 64 in message
+    assert f"{IRIS}/uuid-2/content" in message  # serving candidate
+
+
 # --- Wave 1, Task 3: public health via preservation mirrors ---
 
 TASK3_REAL = {"fda-emergency-reference", "cdc-principles-epidemiology"}
@@ -192,6 +240,23 @@ def test_task3_entries_record_vetting_evidence():
         assert note and "2026-12-05" in note, name
 
 
+def test_repo_sources_pin_every_stageable_file():
+    from compendium.sources import expected_staged_filenames
+
+    for source in load_real_sources().values():
+        if source.placeholder or source.payload not in {"pdf", "zim"}:
+            continue
+        pins = source.sha256 or {}
+        if source.payload == "zim":
+            expected = [source.url.rsplit("/", 1)[-1]]
+        else:
+            expected = expected_staged_filenames(source)
+        for filename in expected:
+            assert filename in pins, (
+                f"{source.name}: no sha256 pin for staged file {filename}"
+            )
+
+
 def test_task3_placeholders_stage_nothing_without_network(tmp_path):
     by_name = load_real_sources()
     for name in TASK3_PLACEHOLDERS:
@@ -205,7 +270,9 @@ def test_task3_placeholders_stage_nothing_without_network(tmp_path):
 
 
 def test_task3_official_candidate_serves_first(tmp_path):
-    source = load_real_sources()["fda-emergency-reference"]
+    # Pin stripped: this exercises fallback transport with fake bytes, not
+    # integrity verification (covered by the pin tests above).
+    source = replace(load_real_sources()["fda-emergency-reference"], sha256=None)
 
     def transport(request):
         assert "web.archive.org" not in str(request.url)
@@ -221,7 +288,7 @@ def test_task3_official_candidate_serves_first(tmp_path):
 
 
 def test_task3_wayback_fallback_serves_and_provenance_recorded(tmp_path):
-    source = load_real_sources()["fda-emergency-reference"]
+    source = replace(load_real_sources()["fda-emergency-reference"], sha256=None)
 
     def transport(request):
         if "web.archive.org" not in str(request.url):

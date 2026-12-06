@@ -180,3 +180,54 @@ def test_unknown_sniff_kind_raises(tmp_path):
             transport=httpx.MockTransport(ok_transport),
             sniff="exe",
         )
+
+
+# --- Per-file sha256 pins (manifest `sha256:` map, keyed by staged name) -----
+
+
+def test_pin_match_passes_on_download(tmp_path):
+    source = make_source(sha256={"wikipedia-en-medicine": CONTENT_SHA256})
+    result = fetch_source(source, tmp_path, transport=httpx.MockTransport(ok_transport))
+    assert result.sha256 == CONTENT_SHA256
+    assert result.from_cache is False
+
+
+def test_pin_mismatch_hard_fails_naming_file_and_candidate(tmp_path):
+    def transport(request):
+        if str(request.url) == OFFICIAL_URL:
+            return httpx.Response(200, content=b"tampered bytes")
+        raise AssertionError(f"pin mismatch must not fall through: {request.url}")
+
+    source = make_source(
+        url=OFFICIAL_URL,
+        urls=[OFFICIAL_URL, MIRROR_URL],
+        sha256={"wikipedia-en-medicine": CONTENT_SHA256},
+    )
+    with pytest.raises(FetchError) as excinfo:
+        fetch_source(source, tmp_path, transport=httpx.MockTransport(transport))
+    message = str(excinfo.value)
+    assert "wikipedia-en-medicine" in message
+    assert CONTENT_SHA256 in message  # expected
+    assert hashlib.sha256(b"tampered bytes").hexdigest() in message  # got
+    assert OFFICIAL_URL in message  # serving candidate
+    assert not (tmp_path / source.name).exists()
+    assert not (tmp_path / f"{source.name}.part").exists()
+
+
+def test_cache_reuse_verifies_pin_without_network(tmp_path):
+    (tmp_path / "wikipedia-en-medicine").write_bytes(CONTENT)
+    pinned = make_source(sha256={"wikipedia-en-medicine": CONTENT_SHA256})
+    result = fetch_source(
+        pinned, tmp_path, transport=httpx.MockTransport(exploding_transport)
+    )
+    assert result.from_cache is True
+
+    tampered = make_source(sha256={"wikipedia-en-medicine": "0" * 64})
+    with pytest.raises(FetchError) as excinfo:
+        fetch_source(
+            tampered, tmp_path, transport=httpx.MockTransport(exploding_transport)
+        )
+    message = str(excinfo.value)
+    assert "wikipedia-en-medicine" in message
+    assert "0" * 64 in message
+    assert CONTENT_SHA256 in message

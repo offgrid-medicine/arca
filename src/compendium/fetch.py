@@ -7,6 +7,14 @@ completion, so an existing final file is always complete. Files whose
 ``expected_sha256`` is declared are verified both on download and on
 cache reuse; any mismatch raises :class:`FetchError`.
 
+Integrity pinning is per FILE: the manifest's ``sha256:`` map keys the
+expected digest by staged filename (so a multi-file source pins each of
+its files individually). The pin is verified on fresh download and on
+cache reuse alike; a mismatch is a hard :class:`FetchError` naming the
+file, the expected and actual digests, and the serving candidate. A file
+fetched while unpinned is not blocked — its digest is reported so it can
+be backfilled into the manifest.
+
 A source may declare an ordered fallback chain of URLs (official host
 first, preservation mirrors after). Candidates are tried in order; one
 that fails at the HTTP level or fails content sniffing (e.g. Wayback
@@ -69,9 +77,18 @@ def fetch_source(
         )
     dest_dir = Path(dest_dir)
     final_path = dest_dir / source.name
+    # Per-file integrity pin (manifest `sha256:` map, keyed by staged
+    # filename). Verified on download AND on cache reuse.
+    pin = source.sha256.get(source.name) if source.sha256 else None
 
     if final_path.exists():
         digest = _sha256_file(final_path)
+        if pin is not None and digest != pin:
+            raise FetchError(
+                f"sha256 pin mismatch for {source.name}: expected {pin}, "
+                f"got {digest} (cached file {final_path}; serving candidate "
+                f"{source.urls[0]})"
+            )
         if source.expected_sha256 is None or digest == source.expected_sha256:
             return FetchResult(
                 path=final_path,
@@ -96,6 +113,12 @@ def fetch_source(
             part_path.unlink(missing_ok=True)
             failures.append(f"{url}: {exc}")
             continue
+        if pin is not None and digest != pin:
+            part_path.unlink(missing_ok=True)
+            raise FetchError(
+                f"sha256 pin mismatch for {source.name}: expected {pin}, "
+                f"got {digest} (served by {url})"
+            )
         if source.expected_sha256 is not None and digest != source.expected_sha256:
             part_path.unlink(missing_ok=True)
             raise FetchError(

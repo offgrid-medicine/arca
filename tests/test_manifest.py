@@ -323,6 +323,83 @@ sources:
         load_manifest(manifest_path, licenses_path)
 
 
+HEX_A = "a" * 64
+HEX_B = "b" * 64
+
+
+def test_sha256_map_parsing(tmp_path):
+    # Per-file integrity pins: staged filename -> expected sha256 digest.
+    # A multi-file source pins each staged file individually.
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        f"""\
+sources:
+  - name: who-guidelines-en
+    license: cc-by-sa-4.0
+    urls:
+      - "https://iris.example.org/a/content#who-ipc-en.pdf"
+      - "https://iris.example.org/b/content#who-bec-en.pdf"
+    languages: [en]
+    tiers: [2]
+    fetch_method: http
+    redistributable: true
+    payload: pdf
+    sha256:
+      who-ipc-en.pdf: {HEX_A}
+      who-bec-en.pdf: {HEX_B}
+""",
+    )
+    (source,) = load_manifest(manifest_path, licenses_path)
+    assert source.sha256 == {"who-ipc-en.pdf": HEX_A, "who-bec-en.pdf": HEX_B}
+
+
+def test_sha256_map_absent_defaults_to_none(tmp_path):
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: unpinned-source
+    license: cc-by-sa-4.0
+    url: https://example.com/doc.pdf
+    languages: [en]
+    tiers: [2]
+    fetch_method: http
+    redistributable: true
+""",
+    )
+    (source,) = load_manifest(manifest_path, licenses_path)
+    assert source.sha256 is None
+
+
+@pytest.mark.parametrize(
+    "bad_map",
+    [
+        "'not-a-mapping'",
+        "{who-ipc-en.pdf: 'not-hex'}",
+        "{who-ipc-en.pdf: 'abc'}",
+        "{who-ipc-en.pdf: 123}",
+        "['who-ipc-en.pdf']",
+    ],
+)
+def test_sha256_map_validation(tmp_path, bad_map):
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        f"""\
+sources:
+  - name: bad-pin-source
+    license: cc-by-sa-4.0
+    url: https://example.com/doc.pdf
+    languages: [en]
+    tiers: [2]
+    fetch_method: http
+    redistributable: true
+    sha256: {bad_map}
+""",
+    )
+    with pytest.raises(ManifestError, match="bad-pin-source"):
+        load_manifest(manifest_path, licenses_path)
+
+
 def test_payload_inferred_when_absent(tmp_path):
     manifest_path, licenses_path = write_files(
         tmp_path,

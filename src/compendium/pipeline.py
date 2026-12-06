@@ -201,6 +201,13 @@ def _download_zims(sources, zims_dir: Path, skip: bool) -> list[FetchResult]:
         # Fetch under the ZIM's own filename so the cache check in
         # fetch_source finds it on reruns.
         fetch_src = dataclasses.replace(source, name=filename)
+        pins = source.sha256 or {}
+        pin_status = (
+            "pin verified"
+            if filename in pins
+            else "UNPINNED (digest recorded; backfill into the manifest's "
+            "'sha256:' map)"
+        )
         if skip:
             if target.is_file():
                 # fetch_source's cache path only hashes the existing file;
@@ -209,7 +216,8 @@ def _download_zims(sources, zims_dir: Path, skip: bool) -> list[FetchResult]:
                 _log(
                     "fetch-zim",
                     f"{source.name}: using existing {result.path} "
-                    f"(sha256:{result.sha256[:12]}, {_human(result.bytes)})",
+                    f"(sha256:{result.sha256[:12]}, {pin_status}, "
+                    f"{_human(result.bytes)})",
                 )
                 results.append(result)
             else:
@@ -218,8 +226,8 @@ def _download_zims(sources, zims_dir: Path, skip: bool) -> list[FetchResult]:
         result = fetch_source(fetch_src, zims_dir)
         _log(
             "fetch-zim",
-            f"{source.name} sha256:{result.sha256[:12]} -> {result.path} "
-            f"({_human(result.bytes)})",
+            f"{source.name} sha256:{result.sha256[:12]} {pin_status} "
+            f"-> {result.path} ({_human(result.bytes)})",
         )
         results.append(result)
     return results
@@ -327,14 +335,22 @@ def _build_source_zims(
             )
             continue
         results = stage_pdf_source_results(source, staged_dir, transport=transport)
+        pins = source.sha256 or {}
         for result in results:
             # Cached files report urls[0] from fetch_source; no provenance
             # is persisted for them, so say "cached" rather than assert a URL.
             provenance = "cached" if result.from_cache else result.served_url
+            if result.path.name in pins:
+                pin_status = "pin verified"
+            else:
+                pin_status = (
+                    "UNPINNED (digest recorded; backfill into the manifest's "
+                    "'sha256:' map)"
+                )
             _log(
                 "zims",
                 f"{source.name}: {result.path.name} sha256:{result.sha256} "
-                f"provenance:{provenance} ({_human(result.bytes)})",
+                f"{pin_status} provenance:{provenance} ({_human(result.bytes)})",
             )
         out_path = zims_dir / zim_filename(source)
         pdfs = [result.path for result in results]

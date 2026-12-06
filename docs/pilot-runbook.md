@@ -439,9 +439,16 @@ The public-health lane therefore uses a **fallback chain** per source
    official URL in `id_` form (`web.archive.org/web/<timestamp>id_/...`),
    which serves the original bytes rather than Wayback's rewritten HTML;
 3. every candidate is verified live before pinning (HTTP 200/206 plus
-   `%PDF` magic), and the fetched bytes are hash-verified — each staged
-   PDF's sha256 lands in `data/bundle-manifest.json`, so a mirror that
-   silently serves different bytes is caught at the bundle stage.
+   `%PDF` magic), and the fetched bytes are **hash-pinned**: each staged
+   file has a per-file `sha256:` pin (staged filename → digest) in its
+   `manifest.yaml` entry. The fetcher verifies the pin on every fresh
+   download **and** on every cache reuse — a mirror that silently serves
+   different bytes is a hard `FetchError` naming the file, the expected
+   and actual digests, and the URL that served them. The first-ever fetch
+   of a file that has no pin yet is not blocked: its digest is recorded
+   in the stage log and in `data/bundle-manifest.json`, and is then
+   backfilled into `manifest.yaml` (which is exactly how the current pins
+   were produced).
 
 This is license-clean because US federal government works are public
 domain (17 U.S.C. §105) no matter who hosts the bytes: a mirror is a
