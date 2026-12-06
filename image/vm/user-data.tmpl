@@ -1,0 +1,21 @@
+#cloud-config
+# cloud-init user-data for the ARCA x86 VM. Rendered by image/build-vm.sh:
+# the SSH_PUBKEY placeholder below is replaced with data/vm/ssh_key.pub.
+hostname: arca
+preserve_hostname: false
+
+users:
+  - name: arca
+    gecos: ARCA appliance operator
+    shell: /bin/bash
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    lock_passwd: true
+    ssh_authorized_keys:
+      - {{SSH_PUBKEY}}
+
+ssh_pwauth: false
+
+# Expand the root filesystem into the resized overlay disk on first boot.
+growpart:
+  mode: auto
+resize_rootfs: true

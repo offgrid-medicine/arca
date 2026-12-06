@@ -1,0 +1,230 @@
+#!/usr/bin/env bash
+# Provision the running ARCA x86 VM (built by image/build-vm.sh) into a
+# working appliance: pushes the built compendium wheel, the pilot content
+# (formulary.db + ZIMs), the sha256-verified kiwix-tools x86_64 tarball, and
+# the systemd units over SSH, then runs image/vm/install-in-guest.sh in the
+# guest via the arca user's passwordless sudo.
+#
+# Usage: provision-vm.sh [--content-dir DIR]   (default: data/)
+#
+# Prerequisites:
+#   - the VM is booted (image/build-vm.sh)
+#   - the wheel is built (uv build -> dist/compendium-*-py3-none-any.whl)
+#   - the content pipeline has run (data/formulary.db, data/zims/*.zim)
+#
+# The provisioner waits for ssh to come up (bounded retry), then gates on
+# `cloud-init status --wait` before touching anything (Review Focus 2):
+# cloud-init is what creates the arca user and finishes first-boot setup, so
+# provisioning any earlier races it.
+#
+# After provisioning, on the host:
+#   kiwix-serve  http://127.0.0.1:8080
+#   hub          http://127.0.0.1:8081   (browse here)
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+
+VM_DIR="${REPO_ROOT}/data/vm"
+SSH_KEY="${VM_DIR}/ssh_key"
+SSH_PORT=2222
+SSH_TARGET="arca@127.0.0.1"
+GUEST_STAGE="/home/arca/provision"
+
+# Same tarball build-vm.sh downloaded and sha256-verified into data/vm/ —
+# it is copied to the guest as-is, never re-downloaded there.
+KIWIX_TOOLS_VERSION="3.8.2"
+KIWIX_TOOLS_TARBALL="kiwix-tools_linux-x86_64-${KIWIX_TOOLS_VERSION}.tar.gz"
+
+CONTENT_DIR="${REPO_ROOT}/data"
+
+SSH_OPTS=(
+    -i "${SSH_KEY}"
+    -p "${SSH_PORT}"
+    -o BatchMode=yes
+    -o StrictHostKeyChecking=accept-new
+    -o "UserKnownHostsFile=${VM_DIR}/known_hosts"
+    -o ConnectTimeout=5
+)
+SCP_OPTS=(
+    -i "${SSH_KEY}"
+    -P "${SSH_PORT}"
+    -o BatchMode=yes
+    -o StrictHostKeyChecking=accept-new
+    -o "UserKnownHostsFile=${VM_DIR}/known_hosts"
+)
+
+log() {
+    echo "[provision-vm] $*"
+}
+
+die() {
+    echo "[provision-vm] ERROR: $*" >&2
+    exit 1
+}
+
+preflight() {
+    local missing=0 tool
+    for tool in ssh scp curl sha256sum; do
+        if ! command -v "${tool}" >/dev/null 2>&1; then
+            echo "preflight: missing required tool: ${tool}" >&2
+            missing=1
+        fi
+    done
+    if [[ ! -f "${SSH_KEY}" ]]; then
+        echo "preflight: no ssh key at ${SSH_KEY} — run image/build-vm.sh first" >&2
+        missing=1
+    fi
+    if ! compgen -G "${REPO_ROOT}/dist/compendium-*-py3-none-any.whl" >/dev/null; then
+        echo "preflight: no wheel in dist/ — run: uv build" >&2
+        missing=1
+    fi
+    if [[ ! -f "${CONTENT_DIR}/formulary.db" ]]; then
+        echo "preflight: no ${CONTENT_DIR}/formulary.db — run the content pipeline" >&2
+        missing=1
+    fi
+    if ! compgen -G "${CONTENT_DIR}/zims/wikipedia_*_medicine_*.zim" >/dev/null; then
+        echo "preflight: no ZIMs in ${CONTENT_DIR}/zims/" >&2
+        missing=1
+    fi
+    if [[ ! -f "${VM_DIR}/${KIWIX_TOOLS_TARBALL}" ]]; then
+        echo "preflight: no ${KIWIX_TOOLS_TARBALL} in data/vm/ — run image/build-vm.sh first" >&2
+        missing=1
+    fi
+    ((missing == 0)) || exit 1
+}
+
+guest_ssh() {
+    # SC2029: client-side expansion is intended — callers pass fully-formed
+    # remote command strings (no untrusted input reaches them).
+    # shellcheck disable=SC2029
+    ssh "${SSH_OPTS[@]}" "${SSH_TARGET}" "$@"
+}
+
+wait_for_ssh() {
+    # Bounded retry while sshd comes up after boot (KVM boot + cloud-init's
+    # first-boot work can take a minute or two).
+    local max_attempts=90 attempt
+    for attempt in $(seq 1 "${max_attempts}"); do
+        if guest_ssh true 2>/dev/null; then
+            log "ssh is up (attempt ${attempt}/${max_attempts})"
+            return
+        fi
+        sleep 2
+    done
+    die "ssh never came up on 127.0.0.1:${SSH_PORT} after $((max_attempts * 2))s — is the VM running (image/build-vm.sh)?"
+}
+
+wait_for_cloud_init() {
+    # Review Focus 2: do not provision until cloud-init has fully finished
+    # (it creates the arca user, grows the rootfs, etc.). --wait blocks in
+    # the guest; `timeout` bounds it from the host side.
+    log "waiting for cloud-init to finish"
+    local out
+    if ! out="$(timeout 300 ssh "${SSH_OPTS[@]}" "${SSH_TARGET}" \
+        cloud-init status --wait 2>&1)"; then
+        die "cloud-init did not finish cleanly: ${out}"
+    fi
+    [[ "${out}" == *"status: done"* ]] ||
+        die "unexpected cloud-init status: ${out}"
+    log "cloud-init: status: done"
+}
+
+# Skip re-copying multi-GB files the guest already has from a previous
+# provision run (same byte size = same pipeline output for our purposes).
+remote_size() {
+    guest_ssh "stat -c %s '$1' 2>/dev/null || echo 0"
+}
+
+# A payload file counts as present if it is still staged OR a previous run
+# already installed it under /opt/compendium (the installer moves content
+# out of the staging dir, so the staged copy is gone after a successful run).
+copy_if_changed() {
+    local src="$1" installed="$2"
+    local base size
+    base="$(basename "${src}")"
+    size="$(stat -c %s "${src}")"
+    if [[ "$(remote_size "${GUEST_STAGE}/${base}")" == "${size}" ]] ||
+        [[ "$(remote_size "${installed}")" == "${size}" ]]; then
+        log "  = ${base} (already in guest, ${size} bytes)"
+        return
+    fi
+    log "  > ${base} (${size} bytes)"
+    scp "${SCP_OPTS[@]}" "${src}" "${SSH_TARGET}:${GUEST_STAGE}/${base}"
+}
+
+copy_payload() {
+    log "staging payload in guest at ${GUEST_STAGE}"
+    guest_ssh "mkdir -p '${GUEST_STAGE}'"
+
+    # The wheel is tiny and a rebuild can keep the same size: always refresh.
+    # The kiwix tarball (21 MB) and formulary.db (~11 MB) also always copy —
+    # cheap over localhost. formulary.db in particular must never be
+    # size-gated: a pipeline re-run can change the sqlite without changing
+    # its byte size, and a skipped copy would serve stale dosing data. The
+    # guest re-verifies the tarball's sha256 before installing.
+    local wheel
+    wheel="$(compgen -G "${REPO_ROOT}/dist/compendium-*-py3-none-any.whl" | head -n1)"
+    log "  > $(basename "${wheel}") + ${KIWIX_TOOLS_TARBALL} + formulary.db"
+    scp "${SCP_OPTS[@]}" "${wheel}" "${VM_DIR}/${KIWIX_TOOLS_TARBALL}" \
+        "${CONTENT_DIR}/formulary.db" "${SSH_TARGET}:${GUEST_STAGE}/"
+
+    local zim
+    for zim in "${CONTENT_DIR}"/zims/wikipedia_*_medicine_*.zim; do
+        copy_if_changed "${zim}" "/opt/compendium/zims/$(basename "${zim}")"
+    done
+    # Small files: always refresh so edits to units/installer take effect.
+    scp "${SCP_OPTS[@]}" \
+        "${SCRIPT_DIR}/vm/install-in-guest.sh" \
+        "${SCRIPT_DIR}/compendium-hub.service" \
+        "${SCRIPT_DIR}/kiwix-serve.service" \
+        "${SSH_TARGET}:${GUEST_STAGE}/"
+}
+
+run_installer() {
+    log "running guest installer (root via arca's passwordless sudo)"
+    guest_ssh "sudo bash '${GUEST_STAGE}/install-in-guest.sh' '${GUEST_STAGE}'"
+}
+
+verify_services() {
+    # The installer restarts the units; give them a bounded window to bind,
+    # then prove both answer through the localhost forwards.
+    local max_attempts=30 attempt
+    for attempt in $(seq 1 "${max_attempts}"); do
+        if curl -fsS -o /dev/null --max-time 5 "http://127.0.0.1:8080/" 2>/dev/null &&
+            curl -fsS -o /dev/null --max-time 5 "http://127.0.0.1:8081/" 2>/dev/null; then
+            log "kiwix-serve (8080) and hub (8081) both answer on 127.0.0.1"
+            return
+        fi
+        sleep 2
+    done
+    die "services did not answer on 127.0.0.1:8080/8081 — check: ssh -i ${SSH_KEY} -p ${SSH_PORT} ${SSH_TARGET} 'systemctl status kiwix-serve compendium-hub'"
+}
+
+main() {
+    while (($# > 0)); do
+        case "$1" in
+            --content-dir)
+                CONTENT_DIR="$(cd "${2:?--content-dir needs a directory}" && pwd)"
+                shift 2
+                ;;
+            *)
+                echo "usage: $0 [--content-dir DIR]" >&2
+                exit 2
+                ;;
+        esac
+    done
+
+    preflight
+    wait_for_ssh
+    wait_for_cloud_init
+    copy_payload
+    run_installer
+    verify_services
+
+    log "done — full check: HUB_PORT=8081 KIWIX_PORT=8080 ${SCRIPT_DIR}/smoke-test.sh 127.0.0.1"
+    log "browse the appliance: http://127.0.0.1:8081"
+}
+
+main "$@"
