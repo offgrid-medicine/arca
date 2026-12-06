@@ -233,6 +233,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "en": "Continue where you left off",
         "es": "Continúe donde lo dejó",
     },
+    # Task 7 progress UI: rendered into data attributes, consumed by
+    # progress.js. {pct} is the percent placeholder progress.js substitutes.
+    "continue_label": {"en": "Continue", "es": "Continuar"},
+    "progress_complete": {"en": "{pct}% complete", "es": "{pct}% completado"},
+    "mark_complete": {"en": "Mark complete", "es": "Marcar completado"},
     "tools_heading": {"en": "Tools", "es": "Herramientas"},
     "browse_library": {
         "en": "Browse the library",
@@ -991,6 +996,13 @@ def create_app(
                 "level": school.level,
                 "title": school.title[lang],
                 "summary": school.summary[lang],
+                # Module index/anchor/title triples let progress.js build the
+                # continue strip (first incomplete module) with no server
+                # round-trip; rendered as the card's data-modules JSON.
+                "modules": [
+                    {"n": number, "id": module.id, "t": module.title[lang]}
+                    for number, module in enumerate(school.modules, start=1)
+                ],
             }
             for school in curriculum.schools
         ]

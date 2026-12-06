@@ -9,7 +9,7 @@
 </form>
 {#- Task 7 fills this strip from localStorage progress; hidden without JS. -#}
 <section id="continue-strip" class="continue-strip js-required" hidden>
-  <h2>{{ t('continue_heading') }}</h2>
+  <h2 data-continue-label="{{ t('continue_label') }}">{{ t('continue_heading') }}</h2>
 </section>
 {% if schools %}
 <section class="schools">
@@ -17,11 +17,11 @@
   <p>{{ t('schools_intro') }}</p>
   <div class="tier-cards school-cards">
     {% for school in schools %}
-    <section class="tier-card school-card" id="school-{{ school.id }}" data-school="{{ school.id }}">
+    <section class="tier-card school-card" id="school-{{ school.id }}" data-school="{{ school.id }}" data-modules='{{ school.modules | tojson }}'>
       <h3><span class="level-badge">{{ t('level_label') }} {{ school.level }}</span> {{ school.title }}</h3>
       <p>{{ school.summary }}</p>
       {#- Task 7 fills the per-school progress from localStorage. -#}
-      <p class="school-progress js-required" hidden></p>
+      <p class="school-progress js-required" hidden data-progress-template="{{ t('progress_complete') }}"></p>
       <ul class="tier-links">
         <li><a href="/schools/{{ school.id }}?lang={{ lang }}">{{ t('view_path') }}</a></li>
       </ul>

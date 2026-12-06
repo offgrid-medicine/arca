@@ -1158,6 +1158,95 @@ def test_app_fails_loudly_on_invalid_curriculum(db_path, tmp_path):
         )
 
 
+# --- Anonymous per-device progress (hub-ux Task 7) --------------------------
+#
+# Progress lives ONLY in the browser's localStorage under the versioned key
+# "arca.progress.v1" (schema {"<school_id>": {"<module_index>": true}}); the
+# last-touched school is the sibling key "arca.progress.v1.last". The server
+# renders the hooks (data attributes, hidden js-required placeholders) and
+# i18n templates; progress.js does the rest client-side with zero network
+# calls. Browser behavior is exercised live in Task 8's Playwright pass.
+
+
+def test_school_page_emits_module_checkboxes_with_progress_hooks(schools_client):
+    page = schools_client.get("/schools/clinical", params={"lang": "en"})
+    assert page.status_code == 200
+    # One checkbox per module (4 in the fixture curriculum), each carrying
+    # the localStorage contract coordinates; hidden without JS.
+    checkboxes = re.findall(
+        r'<input type="checkbox" class="module-check-input"'
+        r' data-school="clinical" data-module="(\d+)">',
+        page.text,
+    )
+    assert checkboxes == ["1", "2", "3", "4"]
+    assert page.text.count('class="module-check js-required" hidden') == 4
+    assert "Mark complete" in page.text
+    # Per-school progress bar placeholder (data-bar opts into the <progress>
+    # element), hidden without JS, carrying the i18n template.
+    assert (
+        '<p class="school-progress js-required" hidden data-school="clinical"'
+        ' data-bar data-progress-template="{pct}% complete"></p>' in page.text
+    )
+
+    es = schools_client.get("/schools/clinical", params={"lang": "es"})
+    assert es.status_code == 200
+    assert "Marcar completado" in es.text
+    assert 'data-progress-template="{pct}% completado"' in es.text
+
+
+def test_hub_cards_carry_module_lists_and_continue_strip_labels(schools_client):
+    en = schools_client.get("/", params={"lang": "en"})
+    assert en.status_code == 200
+    # Each school card embeds its module list (index n, anchor id, page-
+    # language title) so the continue strip can link to the first
+    # incomplete module without any server round-trip.
+    match = re.search(r'data-school="chw" data-modules=\'([^\']+)\'', en.text)
+    assert match, "school card lacks data-modules"
+    import json
+
+    modules = json.loads(match.group(1))
+    assert [m["n"] for m in modules] == [1, 2, 3, 4]
+    assert modules[0]["id"] == "chw-m1"
+    assert modules[0]["t"]
+    # Card placeholders and the continue strip carry their i18n templates.
+    assert 'data-progress-template="{pct}% complete"' in en.text
+    assert 'data-continue-label="Continue"' in en.text
+
+    es = schools_client.get("/", params={"lang": "es"})
+    assert es.status_code == 200
+    assert 'data-progress-template="{pct}% completado"' in es.text
+    assert 'data-continue-label="Continuar"' in es.text
+
+
+def test_progress_js_served_and_referenced_with_defer(schools_client):
+    response = schools_client.get("/static/progress.js")
+    assert response.status_code == 200
+    for path in ("/", "/schools/clinical"):
+        page = schools_client.get(path, params={"lang": "en"})
+        assert page.status_code == 200
+        assert '<script src="/static/progress.js" defer></script>' in page.text
+
+
+def test_progress_js_never_touches_the_network():
+    # Privacy guard: progress is per-device only. Any network primitive in
+    # this file could silently sync learner data off the appliance, so the
+    # ban is static and absolute (no fetch, no XHR, no beacon, no socket).
+    source = (
+        Path(web_app_module.__file__).parent / "static" / "progress.js"
+    ).read_text()
+    for primitive in (
+        "fetch(",
+        "XMLHttpRequest",
+        "sendBeacon",
+        "WebSocket",
+        "http://",
+        "https://",
+    ):
+        assert primitive not in source, f"network primitive {primitive} in progress.js"
+    # The brief caps progress.js at 150 lines (vanilla, no dependencies).
+    assert len(source.splitlines()) < 150
+
+
 # --- Dev server: env-driven factory and --reload flag (hub-ux Task 0) -----
 #
 # uvicorn's --reload spawns a fresh interpreter per reload, so the app must

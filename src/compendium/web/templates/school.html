@@ -4,9 +4,11 @@
 <p><a href="/schools?lang={{ lang }}">{{ t('back_to_schools') }}</a></p>
 <h2><span class="level-badge">{{ t('level_label') }} {{ school.level }}</span> {{ school.title }}</h2>
 <p>{{ school.summary }}</p>
+{#- Task 7: progress.js fills this (percent text + bar) from localStorage. -#}
+<p class="school-progress js-required" hidden data-school="{{ school.id }}" data-bar data-progress-template="{{ t('progress_complete') }}"></p>
 {% for module in school.modules %}
 <section class="module" id="module-{{ module.id }}">
-  <h3>{{ t('module_label') }} {{ module.number }}: {{ module.title }}</h3>
+  <h3><label class="module-check js-required" hidden><input type="checkbox" class="module-check-input" data-school="{{ school.id }}" data-module="{{ module.number }}"> {{ t('mark_complete') }}</label> {{ t('module_label') }} {{ module.number }}: {{ module.title }}</h3>
   <p>{{ module.summary }}</p>
   <ul class="module-items">
     {% for item in module.content_items %}
