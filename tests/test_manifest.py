@@ -1,8 +1,9 @@
 from pathlib import Path
 
 import pytest
+import yaml
 
-from compendium.manifest import ManifestError, load_manifest
+from compendium.manifest import CONTENT_TYPES, ManifestError, load_manifest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -799,3 +800,91 @@ def test_repo_manifest_payloads_set_on_every_entry():
         "cdc-principles-epidemiology",
     ):
         assert by_name[name].payload == "pdf", name
+
+
+# --- Hub-UX wave, Task 1: content_type (zims.json schema v3) ------------------
+
+
+def test_content_types_allowlist():
+    # The hub's library facets and search grouping (hub-UX Tasks 4-6) key
+    # on exactly this vocabulary.
+    assert CONTENT_TYPES == {
+        "encyclopedia",
+        "textbook",
+        "guideline",
+        "course",
+        "talks",
+        "reference",
+        "formulary",
+    }
+
+
+def test_content_type_defaults_to_reference(tmp_path):
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: untyped-source
+    license: cc-by-sa-4.0
+    url: https://example.com/doc.pdf
+    languages: [en]
+    tiers: [2]
+    fetch_method: http
+    redistributable: true
+""",
+    )
+    (source,) = load_manifest(manifest_path, licenses_path)
+    assert source.content_type == "reference"
+
+
+def test_content_type_round_trip(tmp_path):
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: typed-source
+    content_type: encyclopedia
+    license: cc-by-sa-4.0
+    url: https://example.com/encyclopedia.zim
+    languages: [en]
+    tiers: [0]
+    fetch_method: zim-download
+    redistributable: true
+""",
+    )
+    (source,) = load_manifest(manifest_path, licenses_path)
+    assert source.content_type == "encyclopedia"
+
+
+def test_content_type_rejects_unknown_value(tmp_path):
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: podcast-source
+    content_type: podcast
+    license: cc-by-sa-4.0
+    url: https://example.com/doc.pdf
+    languages: [en]
+    tiers: [2]
+    fetch_method: http
+    redistributable: true
+""",
+    )
+    with pytest.raises(ManifestError, match="podcast-source.*must be one of"):
+        load_manifest(manifest_path, licenses_path)
+
+
+def test_repo_manifest_annotates_every_source():
+    # Hub-UX wave, Task 1: EVERY manifest entry carries an explicit
+    # content_type — the hub's facets never see the bare default by
+    # omission.
+    data = yaml.safe_load((REPO_ROOT / "manifest.yaml").read_text())
+    missing = [
+        entry.get("name", "<unnamed>")
+        for entry in data["sources"]
+        if "content_type" not in entry
+    ]
+    assert not missing, f"sources without content_type: {missing}"
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    assert all(source.content_type in CONTENT_TYPES for source in sources)

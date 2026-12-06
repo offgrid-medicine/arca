@@ -162,7 +162,7 @@ def tier_cards(page_text: str) -> dict[str, str]:
 
 
 def test_hub_tier_mapping_from_zim_meta_not_name_prefix(db_path):
-    # Hub tier chips are driven by zims.json (schema v2) tiers, which the
+    # Hub tier chips are driven by zims.json (schema v3) tiers, which the
     # pipeline copies from each source's manifest `tiers` — never by the
     # ZIM's name. A ZIM whose meta declares tiers the old prefix map would
     # not have chosen must appear exactly under its declared tiers, and a

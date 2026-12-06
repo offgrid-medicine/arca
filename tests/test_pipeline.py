@@ -51,6 +51,7 @@ sources:
     redistributable: true
 
   - name: wikipedia-en-medicine
+    content_type: encyclopedia
     license: cc-by-sa-4.0
     url: https://download.kiwix.org/zim/wikipedia/wikipedia_en_medicine_maxi_2026-10.zim
     languages: [en]
@@ -97,6 +98,7 @@ MEDIA_PINS = {
 MEDIA_SOURCE = f"""\
   - name: {MEDIA_SLUG}-videos
     payload: video
+    content_type: course
     license: cc-by-nc-sa-4.0
     url: https://archive.org/details/MITX.000F20
     languages: [en]
@@ -268,6 +270,52 @@ def test_bundle_manifest_reuses_media_fetch_digests(content_dir, monkeypatch, ca
         assert entry["sha256"] == digest
 
 
+def test_zims_json_schema_v3_keys_and_media_entries(pdf_content_dir, capsys):
+    # Hub-UX wave, Task 1: every zim entry carries type (the source's
+    # manifest content_type) + kind "zim"; each staged media collection
+    # appears as a kind "media" entry named media/<slug>. The hub's
+    # library facets and search grouping (Tasks 4-6) key on these.
+    content, manifest_path = pdf_content_dir
+    manifest_path.write_text(manifest_path.read_text() + MEDIA_SOURCE)
+    staged = content / "media" / MEDIA_SLUG
+    staged.mkdir(parents=True)
+    (staged / "MITX_000F20_lec01_300k.mp4").write_bytes(MEDIA_MP4)
+    (staged / "MITX_000F20_lec01_300k.srt").write_bytes(MEDIA_SRT)
+
+    assert run_without_skip_zim(content, manifest_path) == 0
+    capsys.readouterr()
+
+    from compendium.manifest import CONTENT_TYPES
+
+    catalog = json.loads((content / "zims" / "zims.json").read_text())
+    zim_entries = [entry for entry in catalog if entry["kind"] == "zim"]
+    assert zim_entries
+    for entry in zim_entries:
+        assert set(entry) == {
+            "name",
+            "title",
+            "lang",
+            "tiers",
+            "source",
+            "license_name",
+            "type",
+            "kind",
+        }
+        assert entry["type"] in CONTENT_TYPES
+
+    by_name = {entry["name"]: entry for entry in catalog}
+    assert by_name["media/ocw-test-course"] == {
+        "name": "media/ocw-test-course",
+        "title": "ocw-test-course-videos",  # no manifest title -> slug
+        "lang": "en",
+        "tiers": [2, 3],
+        "source": "ocw-test-course-videos",
+        "license_name": "CC BY-NC-SA 4.0",
+        "type": "course",
+        "kind": "media",
+    }
+
+
 def test_missing_eeml_page_fails_naming_stage(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("compendium.dailymed.RATE_LIMIT_SECONDS", 0)
     manifest_path = tmp_path / "manifest.yaml"
@@ -309,6 +357,7 @@ def test_inn_to_usan_alias_map_is_curated():
 OPENSTAX_SOURCE_YAML = """\
 
   - name: openstax-microbiology
+    content_type: textbook
     license: cc-by-nc-sa-4.0
     url: "https://assets.openstax.org/oscms-prodcms/media/documents/microbiology_-_WEB.pdf#openstax-microbiology.pdf"
     languages: [en]
@@ -441,9 +490,9 @@ def test_zims_stage_builds_pdf_zim_and_skips_placeholder(
     assert wiki_entry["sha256"] == ZIM_SHA256
     assert wiki_entry["provenance"] == "cached"
 
-    # The zim catalog (zims.json schema v2) maps every servable ZIM to a
-    # human title, language, audience tiers, source, and license name for
-    # the hub; raw slugs never reach the page.
+    # The zim catalog (zims.json schema v3) maps every servable ZIM to a
+    # human title, language, audience tiers, source, license name, and
+    # content type for the hub; raw slugs never reach the page.
     catalog = json.loads((content / "zims" / "zims.json").read_text())
     by_name = {entry["name"]: entry for entry in catalog}
     assert by_name["openstax_microbiology_en_2026-12"] == {
@@ -453,6 +502,8 @@ def test_zims_stage_builds_pdf_zim_and_skips_placeholder(
         "tiers": [2, 3],
         "source": "openstax-microbiology",
         "license_name": "CC BY-NC-SA 4.0",
+        "type": "textbook",
+        "kind": "zim",
     }
     wiki = by_name[Path(ZIM_NAME).stem]
     assert wiki["title"] == "Wikipedia Medicine (English)"
@@ -460,6 +511,8 @@ def test_zims_stage_builds_pdf_zim_and_skips_placeholder(
     assert wiki["tiers"] == [0, 1, 2, 3, 4]
     assert wiki["source"] == "wikipedia-en-medicine"
     assert wiki["license_name"] == "CC BY-SA 4.0"
+    assert wiki["type"] == "encyclopedia"
+    assert wiki["kind"] == "zim"
 
 
 def test_zims_stage_skip_zim_stages_nothing_builds_nothing(pdf_content_dir, capsys):
@@ -677,6 +730,7 @@ MEDLINEPLUS_SOURCE_YAML = """\
 
   - name: nih-medlineplus-topics
     payload: xml
+    content_type: reference
     license: public-domain-us-gov
     url: https://medlineplus.gov/xml/mplus_topics_2026-12-05.xml
     languages: [en, es]
@@ -710,7 +764,7 @@ def test_zims_stage_builds_both_medlineplus_zims(medlineplus_content_dir, capsys
     es_zim = content / "zims" / "medlineplus_es_2026-12.zim"
     assert en_zim.is_file() and es_zim.is_file()
 
-    # One source -> TWO zims.json entries (schema v2).
+    # One source -> TWO zims.json entries (schema v3).
     catalog = json.loads((content / "zims" / "zims.json").read_text())
     by_name = {entry["name"]: entry for entry in catalog}
     assert by_name["medlineplus_en_2026-12"] == {
@@ -720,6 +774,8 @@ def test_zims_stage_builds_both_medlineplus_zims(medlineplus_content_dir, capsys
         "tiers": [0, 1, 2, 3],
         "source": "nih-medlineplus-topics",
         "license_name": "Public domain (US government work)",
+        "type": "reference",
+        "kind": "zim",
     }
     assert by_name["medlineplus_es_2026-12"] == {
         "name": "medlineplus_es_2026-12",
@@ -728,6 +784,8 @@ def test_zims_stage_builds_both_medlineplus_zims(medlineplus_content_dir, capsys
         "tiers": [0, 1, 2, 3],
         "source": "nih-medlineplus-topics",
         "license_name": "Public domain (US government work)",
+        "type": "reference",
+        "kind": "zim",
     }
 
     # Spot-check: the ES ZIM serves a Spanish topic page, offline-clean.
@@ -771,6 +829,7 @@ CDC_HTML_SOURCE_YAML = """\
   - name: cdc-yellow-book
     title: "CDC Yellow Book 2026"
     payload: html
+    content_type: guideline
     license: public-domain-us-gov
     url: https://www.cdc.gov/yellow-book/hcp/contents/index.html
     link_regex: '^/yellow-book/hcp/[^/]+/(?!index\\.html$)[^/]+\\.html$'
@@ -834,7 +893,7 @@ def test_zims_stage_builds_cdc_html_zim(cdc_html_content_dir, capsys):
     zim = content / "zims" / "publichealth_cdc_yellow_book_en_2026-12.zim"
     assert zim.is_file()
 
-    # One zims.json entry (schema v2), manifest title winning over the slug.
+    # One zims.json entry (schema v3), manifest title winning over the slug.
     catalog = json.loads((content / "zims" / "zims.json").read_text())
     by_name = {entry["name"]: entry for entry in catalog}
     assert by_name["publichealth_cdc_yellow_book_en_2026-12"] == {
@@ -844,6 +903,8 @@ def test_zims_stage_builds_cdc_html_zim(cdc_html_content_dir, capsys):
         "tiers": [2, 3],
         "source": "cdc-yellow-book",
         "license_name": "Public domain (US government work)",
+        "type": "guideline",
+        "kind": "zim",
     }
 
     # Spot-check: the ZIM serves a staged chapter page, offline-clean.
@@ -886,6 +947,7 @@ STATPEARLS_SOURCE_YAML = """\
   - name: statpearls
     title: StatPearls
     payload: api
+    content_type: reference
     license: cc-by-nc-nd-4.0
     url: https://www.ncbi.nlm.nih.gov/books/NBK430685/
     languages: [en]
@@ -925,7 +987,7 @@ def test_statpearls_stage_builds_zim(statpearls_content_dir, capsys):
     zim = content / "zims" / "statpearls_en_all_2026-12.zim"
     assert zim.is_file()
 
-    # One zims.json entry (schema v2), same record shape as other lanes.
+    # One zims.json entry (schema v3), same record shape as other lanes.
     catalog = json.loads((content / "zims" / "zims.json").read_text())
     by_name = {entry["name"]: entry for entry in catalog}
     assert by_name["statpearls_en_all_2026-12"] == {
@@ -935,6 +997,8 @@ def test_statpearls_stage_builds_zim(statpearls_content_dir, capsys):
         "tiers": [1, 2],
         "source": "statpearls",
         "license_name": "CC BY-NC-ND 4.0",
+        "type": "reference",
+        "kind": "zim",
     }
 
     # Spot-check: the ZIM serves the chapter, offline-clean, with the
@@ -982,6 +1046,7 @@ OCW_SOURCE_YAML = """\
   - name: ocw-test-course
     title: "MIT OCW: Test Course"
     payload: ocw-zip
+    content_type: course
     license: cc-by-nc-sa-4.0
     url: https://ocw.mit.edu/courses/ocw-test-course-fall-2020/ocw.test-fall-2020.zip
     languages: [en]
@@ -1047,7 +1112,7 @@ def test_zims_stage_builds_ocw_zim(ocw_content_dir, monkeypatch, capsys):
     assert built["lang"] == "en"
     assert "ocw-test-course" in out
 
-    # One zims.json entry (schema v2) for the built course ZIM.
+    # One zims.json entry (schema v3) for the built course ZIM.
     catalog = json.loads((content / "zims" / "zims.json").read_text())
     by_name = {entry["name"]: entry for entry in catalog}
     assert by_name["ocw_test_course_en_2026-12"] == {
@@ -1057,6 +1122,8 @@ def test_zims_stage_builds_ocw_zim(ocw_content_dir, monkeypatch, capsys):
         "tiers": [2, 3],
         "source": "ocw-test-course",
         "license_name": "CC BY-NC-SA 4.0",
+        "type": "course",
+        "kind": "zim",
     }
 
     # The bundle manifest records the built ZIM with provenance.
@@ -1139,6 +1206,7 @@ KHAN_SOURCES_YAML = """\
 
   - name: khan-biology
     title: Khan Academy — Biology
+    content_type: course
     license: cc-by-nc-sa-4.0
     url: https://www.khanacademy.org/science/biology
     languages: [en]
@@ -1151,6 +1219,7 @@ KHAN_SOURCES_YAML = """\
 
   - name: khan-arithmetic
     title: Khan Academy — Arithmetic
+    content_type: course
     license: cc-by-nc-sa-4.0
     url: https://www.khanacademy.org/math/arithmetic
     languages: [en]
@@ -1417,7 +1486,8 @@ def test_khan_stage_builds_zim_and_stages_media(khan_content_dir, capsys):
     khan_lines = [line for line in out.splitlines() if "[khan]" in line]
     assert any("dropped" in line for line in khan_lines)
 
-    # One zims.json entry (schema v2) for the date-stemmed lane ZIM.
+    # One zims.json entry (schema v3) for the date-stemmed lane ZIM, plus
+    # the staged media collection as a kind: media entry (hub-UX wave).
     catalog = json.loads((content / "zims" / "zims.json").read_text())
     by_name = {entry["name"]: entry for entry in catalog}
     assert by_name["khan_academy_en_all_2026-12"] == {
@@ -1427,6 +1497,18 @@ def test_khan_stage_builds_zim_and_stages_media(khan_content_dir, capsys):
         "tiers": [1, 2],
         "source": "khan-academy",
         "license_name": "CC BY-NC-SA 4.0",
+        "type": "course",
+        "kind": "zim",
+    }
+    assert by_name["media/khan"] == {
+        "name": "media/khan",
+        "title": "Khan Academy",
+        "lang": "en",
+        "tiers": [1, 2],
+        "source": "khan-academy",
+        "license_name": "CC BY-NC-SA 4.0",
+        "type": "course",
+        "kind": "media",
     }
 
     # Spot-check: kept lessons render with the mandatory notice (verbatim,

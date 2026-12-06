@@ -58,7 +58,7 @@ TIER_IDS = ("L0", "L1", "L2", "L3", "L4")
 
 
 def _tiers_for_zim(name: str, zim_meta: dict[str, dict]) -> set[str]:
-    """Audience tiers for a ZIM, from the zims.json catalog (schema v2).
+    """Audience tiers for a ZIM, from the zims.json catalog (schema v3).
 
     The catalog's ``tiers`` are copied from each source's manifest entry —
     the single source of truth. A ZIM with no catalog entry (hand-copied,
@@ -84,9 +84,12 @@ def zim_names_from_dir(zims_dir: Path) -> list[str]:
 def zim_metadata_from_dir(zims_dir: Path) -> dict[str, dict]:
     """ZIM display metadata from the pipeline's ``zims.json`` catalog.
 
-    Schema v2 entries carry ``title``, ``lang``, and ``tiers`` (audience
-    tier integers from the manifest); v1 entries (title/lang only) are
-    still understood — their ZIMs render under every tier. When the file
+    Schema v3 entries carry ``title``, ``lang``, ``tiers`` (audience
+    tier integers from the manifest), ``type`` (the source's
+    ``content_type``), and ``kind`` (``zim`` | ``media``); v2 entries
+    (no type/kind) and v1 entries (title/lang only) are still
+    understood — their ZIMs render under every tier when ``tiers`` is
+    absent. When the file
     is absent (hand-copied ZIMs, older bundles) the hub falls back to the
     raw slug and renders no language marker.
     """

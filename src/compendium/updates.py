@@ -531,7 +531,13 @@ def _regenerate_zims_json(
 ) -> None:
     """Rebuild zims.json after an apply, composing entries from the
     manifest + state for updated sources and PRESERVING entries owned by
-    other lanes (pipeline-built ZIMs the updater never touches)."""
+    other lanes (pipeline-built ZIMs the updater never touches).
+
+    Composed entries carry the full schema v3 key set — including the
+    manifest's ``content_type`` as ``type`` and ``kind: "zim"`` — so an
+    apply never strips the hub-facet metadata from the updated source's
+    entry (hub-UX wave, Task 1).
+    """
     licenses = licenses or {}
     existing = _read_existing_catalog(zims_dir)
     managed = {
@@ -551,6 +557,8 @@ def _regenerate_zims_json(
                 # key (e.g. "cc-by-sa-4.0"); main always passes the real
                 # map so appliance runs get human-readable names.
                 "license_name": license_display_name(source, licenses),
+                "type": source.content_type,
+                "kind": "zim",
             }
         )
     write_zims_json(zims_dir, catalog)
