@@ -87,9 +87,10 @@ class Source:
     # mismatch is a hard FetchError. Files fetched while unpinned are
     # recorded (log + bundle manifest) and backfilled here.
     sha256: dict[str, str] | None = None
-    # track = OPDS may replace this artifact; pinned = human-vetted, updater
-    # ignores it. Only catalog ZIMs (fetch_method "zim-download") are
-    # OPDS-refreshable, so "track" is rejected for any other fetch method.
+    # track = the update checker (listing + meta4, ruling W3-R6) may
+    # replace this artifact; pinned = human-vetted, updater ignores it.
+    # Only catalog ZIMs (fetch_method "zim-download") are refreshable,
+    # so "track" is rejected for any other fetch method.
     update_policy: str = "pinned"
 
     def __post_init__(self) -> None:
