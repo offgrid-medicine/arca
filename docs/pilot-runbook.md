@@ -7,9 +7,10 @@ numbers). No Pi hardware? §8 runs the same appliance as an x86 VM.
 
 ## 1. Build the content bundle
 
-Prerequisites: `uv` on PATH, internet access, ~60 GB free disk (the
-wave-2 bundle is ~28 GiB: ~20 GiB of ZIMs plus ~8 GiB of staged lecture
-videos, plus staging caches; add ~50 GB more if you also build the VM).
+Prerequisites: `uv` on PATH, internet access, ~65 GB free disk (the
+wave-3 bundle is ~32 GiB: ~20 GiB of ZIMs plus ~12 GiB of staged
+lecture videos, plus staging caches; add ~50 GB more if you also build
+the VM).
 
 ```bash
 uv sync                                   # install the project + deps
@@ -71,7 +72,18 @@ and logs each one; any stage failure exits non-zero naming the stage:
    sources (MIT OpenCourseWare course zips, wave 2) are fetched per
    manifest URL, their PDFs extracted (safe names only, `*.pdf` only,
    500 MB per-course cap, content-hash filename prefixes stripped), and
-   built into one `ocw_<slug>_en_2026-12.zim` per course.
+   built into one `ocw_<slug>_en_2026-12.zim` per course. Two bespoke
+   wave-3 lanes run after the generic dispatch: **statpearls** (the
+   manifest's `statpearls` entry, `payload: api`) enumerates chapters via
+   NCBI E-utilities, fetches each Bookshelf chapter page at ≤3 rps into a
+   resumable cache (`data/cache/statpearls/`), and builds
+   `statpearls_en_all_2026-12.zim` with chapter article HTML unaltered
+   (CC BY-NC-ND 4.0); and **khan** (the `khan-*` entries, `payload: api`)
+   downloads the official Kolibri Studio channel database, keeps ONLY
+   nodes licensed exactly CC BY-NC-SA (partner "Special Permissions"
+   content — all exercises — is dropped before any render), renders
+   `khan_academy_en_all_2026-12.zim`, and stages verified media files
+   under `data/media/khan/` capped at an 8 GiB budget.
 8. **media** — stages the `payload: video` sources (wave 2: OCW lecture
    videos from official MIT OpenCourseWare Internet Archive uploads,
    license re-verified per item at fetch time) into
@@ -110,8 +122,9 @@ image/build-image.sh data/ compendium-pilot.img
 
 `data/` is the pipeline's output directory from §1: `formulary.db` at the
 top level and every ZIM under `data/zims/` (Wikipedia EN/ES plus the
-wave-1 OpenStax/WHO/public-health ZIMs and the wave-2 catalog, MedlinePlus,
-CDC-manual, OCW, and WHO-training ZIMs — 34 ZIMs total) — exactly where
+wave-1 OpenStax/WHO/public-health ZIMs, the wave-2 catalog, MedlinePlus,
+CDC-manual, OCW, and WHO-training ZIMs, and the wave-3 StatPearls, Khan
+Academy, and WikEM (2020 edition) ZIMs — 37 ZIMs total) — exactly where
 the pipeline put them, no re-arranging needed. (A `library.xml` in the
 content dir is ignored: the kiwix catalog is rebuilt inside the image so
 its paths point at `/opt/compendium/zims`.) Staged lecture videos under
@@ -724,21 +737,41 @@ Deferred with verdicts (wave-3 candidates, researched, not shipped):
 - **Khan Academy videos** — retrievable via Kolibri's ricecooker /
   sushi-chef tooling; wave 3.
 
-### Refreshing Kiwix catalog ZIMs (dated URLs rot)
+### Refreshing tracked ZIMs (update discovery, wave 3)
 
-Every Kiwix ZIM URL in `manifest.yaml` carries a dated filename
-(`..._2026-10.zim`); Kiwix re-scrapes on a rolling schedule, so dated
-URLs **rot** — a 404 on re-fetch means the file rotated, not that the
-source died. The refresh path is the **OPDS catalog**:
-`https://opds.library.kiwix.org/catalog/v2/entries?q=<name>` — look up
-the entry, take its current acquisition link, update the manifest URL,
-and re-fetch (the old sha256 pin will and should fail; re-pin from the
-fresh bytes). This OPDS flow is the seed of the future automatic-updates
-milestone.
+Dated Kiwix URLs rot — Kiwix re-scrapes on a rolling schedule, so a 404
+on re-fetch means the file rotated, not that the source died. Wave 3
+replaced the manual OPDS lookup with automatic discovery (ruling W3-R6),
+built into `compendium/updates.py` and wired to the appliance's daily
+`arca-update.timer` (§11 has the ops view):
 
-Wave 2 already hit **three collection-prefix rotations** — the filename
-was current but the collection directory in the URL had moved, which the
-OPDS acquisition links resolved:
+1. For every manifest source with `update_policy: track` whose URL lives
+   under `download.kiwix.org/zim/<collection>/`, the updater fetches the
+   collection's **Apache-style directory listing** and picks the newest
+   `<stem>_YYYY-MM.zim` for that source's stem — no OPDS lookup, no
+   hand-edited URLs.
+2. It then reads the file's **`.meta4` metalink** (MirrorBrain) for the
+   sha256 and size; a listing without a sha-256 is refused, never
+   installed unverified.
+3. `python -m compendium.updates check` prints what's newer without
+   changing anything; `apply` downloads to a `.part` file, verifies the
+   sha256, atomically swaps, regenerates the kiwix catalog, and rolls
+   back on any failure (§11 "Rollback story"). On the appliance the
+   timer runs `apply --if-online` daily, so offline days skip quietly.
+
+**Pinned sources stay manual.** A source with `update_policy: pinned`
+(e.g. WikEM, below) is never rotated or auto-updated: there is no
+upstream to track. Refreshing one is the old manual flow — fetch fresh
+bytes yourself, verify them, update the manifest URL, and re-pin the
+sha256 from the new bytes (the old pin will and should fail first).
+
+**Historical note (wave 2).** Before W3-R6 the refresh path was the OPDS
+catalog (`https://opds.library.kiwix.org/catalog/v2/entries?q=<name>` —
+look up the entry, take its current acquisition link, update the
+manifest URL). Wave 2 hit **three collection-prefix rotations** through
+that flow — the filename was current but the collection directory in the
+URL had moved — and the directory-listing discovery above resolves the
+same way:
 
 - `mdwiki/…` → `other/mdwiki_en_all_maxi_2025-11.zim`
 - `zimit/wikivet…` → `other/wikivet.net_en_all_maxi_2026-07a.zim`
@@ -752,7 +785,7 @@ its catalog, so the bundle ships the last Kiwix-built artifact
 with its sha256 pinned in the manifest and the edition date ("2020
 edition") in the title, so staleness is a user-facing safety label
 rather than a silent property. Pinned entries are never rotated or
-OPDS-refreshed; the path to fresher WikEM content is written consent
+auto-updated; the path to fresher WikEM content is written consent
 for a new scrape/dump (§5c), not a URL refresh.
 
 ### Disk sizing (40G)
@@ -839,7 +872,9 @@ To see what an update run would install, without changing anything:
 
 ```bash
 /opt/compendium/venv/bin/python -m compendium.updates check \
-    --manifest /opt/compendium/manifest.yaml --zims-dir /opt/compendium/zims
+    --manifest /opt/compendium/manifest.yaml \
+    --licenses /opt/compendium/licenses.yaml \
+    --zims-dir /opt/compendium/zims
 ```
 
 Both the timer and the manual command only install **strictly newer**
@@ -898,3 +933,68 @@ the private key offline, bake the public key into the image as
 `_BUNDLE_MANIFEST_URL` in `compendium/updates.py` — moved to operator
 config at that point). From then on, appliances verify ARCA's signature
 on top of TLS and upstream checksums.
+
+## 12. Wave-3 library: StatPearls, Khan Academy, WikEM, and live updates
+
+Expanded-sources wave 3 (2026-12-06) grew the bundle from wave-2's 147
+artifacts / 27.92 GiB to **15,098 artifacts, 32.11 GiB** (37 ZIMs in the
+catalog plus 14,948 staged Khan media files and formulary.db), validated
+against the 64 GB budget by the full pipeline run on 2026-12-06. The
+source of truth stays `data/bundle-manifest.json`; per-source provenance
+and license evidence live in each source's `license_note` in
+`manifest.yaml`.
+
+### What's new in the library
+
+| artifact | contents | size | sha256 (prefix) | license |
+| --- | --- | --- | --- | --- |
+| `statpearls_en_all_2026-12.zim` | StatPearls — 8,396 Bookshelf chapters fetched via NCBI E-utilities (≤3 rps, tool+email params) and shipped with article HTML **unaltered** (CC BY-NC-ND) | 115.5 MiB | `18472470b50e` | CC BY-NC-ND 4.0 |
+| `khan_academy_en_all_2026-12.zim` | Khan Academy — 1,182 offline lesson pages (Biology, Arithmetic, Pre-algebra, Algebra 1) from the official Kolibri Studio channel; ONLY nodes licensed exactly CC BY-NC-SA survive the compliance filter (partner "Special Permissions" content, including all exercises, is dropped before render) | 2.6 MiB | `4ac70175a502` | CC BY-NC-SA 4.0 |
+| `data/media/khan/` (staged media) | 14,948 Khan video/subtitle/image files, md5-verified against the channel's storage checksums, capped by the 8 GiB media budget (4.02 GiB staged — the cap was not hit) | 4.02 GiB | per-file pins in `bundle-manifest.json` (`kind: media`) | CC BY-NC-SA 4.0 |
+| `wikem_en_all_maxi_2020-06.zim` | WikEM — Emergency Medicine Wiki, **2020 edition** (7,415 entries) — the last Kiwix-built WikEM ZIM, fetched via archive.org as transport and pinned (ruling W3-R5; see §10 "Pinned posture" and §5c) | 60.0 MiB | `dc3062a6b785` | CC BY-SA (stricter of 3.0/4.0 governs) |
+
+License notes: StatPearls joins the **ND-verbatim family** (§10) — no
+re-packaging, no derivatives, ever. Khan pages carry the mandatory "All
+Khan Academy content is available for free at www.khanacademy.org"
+notice verbatim, and Khan is **non-commercial** (NC), same family as
+OpenStax/OCW. The WikEM title carries its edition label everywhere it
+appears — staleness is a user-facing safety label, not a silent
+property. Khan's staged videos share the OCW media posture (§10):
+**stored now, served later** — no ZIM is built from them and they are
+not copied into the Pi image or the VM.
+
+The schools layer (§10) gained wave-3 references: StatPearls and WikEM
+(2020 edition) join the Clinical School's clinical-reference-tools
+module; Khan Academy's Biology lessons support the Nurse & Technician
+School's anatomy-and-physiology module, and its Arithmetic/Pre-algebra
+lessons support safe-medication-administration (dose-calculation
+numeracy).
+
+### Update ops quick reference
+
+Full operator detail is in §11 (distribution shapes, first fill,
+rollback, signature layer); the day-to-day commands:
+
+```bash
+# What would an update install? (read-only; works on the build host too)
+uv run python -m compendium.updates check
+
+# On the appliance: install strictly-newer tracked ZIMs now
+sudo systemctl start arca-update.service        # exactly what the timer runs
+
+# The daily schedule (apply --if-online; offline days skip quietly)
+systemctl list-timers arca-update.timer
+```
+
+Discovery is automatic for `update_policy: track` sources (directory
+listing + `.meta4` sha256 on download.kiwix.org — §10 "Refreshing
+tracked ZIMs"); `pinned` sources (StatPearls, Khan, WikEM) are never
+auto-updated. Every apply is atomic with rollback (§11); the kiwix
+catalog is regenerated after each swap so the new ZIM is actually
+served.
+
+**Bare appliances** (§11) are the update-first shape: no content baked
+in, the timer (or a manual `arca-update.service` start) fills the
+appliance over the internet on first boot. Note the bare-appliance
+caveat in §11: apply installs ZIMs only — `formulary.db` requires a
+pre-sourced image.
