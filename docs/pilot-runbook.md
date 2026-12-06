@@ -96,7 +96,11 @@ and logs each one; any stage failure exits non-zero naming the stage:
 10. **bundle** — prints the bundle manifest (every artifact with its size
    and sha256, source versions keyed by sha256 for ZIMs) and validates
    the total against the 64 GB budget; writes
-   `data/bundle-manifest.json`.
+   `data/bundle-manifest.json`. Also writes the hub's
+   `data/zims/zims.json` catalog (schema v3 — every entry carries the
+   source's `content_type` as `type` plus `kind: zim`, and each staged
+   media collection appears as a `kind: media` entry; §14). A
+   `--skip-zim` run never touches the catalog.
 
 Useful flags:
 
@@ -181,11 +185,14 @@ ships.
 4. At the clinic: plug into power and the clinic LAN (or a standalone
    router/switch for a closed network). No internet is needed, ever.
 5. On any clinic computer/phone on that network, open
-   `http://compendium.local/` (or `http://<unit-ip>/`). The hub's five
-   tier cards (L0–L4) link to the formulary and the encyclopedias.
-6. Show staff the drug search (try "paracetamol" and "paracetamol" in
-   Spanish: the same entry is found under both names) and the medical
-   disclaimer that renders on every page.
+   `http://compendium.local/` (or `http://<unit-ip>/`). The home page is
+   search-first (§14): one unified search box, the school cards, a tools
+   row (formulary, faceted library browse), and the language-layered
+   library list with EN/ES badges.
+6. Show staff the unified search (try "paracetamol" in English and in
+   Spanish: the same formulary entry is found under both names, and the
+   library section below the drug hits full-text-searches every ZIM) and
+   the medical disclaimer that renders on every page.
 7. Leave the printed disclaimer sheet from the hub footer with the
    clinic lead.
 
@@ -553,8 +560,9 @@ Expanded-sources wave 1 (2026-12-05) grew the bundle from the pilot's
 is `data/bundle-manifest.json`, written by the bundle stage: every
 artifact with its size, sha256, and provenance (for built ZIMs, the
 sha256 and URL of every input PDF). All ten artifacts are served by the
-appliance: the hub answers on :80 with the formulary, and kiwix-serve on
-:8080 lists the nine ZIMs in its catalog.
+appliance: the hub answers on :80 with the formulary, and the nine ZIMs
+are read through the hub's `/content/` proxy (kiwix-serve itself binds
+localhost — §14).
 
 ### What's in the library now
 
@@ -1031,3 +1039,69 @@ included, so editing a template string or a stylesheet restarts the
 server sub-second — save, refresh, see the change. Without `--reload`
 the behavior is unchanged: the app is built in-process, exactly as on
 the appliance.
+
+## 14. Hub UX wave: search-first interface, wrapped reading, per-device progress
+
+The hub-UX wave (2026-12-06) rebuilt the hub's interface around search
+and reading. Everything below is served by the same `compendium-hub`
+unit on :80 — no new services, no new ports.
+
+### What changed for users
+
+- **Search-first home (`/`).** One unified search box, the four school
+  cards, a tools row (formulary, library browse), and the
+  language-layered library list with EN/ES badges. A persistent top nav
+  (Search / Schools / Library / Formulary plus the EN|ES toggle) renders
+  on every hub page, and again inside the reading view.
+- **Unified search (`/search`).** One box queries two corpora: the
+  formulary first — SQLite FTS5 over drug names (EN + ES) and the FDA
+  label sections — then the whole ZIM library full-text via kiwix's
+  root-level `/search` (one request per language group, repeated
+  `books.name` params), grouped per book under the catalog titles. The
+  kiwix call is bounded at 5 s: an unreachable encyclopedia degrades to
+  the formulary hits plus a plain-language notice, never an error page.
+- **Library browse (`/library`).** Every source as a card, with
+  content-type facets (encyclopedia / textbook / guideline / course /
+  talks / reference / formulary — only types present in the visible set
+  are offered) and the hub's language layer. Facets are plain links, no
+  JS; entries from an old (v2) catalog facet under "Other". Staged media
+  collections render badged and unlinked (stored, not yet served — §10).
+- **Wrapped reading view (`/content/<book>/<article>`).** The hub
+  reverse-proxies the localhost-bound kiwix-serve and injects the hub
+  top bar plus the shared design-token styles after `<body>`, so every
+  article carries hub navigation and hub styling with no external
+  references. kiwix-serve's own UI is never exposed to clients.
+- **Per-device progress.** School module checkboxes and the per-school
+  "% complete" bars live in the browser's localStorage
+  (`arca.progress.v1`), with a "continue where you left off" strip on
+  the home page. There is no server state and no accounts: clearing
+  browser data resets progress, and two devices do not sync — by design.
+- **Design tokens and print.** A single `tokens.css` palette/type/space
+  scale drives both the hub stylesheet and the injected reading-view
+  styles (WCAG AA contrast), and the hub stylesheet carries a print
+  stylesheet (drug pages print cleanly for paper handouts).
+
+### What changed for operators
+
+- **kiwix-serve is loopback-only; there is no 8080 forward.** The hub's
+  `/content/` reverse proxy is the only reading path. The VM's old
+  `8080→8080` host forward was removed in this wave; debug kiwix by
+  ssh-ing in and curling `http://127.0.0.1:8080/` inside the guest (§8).
+  On the Pi the binding was always loopback — nothing to change there.
+- **Smoke goes through the hub proxy.** `image/smoke-test.sh` checks the
+  hub home page, the drug search API, and one Wikipedia article fetched
+  through `/content/`, including that the injected top bar
+  (`id="arca-topbar"`) is present — proof the appliance serves the
+  wrapped reading view, not bare kiwix HTML. No direct-kiwix check
+  remains in the script.
+- **zims.json is schema v3.** Every catalog entry carries `type` (the
+  manifest source's `content_type`) and `kind` (`zim` or `media`); the
+  library facets and the search grouping key on these fields. An
+  appliance provisioned before this wave still serves a v2 catalog —
+  everything works, but every library card facets under "Other".
+  Regenerate with a full pipeline run (§1; caches make re-runs cheap —
+  the catalog is rewritten by the bundle stage) and re-provision or
+  rebuild the image so the new catalog lands.
+- **Dev workflow.** §13's `just dev` live-reload server (port 8090) is
+  the iteration loop for hub templates and CSS; the reloader watches the
+  web package, so a template or stylesheet save restarts sub-second.
