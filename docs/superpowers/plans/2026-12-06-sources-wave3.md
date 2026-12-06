@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Add StatPearls, Khan Academy, and WikEM to the offline library, and give every appliance OPDS-driven, atomic, rollback-safe automatic updates plus a bare-appliance image variant.
+**Goal:** Add StatPearls, Khan Academy, and WikEM to the offline library, and give every appliance catalog-driven, atomic, rollback-safe automatic updates plus a bare-appliance image variant.
 
-**Architecture:** Three new manifest-gated sources following the established lane pattern (bespoke Python lane → HtmlPage records → `zim.build_html_zim`; catalog ZIMs → download lane). Updates are a new `updates.py` module + CLI that polls the Kiwix OPDS catalog for `update_policy: track` sources, verifies upstream sha256, swaps files atomically with rollback, and keeps its own state file so the on-appliance `manifest.yaml` stays immutable.
+**Architecture:** Three new manifest-gated sources following the established lane pattern (bespoke Python lane → HtmlPage records → `zim.build_html_zim`; catalog ZIMs → download lane). Updates are a new `updates.py` module + CLI that resolves newer dated files for `update_policy: track` sources via download.kiwix.org directory listings + `.meta4` checksums (ruling W3-R6), verifies upstream sha256, swaps files atomically with rollback, and keeps its own state file so the on-appliance `manifest.yaml` stays immutable.
 
 **Tech Stack:** Python 3.12 (uv), httpx, BeautifulSoup/lxml, zimscraperlib, sqlite3 (stdlib, Khan channel db), `cryptography` (ed25519, dormant signature layer — add via uv only if absent), pytest, systemd units, bash (image scripts).
 
@@ -27,7 +27,7 @@
 
 ## Review Focus
 
-1. **OPDS feed quirks** — unescaped `&` in hrefs and entries lacking a sha256 `meta4`/checksum link: the parser must tolerate the former and `apply` must REFUSE any entry without a checksum (never install unverified bytes). Tests in Tasks 6–7.
+1. **Upstream quirks** — directory listings with no matching stem, and `.meta4` files lacking a sha256 hash: `resolve_latest` must return clean results/None and `apply` must REFUSE any entry without a checksum (never install unverified bytes). Tests in Tasks 6–7.
 2. **Power cut mid-`apply`** — a `.part` file and untouched previous ZIM must be the only observable state; next run cleans the orphan and retries. Test in Task 7.
 3. **Pinned sources drift** — a newer upstream file for an `update_policy: pinned` source (WikEM) must be invisible to `check`/`apply`. Test in Task 6.
 4. **Khan partner content** — non-CC nodes (test-prep partners) must be dropped with a logged count, never rendered or staged. Test in Task 3.
@@ -287,18 +287,18 @@ git commit -m "feat: Khan Academy pipeline stage (topics, CC filter, 8 GiB media
 
 - [ ] **Step 2: Run, watch fail** — `uv run pytest tests/test_manifest.py -k wikem -v` → FAIL.
 
-- [ ] **Step 3: Add the entry**
+- [ ] **Step 3: Add the entry** (URL/artifact amended by ruling W3-R5 — Kiwix removed WikEM from its catalog; the IA mirror is the compliant artifact, live-verified 2026-12-06)
 
 ```yaml
   - name: wikem
-    title: WikEM — Emergency Medicine Wiki
+    title: WikEM — Emergency Medicine Wiki (2020 edition)
     license: cc-by-sa-4.0
-    url: https://download.kiwix.org/zim/other/wikem_en_all_maxi_2021-02.zim
+    url: https://archive.org/download/wikem_en_all_maxi_2020-06.zim/wikem_en_all_maxi_2020-06.zim
     languages: [en]
     tiers: [1, 2]
     fetch_method: zim-download
     payload: zim
-    expected_sha256: null   # pin after first fetch (step 5)
+    expected_sha256: null   # pin after first fetch (step 5); IA sha1 32c4be46b8983bb8f89a9efcb803eabfdfa439fc, 62,896,704 bytes
     redistributable: true
     update_policy: pinned
     license_note: >-
@@ -306,8 +306,11 @@ git commit -m "feat: Khan Academy pipeline stage (topics, CC filter, 8 GiB media
       (both accessed 2026-12-06); the stricter reading governs and both
       permit redistribution with attribution + share-alike. WikEM ToU
       prohibits automated bulk harvesting without written consent, so
-      ARCA ships ONLY this Kiwix-catalog artifact and does not scrape
-      wikem.org; consent request drafted in runbook section 5c.
+      ARCA ships ONLY this pre-built Kiwix ZIM (2020-06, the newest
+      obtainable — Kiwix removed WikEM from its catalog; fetched via
+      archive.org as transport) and does not scrape wikem.org; consent
+      request for a fresh dump/scrape drafted in runbook section 5c.
+      Edition date shown in the title wherever the source appears.
       Trademark: never imply WikEM endorsement.
 ```
 
@@ -325,51 +328,54 @@ git commit -m "feat: WikEM catalog ZIM (pinned) + OpenEM consent email draft"
 
 ---
 
-### Task 6: OPDS client + `update check`
+### Task 6: Update-discovery client + `update check`
 
 **Files:**
 - Create: `src/compendium/updates.py`
-- Test: `tests/test_updates.py`, `tests/fixtures/updates/` (recorded OPDS feed excerpts, incl. one with an unescaped `&` and one entry lacking a checksum)
+- Test: `tests/test_updates.py`, `tests/fixtures/updates/` (recorded directory-listing HTML + a recorded `.meta4` XML, incl. one listing with no newer file and one meta4 missing its sha256 hash)
 
 **Interfaces:**
 - Consumes: `manifest.load_manifest`, `Source.update_policy` (Task 1).
 - Produces (Task 7 and the CLI rely on these exact names):
   - `class UpdateError(Exception)`
-  - `@dataclass CatalogEntry: collection: str; filename: str; url: str; sha256: str | None; date: str` (`date` = the `YYYY-MM` suffix; `collection` = filename stem with the trailing `_YYYY-MM` stripped)
-  - `parse_catalog(feed_xml: bytes) -> list[CatalogEntry]` — ElementTree Atom parse tolerant of unescaped `&` (pre-clean the bytes the way kiwix-mcp documents); checksum from the entry's `meta4`/sha256 link when present, else `None`.
-  - `latest_per_collection(entries: list[CatalogEntry]) -> dict[str, CatalogEntry]` — max `date` per collection.
-  - `OPDS_BASE = "https://opds.library.kiwix.org"` and `fetch_catalog(client: httpx.Client) -> bytes` (the `/catalog/search` + collection listing endpoints live-verified in Step 4; record final URLs in the module docstring).
+  - `@dataclass CatalogEntry: collection: str; filename: str; url: str; sha256: str | None; size: int | None; date: str` (`date` = the `YYYY-MM` suffix; `collection` = the `download.kiwix.org/zim/<collection>/` directory name)
+  - `catalog_location(source: Source) -> tuple[str, str] | None` — parse a track source's URL into `(listing_url, stem_prefix)` where listing_url is `https://download.kiwix.org/zim/<collection>/` and stem_prefix is the filename minus its `_YYYY-MM.zim` suffix (e.g. `wikipedia_en_medicine_maxi`); returns `None` for non-Kiwix URLs (e.g. the archive.org WikEM entry — already `pinned`, but never crash on it).
+  - `parse_listing(html: bytes, stem_prefix: str) -> list[tuple[str, str]]` — (filename, date) pairs from the directory-index HTML matching `<stem_prefix>_YYYY-MM.zim`, redirects already followed by the client.
+  - `parse_meta4(xml_bytes: bytes) -> tuple[str | None, int | None]` — (sha256 from `<hash type="sha-256">`, size from `<size>`) — live-verified element shapes 2026-12-06 (spike: `.superpowers/sdd/2026-12-06-sources-wave3/opds-spike.md`).
+  - `resolve_latest(client: httpx.Client, source: Source) -> CatalogEntry | None` — GET the listing, pick the max date, GET `<file-url>.meta4` for sha256/size; `None` when the listing has no match for the stem. A meta4 without a sha256 yields `CatalogEntry(sha256=None)` — `check` may display it but Task 7's `apply` MUST refuse it.
   - `@dataclass AvailableUpdate: source_name: str; installed: str; available: CatalogEntry`
-  - `check_updates(sources: list[Source], zims_dir: Path, client: httpx.Client) -> list[AvailableUpdate]` — considers ONLY `update_policy == "track"` zim-download sources; matches a source to a collection by its URL's filename stem-minus-date; `pinned` sources never appear (Review Focus 3).
-  - `main(argv=None) -> int` — `prog="compendium.update"`, subcommand `check`: prints a table (source, installed, available, size if known), exit 0 always unless the fetch/parse fails (then 1 with a plain-language message).
+  - `check_updates(sources: list[Source], zims_dir: Path, client: httpx.Client) -> list[AvailableUpdate]` — considers ONLY `update_policy == "track"` zim-download sources; installed date parsed from the on-disk filename's `_YYYY-MM` suffix; only strictly-newer dates are reported; `pinned` sources never appear (Review Focus 3).
+  - `main(argv=None) -> int` — `prog="compendium.update"`, subcommand `check`: prints a table (source, installed, available, size), exit 0 always unless a fetch/parse fails (then 1 with a plain-language message naming the source).
+
+**Why listing+meta4, not OPDS (ruling W3-R6, live spike 2026-12-06):** the OPDS catalog search matches title tokens only — filename-stem queries return zero entries, so "newest file for collection X" cannot be resolved via OPDS. Directory listings on `download.kiwix.org` (same host/trust as the original downloads) list current files; `.meta4` metalinks carry the sha256. OPDS remains a future discovery surface for NEW collections, out of this wave's scope.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```python
-def test_parse_catalog_extracts_entries(): ...            # fixture feed -> CatalogEntry fields
-def test_parse_catalog_tolerates_unescaped_ampersand(): ...
-def test_parse_catalog_missing_checksum_is_none(): ...
-def test_latest_per_collection_picks_newest_date(): ...
-def test_check_updates_skips_pinned_sources(): ...        # wikem-style pinned entry invisible
-def test_check_updates_reports_newer_available(): ...     # installed 2026-10, catalog 2027-01 -> one AvailableUpdate
-def test_check_updates_ignores_non_catalog_sources(): ... # http/api sources never matched
+def test_catalog_location_parses_kiwix_url(): ...        # listing url + stem prefix
+def test_catalog_location_none_for_archive_org(): ...    # wikem-style URL -> None
+def test_parse_listing_extracts_dated_files(): ...       # fixture index -> (filename, date) pairs, other stems ignored
+def test_parse_meta4_extracts_sha256_and_size(): ...
+def test_parse_meta4_missing_hash_is_none(): ...
+def test_resolve_latest_picks_newest(): ...              # MockTransport listing+meta4 -> 2027-01 entry
+def test_check_updates_skips_pinned_sources(): ...       # wikem-style pinned entry invisible
+def test_check_updates_reports_only_strictly_newer(): ...# installed 2026-10 vs catalog 2026-10 -> nothing; vs 2027-01 -> one
+def test_check_updates_ignores_non_catalog_sources(): ...# http/api sources never fetched
 ```
 
 - [ ] **Step 2: Run, watch fail** — `uv run pytest tests/test_updates.py -v` → `ModuleNotFoundError`.
 
 - [ ] **Step 3: Implement** the Interfaces block; fixtures only, no network in tests.
 
-- [ ] **Step 4: Live-verify the OPDS endpoints (designated live step)** — one manual `check` run against the live catalog; confirm ≥1 known collection resolves; record the final endpoint URLs + a sample entry in the ledger and module docstring.
+- [ ] **Step 4: Live-verify (designated live step)** — one manual `check` run against the live site: confirm `wikipedia_en_medicine_maxi` resolves to `2026-10` (matching the installed bundle — expect "up to date") and record the output + a sample meta4 in the ledger.
 
 - [ ] **Step 5: Tests pass, ruff, commit**
 
 ```bash
 uv run pytest tests/test_updates.py -v && uv run ruff check src tests
 git add src/compendium/updates.py tests/test_updates.py tests/fixtures/updates/
-git commit -m "feat: OPDS catalog client + compendium.update check"
+git commit -m "feat: update-discovery client (listing + meta4) + compendium.update check"
 ```
-
----
 
 ### Task 7: `update apply` — atomic swap, rollback, state, signature hook
 
@@ -506,6 +512,6 @@ git commit -m "docs: wave-3 close-out — schools wiring, runbook, validated bun
 
 ## Self-review notes (plan author)
 
-- **Spec coverage:** StatPearls (T2), Khan (T3–T4), WikEM (T5), OPDS check (T6), apply/atomic/rollback/state/signature (T7), timer (T8), bare appliance (T9), budgets/bundle/docs/schools (T4 cap, T10). Consent email (T5 step 4). All spec sections map to a task.
+- **Spec coverage:** StatPearls (T2), Khan (T3–T4), WikEM (T5), update-discovery check (T6), apply/atomic/rollback/state/signature (T7), timer (T8), bare appliance (T9), budgets/bundle/docs/schools (T4 cap, T10). Consent email (T5 step 4). All spec sections map to a task.
 - **Type consistency:** `CatalogEntry`/`AvailableUpdate`/`load_state`/`apply_updates` names identical in T6/T7/T8; `HtmlPage` reused from `medlineplus` everywhere; `update_policy` field name identical in T1/T5/T6.
 - **Live steps** are explicitly marked (T2 S5/S8, T3 S1, T4 S6, T5 S5, T6 S4, T10 S2–S3) — everything else is fixture-only per the socket kill-switch.

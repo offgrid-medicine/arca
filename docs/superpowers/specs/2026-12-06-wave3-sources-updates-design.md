@@ -142,11 +142,17 @@ video itself staged in the media store.
 
 ### WikEM (manifest-only)
 
-- One catalog-ZIM manifest entry (`wikem_en_all_maxi_2021-02.zim` from
-  `download.kiwix.org/zim/other/`), sha256-pinned like the other 11
-  catalog ZIMs; `license_note` records the CC BY-SA grant, the 3.0/4.0
-  discrepancy, the ToU bulk-access clause, and why the catalog ZIM is
-  the compliant artifact.
+- One catalog-ZIM manifest entry — **amended 2026-12-06 (ruling W3-R5,
+  user decision):** Kiwix has removed WikEM from its catalog (the
+  2021-02 URL 404s; OPDS returns no wikem entry), so the artifact is
+  `wikem_en_all_maxi_2020-06.zim` fetched via archive.org (allowed
+  transport for open content; live-verified 62,896,704 bytes, IA sha1
+  32c4be46b898…), sha256-pinned like the other catalog ZIMs after first
+  fetch; **title carries "2020 edition"** so staleness is visible
+  everywhere the source appears; `license_note` records the CC BY-SA
+  grant, the 3.0/4.0 discrepancy, the ToU bulk-access clause, the
+  catalog removal, and why the IA-mirrored Kiwix-built ZIM is the
+  compliant artifact.
 - Runbook gains §5c: consent-request email to the OpenEM Foundation
   (user sends; same as Hesperian §5a / MSF §5b).
 
@@ -171,10 +177,15 @@ video itself staged in the media store.
   source name) and regenerates `zims.json` from state + manifest;
   nothing rewrites gate-controlled files on-device. The build-host
   pin-verification path is untouched.
-- **OPDS client:** ~50-line Atom parser per the tooling survey (httpx +
-  ElementTree; quirks per kiwix-mcp: unescaped `&`, `/catalog/` path
-  variants). Resolves "newest dated file for collection X" for every
-  `update_policy: track` Kiwix-catalog source in `manifest.yaml`.
+- **Update discovery (amended 2026-12-06, ruling W3-R6 — live spike):**
+  for every `update_policy: track` Kiwix-catalog source, resolve the
+  newest dated file by reading the **directory listing** at
+  `download.kiwix.org/zim/<collection>/` (derived from the source's own
+  URL, redirects followed) and fetching the candidate's **`.meta4`
+  metalink** for its sha256 + size. The OPDS catalog's search matches
+  title tokens only (filename-stem queries return zero entries —
+  verified live), so OPDS is not the refresh mechanism; it remains a
+  future discovery surface for NEW collections.
 - **`compendium update check`:** prints available vs installed
   (dated-filename comparison), no writes. **`compendium update apply`:**
   download to `*.part` → verify sha256 from the entry's `meta4`/link
@@ -193,7 +204,8 @@ video itself staged in the media store.
   randomized delay, `--if-online` guard that exits quietly when offline);
   VM/Pi provisioning installs it. Manual `compendium update` always
   works.
-- Kill-switch tests: OPDS client tested against recorded fixtures
+- Kill-switch tests: the update-discovery client is tested against
+  recorded fixtures
   (conftest socket kill stays absolute — W2-R10).
 
 ### Bare appliance
