@@ -12,7 +12,12 @@ runs the whole content build in stage order:
     ``payload: html`` sources go through the CDC HTML scrape lane — one
     manual index, one ZIM, ``payload: ocw-zip`` sources go through the MIT
     OCW course-zip lane — one course zip, one ZIM;
-    placeholder sources are logged-skipped, ruling R7) -> media stage
+    placeholder sources are logged-skipped, ruling R7) -> statpearls
+    stage (wave 3: the manifest's ``statpearls`` entry, payload ``api``,
+    is enumerated via E-utilities and fetched as Bookshelf chapter pages
+    at <=3 rps into a resumable cache, then built into
+    ``statpearls_en_all_<edition>.zim`` with chapter article HTML
+    unaltered per CC BY-NC-ND 4.0) -> media stage
     (every ``payload: video`` source's lecture-video collection is staged
     under ``media/<course-slug>/`` with per-file pins and a 20 GB budget —
     NO ZIM is built and zims.json is untouched: store now, serve later,
@@ -679,6 +684,90 @@ def _build_html_source_zims(
     }
 
 
+def _build_statpearls_zim(
+    sources,
+    *,
+    cache_root: Path,
+    zims_dir: Path,
+    licenses_path,
+    skip_fetch: bool,
+    skip_zim: bool,
+    transport=None,
+) -> dict | None:
+    """StatPearls lane (wave 3, Task 2): verbatim chapters -> one ZIM.
+
+    The manifest's ``statpearls`` entry (payload ``api`` — a bespoke lane
+    the zims stage's generic dispatch does not consume) is enumerated via
+    E-utilities and each chapter fetched as a Bookshelf HTML page at
+    <=3 rps (see :mod:`compendium.statpearls`); raw pages cache under
+    ``cache_root/statpearls/`` so an interrupted full fetch resumes and
+    ``--skip-fetch`` rebuilds offline from the cache (skipped with a loud
+    log when there is no cache yet). Chapter article HTML ships UNALTERED
+    (CC BY-NC-ND 4.0). The ZIM is named on the date-stem convention
+    (``statpearls_en_all_<edition>.zim``) and the record has the same
+    shape as the other lanes', so zims.json and the bundle manifest pick
+    it up unchanged.
+    """
+    from compendium.statpearls import CONTACT_EMAIL, scrape_statpearls
+    from compendium.zim import build_html_zim
+
+    source = next(
+        (s for s in sources if s.name == "statpearls" and not s.placeholder), None
+    )
+    if source is None:
+        _log("statpearls", "no active 'statpearls' source in the manifest; skipped")
+        return None
+    if skip_zim:
+        _log("statpearls", "ZIM build skipped (--skip-zim)")
+        return None
+    lane_cache = cache_root / "statpearls"
+    if skip_fetch and not (lane_cache / "chapters.json").is_file():
+        _log(
+            "statpearls",
+            "skipped (--skip-fetch with no chapter cache); "
+            "run once without --skip-fetch",
+        )
+        return None
+    pages = scrape_statpearls(
+        lane_cache,
+        email=CONTACT_EMAIL,
+        transport=transport,
+        offline=skip_fetch,
+    )
+    license_map = load_licenses(licenses_path)
+    license_name = _license_name(source, license_map)
+    title = _source_title(source)
+    out_path = build_html_zim(
+        name=f"statpearls_en_all_{ZIM_EDITION}",
+        title=title,
+        lang=source.languages[0],
+        pages=pages,
+        attribution=(
+            f"From StatPearls (StatPearls Publishing LLC). "
+            f"{_zim_attribution(source, license_map)}"
+        ),
+        license_name=license_name,
+        out_dir=zims_dir,
+        creator="StatPearls Publishing LLC",
+        publisher="compendium",
+    )
+    _log(
+        "statpearls",
+        f"built {out_path.name} ({len(pages)} pages, "
+        f"{_human(out_path.stat().st_size)})",
+    )
+    return {
+        "path": out_path,
+        "source": source.name,
+        "title": title,
+        "tiers": source.tiers,
+        "license_name": license_name,
+        "sha256": _sha256_file(out_path),
+        "lang": source.languages[0],
+        "inputs": [],
+    }
+
+
 def _build_ocw_source_zims(
     source: Source,
     *,
@@ -1090,6 +1179,22 @@ def run_pipeline(args) -> int:
             transport=transport,
         ),
     )
+
+    # --- statpearls (wave 3: verbatim-chapter lane, after MedlinePlus) ---
+    statpearls_record = _stage(
+        "statpearls",
+        lambda: _build_statpearls_zim(
+            sources,
+            cache_root=cache_dir,
+            zims_dir=zims_dir,
+            licenses_path=args.licenses,
+            skip_fetch=args.skip_fetch,
+            skip_zim=args.skip_zim,
+            transport=transport,
+        ),
+    )
+    if statpearls_record is not None:
+        built_zims.append(statpearls_record)
 
     # --- media (OCW lecture videos: staged files, NO ZIM — ruling W2-R11) ---
     media_records = _stage(

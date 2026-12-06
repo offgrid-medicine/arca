@@ -879,6 +879,102 @@ def test_cdc_html_skip_fetch_with_missing_staged_pages_fails(
     assert "cdc-yellow-book" in err
 
 
+# --- Wave 3, Task 2: StatPearls lane (verbatim chapters, one ZIM) -------------
+
+STATPEARLS_SOURCE_YAML = """\
+
+  - name: statpearls
+    title: StatPearls
+    payload: api
+    license: cc-by-nc-nd-4.0
+    url: https://www.ncbi.nlm.nih.gov/books/NBK430685/
+    languages: [en]
+    tiers: [1, 2]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    update_policy: pinned
+"""
+
+
+@pytest.fixture
+def statpearls_content_dir(content_dir):
+    content, manifest_path = content_dir
+    manifest_path.write_text(manifest_path.read_text() + STATPEARLS_SOURCE_YAML)
+    # The chapter cache is already populated (a previous run fetched it),
+    # so the statpearls stage rebuilds offline under --skip-fetch.
+    cache = content / "cache" / "statpearls"
+    cache.mkdir(parents=True)
+    (cache / "chapters.json").write_text(
+        json.dumps(
+            [{"nbk": "NBK537131", "title": "Dermoscopy, Trichoscopy, and Onychoscopy"}]
+        )
+    )
+    shutil.copyfile(
+        FIXTURES / "statpearls" / "chapter_NBK537131.html",
+        cache / "NBK537131.html",
+    )
+    return content, manifest_path
+
+
+def test_statpearls_stage_builds_zim(statpearls_content_dir, capsys):
+    content, manifest_path = statpearls_content_dir
+    assert run_without_skip_zim(content, manifest_path) == 0
+    capsys.readouterr()
+
+    zim = content / "zims" / "statpearls_en_all_2026-12.zim"
+    assert zim.is_file()
+
+    # One zims.json entry (schema v2), same record shape as other lanes.
+    catalog = json.loads((content / "zims" / "zims.json").read_text())
+    by_name = {entry["name"]: entry for entry in catalog}
+    assert by_name["statpearls_en_all_2026-12"] == {
+        "name": "statpearls_en_all_2026-12",
+        "title": "StatPearls",
+        "lang": "en",
+        "tiers": [1, 2],
+        "source": "statpearls",
+        "license_name": "CC BY-NC-ND 4.0",
+    }
+
+    # Spot-check: the ZIM serves the chapter, offline-clean, with the
+    # ND attribution footer.
+    from libzim.reader import Archive
+
+    archive = Archive(zim)
+    html = bytes(
+        archive.get_entry_by_path("chapters/NBK537131.html").get_item().content
+    ).decode()
+    assert "Dermoscopy" in html
+    assert 'href="http' not in html
+    assert (
+        "From StatPearls (StatPearls Publishing LLC), CC BY-NC-ND 4.0, fetched" in html
+    )
+    assert "Chapter reproduced unaltered." in html
+
+    # The bundle manifest records the built ZIM with provenance.
+    bundle = json.loads((content / "bundle-manifest.json").read_text())
+    entries = [a for a in bundle["artifacts"] if "statpearls_en_all" in a["path"]]
+    assert len(entries) == 1
+    assert len(entries[0]["sha256"]) == 64
+    assert "statpearls" in entries[0]["provenance"]
+
+
+def test_statpearls_stage_skip_fetch_without_cache_skips(
+    statpearls_content_dir, capsys
+):
+    # Under --skip-fetch with no chapter cache the stage is skipped (the
+    # lane may simply never have been fetched), never a download.
+    content, manifest_path = statpearls_content_dir
+    shutil.rmtree(content / "cache" / "statpearls")
+
+    assert run_without_skip_zim(content, manifest_path) == 0
+    out = capsys.readouterr().out
+    assert "statpearls" in out
+    assert "no chapter cache" in out
+    assert not (content / "zims" / "statpearls_en_all_2026-12.zim").exists()
+
+
 # --- Wave 2, Task 5: MIT OCW course-zip lane (one course -> one ZIM) ---------
 
 OCW_SOURCE_YAML = """\

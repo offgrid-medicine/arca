@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE eSummaryResult PUBLIC "-//NLM//DTD esummary v1 20041029//EN" "https://eutils.ncbi.nlm.nih.gov/eutils/dtd/20041029/esummary-v1.dtd">
+<eSummaryResult>
+<DocSum>
+	<Id>4713298</Id>
+	<Item Name="Title" Type="String">Dermoscopy, Trichoscopy, and Onychoscopy</Item>
+	<Item Name="PubDate" Type="Date">2026/01/01 00:00</Item>
+	<Item Name="ID" Type="String">statpearls/chapter/article-20400/PMC</Item>
+	<Item Name="Book" Type="String">statpearls</Item>
+	<Item Name="Parents" Type="String"></Item>
+	<Item Name="RType" Type="String">chapter</Item>
+	<Item Name="RID" Type="String">NBK537131</Item>
+	<Item Name="Text" Type="String"></Item>
+</DocSum>
+
+</eSummaryResult>

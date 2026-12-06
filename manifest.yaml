@@ -427,6 +427,33 @@ sources:
       30131556 bytes, 1017 English + 1016 Spanish topic records (the
       header's total="2033" counts both languages together).
 
+  # --- Wave 3, Task 2: StatPearls lane (verbatim chapters, ND license) ---
+  # payload: api — a bespoke lane (E-utilities enumeration + Bookshelf
+  # chapter pages), not generic staging. The pipeline's statpearls stage
+  # (after the MedlinePlus stage) enumerates chapters, fetches each at
+  # <=3 rps with tool/email params, caches raw pages under
+  # data/cache/statpearls/ (resumable), and builds
+  # statpearls_en_all_<YYYY-MM>.zim with chapter article HTML UNALTERED
+  # (CC BY-NC-ND 4.0: chrome strip + href/src neutralization only).
+  - name: statpearls
+    title: StatPearls
+    license: cc-by-nc-nd-4.0
+    url: https://www.ncbi.nlm.nih.gov/books/NBK430685/
+    languages: [en]
+    tiers: [1, 2]
+    fetch_method: http
+    payload: api
+    expected_sha256: null
+    redistributable: true
+    update_policy: pinned
+    license_note: >-
+      Book page NBK430685 (accessed 2026-12-06): "This book is distributed
+      under the terms of the Creative Commons Attribution-NonCommercial-
+      NoDerivatives 4.0 International (CC BY-NC-ND 4.0) ... which permits
+      others to distribute the work, provided that the article is not
+      altered or used commercially." Chapters ship verbatim; E-utilities
+      usage policy honored (tool+email params, <=3 rps).
+
   # --- Wave 2, Task 2: Kiwix catalog wave (ready-made ZIM downloads) ---
   # Every entry here is a ready-made ZIM from download.kiwix.org (the
   # canonical host; it 301-redirects to a load balancer, then to a mirror —
