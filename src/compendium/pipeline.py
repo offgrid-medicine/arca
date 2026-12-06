@@ -1182,6 +1182,15 @@ def run_pipeline(args) -> int:
     ]
     digests = {result.path: result.sha256 for _, result in zim_results}
     digests.update({record["path"]: record["sha256"] for record in built_zims})
+    # Media files were hashed at fetch/stage time; reusing those digests
+    # spares the bundle stage re-hashing GiB of staged video.
+    digests.update(
+        {
+            result.path: result.sha256
+            for record in media_records
+            for result in record["files"]
+        }
+    )
     extras: dict[Path, dict] = {}
     for _, result in zim_results:
         extras[result.path] = {

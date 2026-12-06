@@ -86,6 +86,29 @@ ZIM_NAME = "wikipedia_en_medicine_maxi_2026-10.zim"
 ZIM_BYTES = b"fake zim payload for hashing"
 ZIM_SHA256 = hashlib.sha256(ZIM_BYTES).hexdigest()
 
+MEDIA_SLUG = "ocw-test-course"
+MEDIA_MP4 = b"\x00\x00\x00\x18ftypmp42 pipeline media digest fixture"
+MEDIA_SRT = b"1\n00:00:01,000 --> 00:00:02,000\nHello.\n"
+MEDIA_PINS = {
+    "MITX_000F20_lec01_300k.mp4": hashlib.sha256(MEDIA_MP4).hexdigest(),
+    "MITX_000F20_lec01_300k.srt": hashlib.sha256(MEDIA_SRT).hexdigest(),
+}
+
+MEDIA_SOURCE = f"""\
+  - name: {MEDIA_SLUG}-videos
+    payload: video
+    license: cc-by-nc-sa-4.0
+    url: https://archive.org/details/MITX.000F20
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      MITX_000F20_lec01_300k.mp4: "{MEDIA_PINS["MITX_000F20_lec01_300k.mp4"]}"
+      MITX_000F20_lec01_300k.srt: "{MEDIA_PINS["MITX_000F20_lec01_300k.srt"]}"
+"""
+
 
 @pytest.fixture
 def content_dir(tmp_path, monkeypatch):
@@ -194,6 +217,55 @@ def test_offline_run_builds_db_and_bundle_manifest(content_dir, capsys):
         a for a in bundle["artifacts"] if a["path"].endswith("formulary.db")
     )
     assert len(db_entry["sha256"]) == 64
+
+
+def test_bundle_manifest_reuses_media_fetch_digests(content_dir, monkeypatch, capsys):
+    # The media stage already hashed every staged file during fetch; the
+    # bundle stage must reuse those digests (as it does for ZIMs) instead
+    # of re-hashing the staged videos — ~8 GiB of avoidable I/O on a full
+    # run.
+    from compendium import pipeline
+
+    content, manifest_path = content_dir
+    manifest_path.write_text(MANIFEST + MEDIA_SOURCE)
+    staged = content / "media" / MEDIA_SLUG
+    staged.mkdir(parents=True)
+    (staged / "MITX_000F20_lec01_300k.mp4").write_bytes(MEDIA_MP4)
+    (staged / "MITX_000F20_lec01_300k.srt").write_bytes(MEDIA_SRT)
+
+    real_sha256_file = pipeline._sha256_file
+
+    def no_media_rehash(path):
+        if Path(path).suffix in (".mp4", ".srt"):
+            raise AssertionError(f"media artifact re-hashed by bundle stage: {path}")
+        return real_sha256_file(path)
+
+    monkeypatch.setattr(pipeline, "_sha256_file", no_media_rehash)
+
+    # No --skip-zim: the full run must reuse the media digests end-to-end.
+    assert (
+        main(
+            [
+                "--content-dir",
+                str(content),
+                "--manifest",
+                str(manifest_path),
+                "--licenses",
+                str(LICENSES),
+                "--skip-fetch",
+                "--min-eml-entries",
+                "5",
+            ]
+        )
+        == 0
+    )
+
+    bundle = json.loads((content / "bundle-manifest.json").read_text())
+    media_entries = [a for a in bundle["artifacts"] if a.get("kind") == "media"]
+    assert len(media_entries) == 2
+    for name, digest in MEDIA_PINS.items():
+        (entry,) = [a for a in media_entries if a["path"].endswith(name)]
+        assert entry["sha256"] == digest
 
 
 def test_missing_eeml_page_fails_naming_stage(tmp_path, monkeypatch, capsys):

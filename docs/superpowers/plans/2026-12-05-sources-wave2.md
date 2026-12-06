@@ -16,7 +16,7 @@
 - New `licenses.yaml` keys allowed this wave, exactly these three: `ogl-3.0` (NHS), `cc-by-nc-nd-3.0` (WikiVet), `cc-by-nc-nd-4.0` (TED). **ND-licensed ZIMs ship byte-verbatim**: download lane only, never re-packaged, excerpted, or translated.
 - Kiwix ZIM URLs: canonical host `https://download.kiwix.org/zim/<collection>/<file>.zim` (301s to a load balancer — fetcher must follow redirects); exact dated filenames live-verified at implementation time and sha256-pinned after first fetch. Old dated URLs rot — runbook documents OPDS (`https://opds.library.kiwix.org/catalog/v2/entries`) as the refresh path.
 - Offline rule: generated HTML (MedlinePlus, CDC) must contain **no external hyperlinks** — outbound links are dropped or rendered as plain text; attribution footers name source + date + license.
-- Budget: wave-2 additions ≤ 20 GB; total bundle ≤ 64 GB (spec). VM disk `VM_DISK_SIZE` 8G→40G; Pi image `IMAGE_GROW_SIZE` 8G→40G.
+- Budget: wave-2 additions ≤ 20 GB; total bundle ≤ 64 GB (spec). **Amended 2026-12-06 (ruling W2-R11, user directive): the "wave-2 additions ≤ 20 GB" line is superseded — the 20 GB cap applies to the video budget alone; actual wave-2 additions are ~25 GiB and the 64 GB spec cap still holds (bundle total 27.92 GiB).** VM disk `VM_DISK_SIZE` 8G→40G; Pi image `IMAGE_GROW_SIZE` 8G→40G.
 - EN-only content keeps the existing `(solo en inglés)` hub marking. Spanish gaps are documented, not hidden.
 - ruff scoped to `src tests` only (this ruff version reformats Python inside Markdown). Conventional commits. All 144 existing tests stay green.
 

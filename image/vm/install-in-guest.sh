@@ -165,7 +165,7 @@ install_content() {
     log "installing content into ${APP_DIR}"
     mkdir -p "${APP_DIR}/zims"
     # move (not copy): the payload and /opt/compendium share the rootfs, and
-    # the ZIMs are several GiB — duplicating them would strain the 8 GiB
+    # the ZIMs are several GiB — duplicating them would strain the 40G
     # disk. Content already installed by a previous run (not re-copied by
     # provision-vm.sh) is kept as-is.
     if [[ -f "${payload}/formulary.db" ]]; then
