@@ -494,3 +494,193 @@ def test_api_empty_query_returns_empty_list(client):
     response = client.get("/api/drugs", params={"q": "", "lang": "en"})
     assert response.status_code == 200
     assert response.json() == []
+
+
+# --- Schools: bilingual sequenced learning paths -------------------------
+
+SCHOOL_ZIMS = [
+    "who_training_en_2026-12",
+    "who_training_es_2026-12",
+]
+
+SCHOOL_ZIM_META = {
+    "who_training_en_2026-12": {
+        "title": "WHO Training (English)",
+        "lang": "en",
+        "tiers": [1, 2, 3],
+    },
+    "who_training_es_2026-12": {
+        "title": "WHO Training (Español)",
+        "lang": "es",
+        "tiers": [1, 2, 3],
+    },
+}
+
+
+def schools_curriculum_dict():
+    def zim_item(ref, en, es):
+        return {"kind": "zim", "ref": ref, "note": {"en": en, "es": es}}
+
+    def module(mid):
+        return {
+            "id": mid,
+            "title": {"en": f"Module {mid} title", "es": f"Título del módulo {mid}"},
+            "summary": {
+                "en": f"Summary of module {mid}.",
+                "es": f"Resumen del módulo {mid}.",
+            },
+            "items": [
+                zim_item(
+                    "who_training_es_2026-12",
+                    "Work through the Spanish IMCI materials.",
+                    "Trabaje con los materiales de AIEPI en español.",
+                ),
+                zim_item(
+                    "who_training_en_2026-12",
+                    "Work through the English IMCI materials.",
+                    "Trabaje con los materiales de AIEPI en inglés.",
+                ),
+                {
+                    "kind": "formulary",
+                    "ref": "formulary",
+                    "note": {
+                        "en": "Look up a medicine in the formulary.",
+                        "es": "Busque un medicamento en el formulario.",
+                    },
+                },
+            ],
+            "checklist": [
+                {
+                    "en": "Performs the task under direct supervision.",
+                    "es": "Realiza la tarea bajo supervisión directa.",
+                },
+                {
+                    "en": "Explains the key danger signs to the supervisor.",
+                    "es": "Explica los signos de peligro clave al supervisor.",
+                },
+            ],
+        }
+
+    schools = []
+    for sid, level in (("chw", 1), ("nurse-tech", 2), ("clinical", 3), ("admin", 4)):
+        schools.append(
+            {
+                "id": sid,
+                "level": level,
+                "title": {"en": f"{sid} school", "es": f"Escuela {sid}"},
+                "summary": {
+                    "en": f"Learning path for {sid}.",
+                    "es": f"Ruta de aprendizaje para {sid}.",
+                },
+                "modules": [module(f"{sid}-m{i}") for i in range(1, 5)],
+            }
+        )
+    return {"schools": schools}
+
+
+@pytest.fixture
+def curriculum_path(tmp_path):
+    import yaml
+
+    path = tmp_path / "curriculum.yaml"
+    path.write_text(yaml.safe_dump(schools_curriculum_dict(), allow_unicode=True))
+    return path
+
+
+@pytest.fixture
+def schools_client(db_path, curriculum_path):
+    return TestClient(
+        create_app(
+            db_path,
+            kiwix_base_url="http://localhost:8080",
+            zim_names=SCHOOL_ZIMS,
+            zim_meta=SCHOOL_ZIM_META,
+            curriculum_path=curriculum_path,
+        )
+    )
+
+
+def test_schools_lists_four_schools_in_both_languages(schools_client):
+    en = schools_client.get("/schools", params={"lang": "en"})
+    assert en.status_code == 200
+    for sid in ("chw", "nurse-tech", "clinical", "admin"):
+        assert f'href="/schools/{sid}?lang=en"' in en.text
+        assert f"{sid} school" in en.text
+    assert "Level 1" in en.text
+    assert "Level 4" in en.text
+
+    es = schools_client.get("/schools", params={"lang": "es"})
+    assert es.status_code == 200
+    assert "Escuela clinical" in es.text
+    assert "Nivel 3" in es.text
+    assert 'href="/schools/admin?lang=es"' in es.text
+
+
+def test_school_page_renders_modules_in_sequence_with_checklist_and_links(
+    schools_client,
+):
+    page = schools_client.get("/schools/clinical", params={"lang": "en"})
+    assert page.status_code == 200
+    # Modules render numbered, in curriculum order.
+    assert page.text.index("Module 1") < page.text.index("Module 2")
+    assert page.text.index("Module 2") < page.text.index("Module 3")
+    assert page.text.index("Module 3") < page.text.index("Module 4")
+    # Competency checklist with supervisor sign-off framing.
+    assert "Competency checklist" in page.text
+    assert "supervisor" in page.text.lower()
+    assert "Performs the task under direct supervision." in page.text
+    # Items link into kiwix and the formulary.
+    assert "http://localhost:8080/viewer#who_training_en_2026-12" in page.text
+    assert "http://localhost:8080/viewer#who_training_es_2026-12" in page.text
+    assert "/formulary?lang=en" in page.text
+    # Standard disclaimers render on the page.
+    assert DISCLAIMER_EN in page.text
+    assert DISCLAIMER_ES in page.text
+
+
+def test_school_page_marks_en_only_items_under_spanish(schools_client):
+    es = schools_client.get("/schools/clinical", params={"lang": "es"})
+    assert es.status_code == 200
+    # The English ZIM carries the marker on the Spanish page.
+    assert "(solo en inglés)" in es.text
+    marker_at = es.text.index("(solo en inglés)")
+    assert "who_training_en_2026-12" in es.text[:marker_at]
+    # The Spanish ZIM gets no marker on the Spanish page.
+    assert "(solo en español)" not in es.text
+
+    en = schools_client.get("/schools/clinical", params={"lang": "en"})
+    assert "(English only)" not in en.text
+    assert "(Spanish only)" in en.text
+
+
+def test_unknown_school_returns_404(schools_client):
+    page = schools_client.get("/schools/no-such-school", params={"lang": "en"})
+    assert page.status_code == 404
+
+
+def test_hub_links_to_schools(schools_client):
+    en = schools_client.get("/", params={"lang": "en"})
+    assert en.status_code == 200
+    assert 'href="/schools?lang=en"' in en.text
+    assert "clinical school" in en.text
+    es = schools_client.get("/", params={"lang": "es"})
+    assert 'href="/schools?lang=es"' in es.text
+    assert "Escuela clinical" in es.text
+
+
+def test_app_fails_loudly_on_invalid_curriculum(db_path, tmp_path):
+    import yaml
+
+    from compendium.curriculum import CurriculumError
+
+    data = schools_curriculum_dict()
+    data["schools"][0]["modules"][0]["items"][0]["ref"] = "no_such_zim_2026-12"
+    path = tmp_path / "curriculum.yaml"
+    path.write_text(yaml.safe_dump(data, allow_unicode=True))
+    with pytest.raises(CurriculumError, match="no_such_zim_2026-12"):
+        create_app(
+            db_path,
+            zim_names=SCHOOL_ZIMS,
+            zim_meta=SCHOOL_ZIM_META,
+            curriculum_path=path,
+        )

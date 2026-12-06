@@ -1,0 +1,919 @@
+# ARCA schools curriculum — bilingual, sequenced learning paths.
+#
+# Schema:
+#   schools: [{id, level: int, title: {en, es}, summary: {en, es},
+#              modules: [{id, title: {en, es}, summary: {en, es},
+#                         items: [{kind: zim|formulary, ref, note: {en, es}}],
+#                         checklist: [{en, es}]}]}]
+#
+# Rules enforced by compendium.curriculum.validate_curriculum at hub
+# startup: every `kind: zim` ref must be a name from data/zims/zims.json;
+# every text field needs both `en` and `es`; every module needs a non-empty
+# competency checklist; school and module ids are unique; each school has
+# 4-6 modules. Modules are SEQUENCED: each one assumes the concepts of the
+# modules before it. Where a Spanish ZIM exists, the Spanish item comes
+# first (ES-first); English-only items are marked as such on the page.
+schools:
+  - id: chw
+    level: 1
+    title:
+      en: Community Health Worker School
+      es: Escuela del Agente Comunitario de Salud
+    summary:
+      en: Foundations for community health work — recognizing common
+        illness, giving first aid, supporting mothers and children, and
+        knowing when and where to refer.
+      es: Fundamentos del trabajo comunitario de salud — reconocer
+        enfermedades comunes, dar primeros auxilios, apoyar a madres y
+        niños, y saber cuándo y dónde referir.
+    modules:
+      - id: community-health-foundations
+        title:
+          en: Community health foundations
+          es: Fundamentos de salud comunitaria
+        summary:
+          en: What keeps people healthy, how common illnesses present, and
+            which signs mean a person needs a health facility.
+          es: Qué mantiene sana a la gente, cómo se presentan las
+            enfermedades comunes y qué señales indican que una persona
+            necesita un centro de salud.
+        items:
+          - kind: zim
+            ref: medlineplus_es_2026-12
+            note:
+              en: Start here. Read the health topics in Spanish, paying
+                attention to each topic's "when to contact a doctor"
+                section.
+              es: Empiece aquí. Lea los temas de salud en español,
+                prestando atención a la sección "¿Cuándo contactar a un
+                proveedor de atención médica?" de cada tema.
+          - kind: zim
+            ref: medlineplus_en_2026-12
+            note:
+              en: The same reference in English — for English-speaking
+                learners and for building health vocabulary in both
+                languages.
+              es: La misma referencia en inglés — para quienes aprenden en
+                inglés y para reforzar el vocabulario de salud en ambos
+                idiomas.
+        checklist:
+          - en: Explains, in plain words, what a community health worker
+              does and does not do.
+            es: Explica, con palabras sencillas, qué hace y qué no hace un
+              agente comunitario de salud.
+          - en: Names five common illnesses in the community and their
+              warning signs.
+            es: Nombra cinco enfermedades comunes de la comunidad y sus
+              signos de alarma.
+          - en: Describes when a sick person must be referred to a health
+              facility, and to which facility.
+            es: Describe cuándo debe referirse a una persona enferma a un
+              centro de salud y a cuál.
+          - en: Finds a given health topic in MedlinePlus without help.
+            es: Encuentra un tema de salud dado en MedlinePlus sin ayuda.
+      - id: first-aid-and-emergencies
+        title:
+          en: First aid and emergencies
+          es: Primeros auxilios y emergencias
+        summary:
+          en: Immediate care for injuries, bleeding, burns, and
+            life-threatening emergencies until help arrives.
+          es: Atención inmediata de lesiones, hemorragias, quemaduras y
+            emergencias que ponen en peligro la vida hasta que llegue la
+            ayuda.
+        items:
+          - kind: zim
+            ref: wikibooks_es_all_maxi_2026-10
+            note:
+              en: Use the Spanish first aid and nursing books for step-by-step
+                procedures.
+              es: Use los libros de primeros auxilios y enfermería en
+                español para los procedimientos paso a paso.
+          - kind: zim
+            ref: wikibooks_en_all_maxi_2026-10
+            note:
+              en: The same library in English, including first aid manuals.
+              es: La misma biblioteca en inglés, incluidos manuales de
+                primeros auxilios.
+          - kind: zim
+            ref: who_guidelines_es_2026-12
+            note:
+              en: Find the Basic Emergency Care (BEC) course in Spanish for
+                the WHO approach to the first hours of an emergency.
+              es: Busque el curso Atención Básica de Emergencias (BEC) en
+                español, el enfoque de la OMS para las primeras horas de
+                una emergencia.
+          - kind: zim
+            ref: who_guidelines_en_2026-12
+            note:
+              en: The Basic Emergency Care (BEC) course in English.
+              es: El curso Atención Básica de Emergencias (BEC) en inglés.
+        checklist:
+          - en: Demonstrates the recovery position and explains when to use
+              it.
+            es: Demuestra la posición de recuperación y explica cuándo
+              usarla.
+          - en: Demonstrates direct-pressure control of severe bleeding.
+            es: Demuestra el control de una hemorragia grave con presión
+              directa.
+          - en: Describes first aid for burns and for choking, and what NOT
+              to do in each case.
+            es: Describe los primeros auxilios para quemaduras y para
+              atragantamiento, y qué NO hacer en cada caso.
+          - en: Explains how to call for help and what information to give
+              the responder.
+            es: Explica cómo pedir ayuda y qué información dar a quien
+              responde.
+      - id: common-medicines
+        title:
+          en: Common medicines
+          es: Medicamentos comunes
+        summary:
+          en: What the most common medicines are for, their main cautions,
+            and how to talk about them safely with the community.
+          es: Para qué sirven los medicamentos más comunes, sus principales
+            precauciones y cómo hablar de ellos con seguridad en la
+            comunidad.
+        items:
+          - kind: zim
+            ref: nhs.uk_en_medicines_2026-09b
+            note:
+              en: The NHS medicines A-Z. English only — use it to learn what
+                each medicine treats, how it is taken, and its main side
+                effects.
+              es: La guía de medicamentos de la NHS (de la A a la Z). Solo
+                en inglés — úsela para aprender qué trata cada medicamento,
+                cómo se toma y sus efectos secundarios principales.
+        checklist:
+          - en: Looks up a common medicine and states what it treats, the
+              usual dose form, and two side effects.
+            es: Busca un medicamento común e indica qué trata, la forma
+              habitual de dosificación y dos efectos secundarios.
+          - en: Explains why antibiotics must be taken exactly as prescribed
+              and never shared.
+            es: Explica por qué los antibióticos deben tomarse exactamente
+              como se recetaron y nunca compartirse.
+          - en: Explains when to send a person with a medicine reaction to
+              the health facility immediately.
+            es: Explica cuándo enviar de inmediato al centro de salud a una
+              persona con una reacción a un medicamento.
+      - id: travel-and-vector-disease
+        title:
+          en: Travel and vector-borne disease
+          es: Viajes y enfermedades transmitidas por vectores
+        summary:
+          en: Diseases carried by mosquitoes and other vectors, food- and
+            water-borne illness, and how to advise travelers and families.
+          es: Enfermedades transmitidas por mosquitos y otros vectores,
+            enfermedades por alimentos y agua contaminados, y cómo asesorar
+            a viajeros y familias.
+        items:
+          - kind: zim
+            ref: wwwnc.cdc.gov_en_all_2024-11
+            note:
+              en: CDC Travelers' Health. English only — look up destination
+                diseases and the advice given for each one.
+              es: Salud del Viajero de los CDC. Solo en inglés — busque las
+                enfermedades de cada destino y los consejos dados para cada
+                una.
+        checklist:
+          - en: Describes how to prevent mosquito-borne disease in the home
+              and community.
+            es: Describe cómo prevenir las enfermedades transmitidas por
+              mosquitos en el hogar y la comunidad.
+          - en: Names the warning signs of malaria and dengue and when to
+              refer.
+            es: Nombra los signos de alarma de la malaria y el dengue y
+              cuándo referir.
+          - en: Advises a traveling family on safe food, safe water, and
+              hand washing.
+            es: Asesora a una familia viajera sobre alimentos seguros, agua
+              segura y lavado de manos.
+      - id: mother-and-child-health
+        title:
+          en: Mother and child health
+          es: Salud de la madre y el niño
+        summary:
+          en: Prenatal care, newborn danger signs, and assessing the sick
+            young infant — the cases where referral saves lives.
+          es: Atención prenatal, signos de peligro del recién nacido y
+            evaluación del lactante enfermo — los casos en que referir salva
+            vidas.
+        items:
+          - kind: zim
+            ref: who_training_es_2026-12
+            note:
+              en: In Spanish — the neonatal emergency protocols (PEN) and the
+                prenatal care (ANC) manual.
+              es: En español — los Protocolos de Emergencias Neonatales (PEN)
+                y el manual de atención prenatal (ANC).
+          - kind: zim
+            ref: who_training_en_2026-12
+            note:
+              en: In English — the IMCI chart booklet for the sick young
+                infant and the neonatal emergency protocols (PEN).
+              es: En inglés — el cuaderno de gráficas AIEPI para el lactante
+                enfermo y los protocolos de emergencias neonatales (PEN).
+        checklist:
+          - en: Lists the danger signs of a sick young infant and
+              demonstrates the assessment sequence.
+            es: Enumera los signos de peligro de un lactante enfermo y
+              demuestra la secuencia de evaluación.
+          - en: Explains the key messages of prenatal care and when a
+              pregnant woman needs urgent referral.
+            es: Explica los mensajes clave de la atención prenatal y cuándo
+              una mujer embarazada necesita atención urgente.
+          - en: Demonstrates how to counsel a mother on breastfeeding and
+              feeding in plain language.
+            es: Demuestra cómo aconsejar a una madre sobre lactancia y
+              alimentación en lenguaje sencillo.
+          - en: Describes the first steps when a newborn is not breathing,
+              following the PEN protocol.
+            es: Describe los primeros pasos cuando un recién nacido no
+              respira, siguiendo el protocolo PEN.
+
+  - id: nurse-tech
+    level: 2
+    title:
+      en: Nurse and Technician School
+      es: Escuela de Enfermería y Técnica
+    summary:
+      en: The science and procedures behind safe bedside care — anatomy,
+        infection prevention, emergency care, medication administration,
+        and nursing technique.
+      es: La ciencia y los procedimientos detrás de la atención segura al
+        paciente — anatomía, prevención de infecciones, atención de
+        emergencias, administración de medicamentos y técnica de
+        enfermería.
+    modules:
+      - id: anatomy-and-physiology
+        title:
+          en: Anatomy and physiology
+          es: Anatomía y fisiología
+        summary:
+          en: How the healthy human body is built and how it works — the
+            foundation for everything clinical that follows.
+          es: Cómo está construido y cómo funciona el cuerpo humano sano —
+            la base de todo lo clínico que sigue.
+        items:
+          - kind: zim
+            ref: openstax_anatomy_physiology_en_2026-12
+            note:
+              en: OpenStax Anatomy and Physiology, a full university
+                textbook. English only — work through it chapter by
+                chapter, starting with organization of the body.
+              es: Anatomía y Fisiología de OpenStax, un libro de texto
+                universitario completo. Solo en inglés — trabájelo capítulo
+                por capítulo, empezando por la organización del cuerpo.
+        checklist:
+          - en: Names the major organ systems and one function of each.
+            es: Nombra los principales sistemas de órganos y una función de
+              cada uno.
+          - en: Locates the main bones, muscles, and pulse points used in
+              daily clinical work.
+            es: Localiza los huesos, músculos y puntos de pulso principales
+              usados en el trabajo clínico diario.
+          - en: Explains how the heart, lungs, and kidneys work together to
+              keep the body in balance.
+            es: Explica cómo el corazón, los pulmones y los riñones trabajan
+              juntos para mantener el equilibrio del cuerpo.
+      - id: microbiology-and-infection-prevention
+        title:
+          en: Microbiology and infection prevention
+          es: Microbiología y prevención de infecciones
+        summary:
+          en: The microbes that cause disease, how infections spread, and
+            the hygiene and sterilization practice that stops them.
+          es: Los microbios que causan enfermedad, cómo se propagan las
+            infecciones y la práctica de higiene y esterilización que las
+            detiene.
+        items:
+          - kind: zim
+            ref: openstax_microbiology_en_2026-12
+            note:
+              en: OpenStax Microbiology. English only — focus on the
+                chapters about bacteria, viruses, and controlling microbial
+                growth.
+              es: Microbiología de OpenStax. Solo en inglés — concéntrese en
+                los capítulos sobre bacterias, virus y control del
+                crecimiento microbiano.
+        checklist:
+          - en: Demonstrates correct hand hygiene and explains when each
+              technique is required.
+            es: Demuestra la higiene de manos correcta y explica cuándo se
+              requiere cada técnica.
+          - en: Explains the chain of infection and how to break it in a
+              ward.
+            es: Explica la cadena de infección y cómo romperla en una sala.
+          - en: Describes how to prepare, clean, and sterilize instruments
+              and work surfaces.
+            es: Describe cómo preparar, limpiar y esterilizar instrumentos y
+              superficies de trabajo.
+      - id: emergency-and-neonatal-care
+        title:
+          en: Emergency and neonatal care
+          es: Atención de emergencias y del recién nacido
+        summary:
+          en: Structured first response to emergencies and to the newborn
+            who does not breathe — protocols designed for facilities with
+            limited equipment.
+          es: Respuesta inicial estructurada ante emergencias y ante el
+            recién nacido que no respira — protocolos diseñados para
+            centros con equipamiento limitado.
+        items:
+          - kind: zim
+            ref: who_training_es_2026-12
+            note:
+              en: In Spanish — the neonatal emergency protocols (PEN).
+              es: En español — los Protocolos de Emergencias Neonatales
+                (PEN).
+          - kind: zim
+            ref: who_training_en_2026-12
+            note:
+              en: In English — the neonatal emergency protocols (PEN) and
+                the IMCI chart booklet.
+              es: En inglés — los Protocolos de Emergencias Neonatales (PEN)
+                y el cuaderno de gráficas AIEPI.
+          - kind: zim
+            ref: who_guidelines_es_2026-12
+            note:
+              en: Find the Basic Emergency Care (BEC) course in Spanish —
+                the WHO/ICRC workbook for the first hours of emergencies.
+              es: Busque el curso Atención Básica de Emergencias (BEC) en
+                español — el manual de la OMS/CICR para las primeras horas
+                de una emergencia.
+          - kind: zim
+            ref: who_guidelines_en_2026-12
+            note:
+              en: The Basic Emergency Care (BEC) workbook in English.
+              es: El manual de Atención Básica de Emergencias (BEC) en
+                inglés.
+        checklist:
+          - en: Performs the primary survey (ABCDE) on a simulated patient
+              and states the priority of each step.
+            es: Realiza la evaluación primaria (ABCDE) en un paciente
+              simulado e indica la prioridad de cada paso.
+          - en: Demonstrates newborn resuscitation steps following the PEN
+              protocol.
+            es: Demuestra los pasos de la reanimación neonatal siguiendo el
+              protocolo PEN.
+          - en: Demonstrates safe patient positioning, immobilization, and
+              transfer after trauma.
+            es: Demuestra el posicionamiento seguro, la inmovilización y el
+              traslado del paciente después de un trauma.
+      - id: safe-medication-administration
+        title:
+          en: Safe medication administration
+          es: Administración segura de medicamentos
+        summary:
+          en: How medicines work, how they are given, and the checks that
+            prevent medication errors.
+          es: Cómo actúan los medicamentos, cómo se administran y las
+            verificaciones que previenen errores de medicación.
+        items:
+          - kind: zim
+            ref: nhs.uk_en_medicines_2026-09b
+            note:
+              en: The NHS medicines A-Z. English only — look up each
+                medicine before giving it — indication, dose form, side
+                effects, interactions.
+              es: La guía de medicamentos de la NHS (de la A a la Z). Solo
+                en inglés — consulte cada medicamento antes de
+                administrarlo — indicación, forma de dosificación, efectos
+                secundarios, interacciones.
+          - kind: formulary
+            ref: formulary
+            note:
+              en: The compendium formulary — search the WHO essential
+                medicines list by English or Spanish name.
+              es: El formulario del compendio — busque la lista de
+                medicamentos esenciales de la OMS por nombre en inglés o
+                español.
+        checklist:
+          - en: States the rights of medication administration and applies
+              them to a simulated case.
+            es: Enumera los "correctos" de la administración de
+              medicamentos y los aplica a un caso simulado.
+          - en: Looks up an unfamiliar medicine and reports its
+              indication, route, and main cautions before giving it.
+            es: Busca un medicamento desconocido e informa su indicación,
+              vía y precauciones principales antes de administrarlo.
+          - en: Explains what to do when a dose is missed or given in
+              error.
+            es: Explica qué hacer cuando una dosis se omite o se
+              administra por error.
+      - id: nursing-procedures
+        title:
+          en: Nursing procedures
+          es: Procedimientos de enfermería
+        summary:
+          en: Day-to-day ward technique — vital signs, hygiene care,
+            dressings, and patient comfort.
+          es: Técnica diaria de sala — signos vitales, higiene del paciente,
+            vendajes y curaciones, y confort del paciente.
+        items:
+          - kind: zim
+            ref: wikibooks_es_all_maxi_2026-10
+            note:
+              en: Use the Spanish nursing and first aid books for procedure
+                steps.
+              es: Use los libros de enfermería y primeros auxilios en
+                español para los pasos de cada procedimiento.
+          - kind: zim
+            ref: wikibooks_en_all_maxi_2026-10
+            note:
+              en: The same library in English, with additional nursing
+                manuals.
+              es: La misma biblioteca en inglés, con manuales de enfermería
+                adicionales.
+        checklist:
+          - en: Measures and records temperature, pulse, respiration, and
+              blood pressure accurately.
+            es: Mide y registra con exactitud temperatura, pulso,
+              respiración y presión arterial.
+          - en: Demonstrates aseptic technique for wound dressing changes.
+            es: Demuestra la técnica aséptica para el cambio de vendajes y
+              curaciones.
+          - en: Provides hygiene care and pressure-injury prevention for a
+              bedridden patient.
+            es: Brinda higiene y prevención de úlceras por presión a un
+              paciente encamado.
+      - id: zoonoses-and-one-health
+        title:
+          en: Zoonoses and One Health
+          es: Zoonosis y Una Sola Salud
+        summary:
+          en: Diseases shared between animals and people — recognizing
+            animal sources of human illness and protecting the community.
+          es: Enfermedades compartidas entre animales y personas —
+            reconocer las fuentes animales de enfermedad humana y proteger
+            a la comunidad.
+        items:
+          - kind: zim
+            ref: wikivet.net_en_all_maxi_2026-07a
+            note:
+              en: WikiVet, a veterinary encyclopedia. English only — look
+                up the zoonoses and the animals that carry them.
+              es: WikiVet, una enciclopedia veterinaria. Solo en inglés —
+                busque las zoonosis y los animales que las transmiten.
+        checklist:
+          - en: Names five zoonoses relevant to the region and the animals
+              that transmit them.
+            es: Nombra cinco zoonosis relevantes para la región y los
+              animales que las transmiten.
+          - en: Explains how to advise a family after a dog bite or contact
+              with sick livestock.
+            es: Explica cómo asesorar a una familia después de una mordedura
+              de perro o el contacto con ganado enfermo.
+          - en: Describes the link between animal health, food safety, and
+              human health in the community.
+            es: Describe la relación entre la salud animal, la inocuidad de
+              los alimentos y la salud humana en la comunidad.
+
+  - id: clinical
+    level: 3
+    title:
+      en: Clinical School
+      es: Escuela Clínica
+    summary:
+      en: University-level biomedical science and clinical reference skills
+        for physicians and pharmacists — from cell biology to guidelines,
+        trauma, and global medicine.
+      es: Ciencia biomédica de nivel universitario y destreza en el uso de
+        referencias clínicas para médicos y farmacéuticos — desde la
+        biología celular hasta guías, trauma y medicina global.
+    modules:
+      - id: foundational-bioscience
+        title:
+          en: Foundational bioscience
+          es: Ciencias biológicas fundamentales
+        summary:
+          en: Cell biology, genetics, and metabolism — the science on which
+            physiology, pharmacology, and pathology build.
+          es: Biología celular, genética y metabolismo — la ciencia sobre la
+            que se construyen la fisiología, la farmacología y la patología.
+        items:
+          - kind: zim
+            ref: openstax_biology_2e_en_2026-12
+            note:
+              en: OpenStax Biology 2e. English only — start with the cell,
+                genetics, and metabolism units.
+              es: Biología 2e de OpenStax. Solo en inglés — empiece con las
+                unidades de la célula, genética y metabolismo.
+          - kind: zim
+            ref: ocw_intro_biology_en_2026-12
+            note:
+              en: MIT OpenCourseWare introductory biology — lectures and
+                notes that reinforce the textbook.
+              es: Biología introductoria del MIT OpenCourseWare — clases y
+                apuntes que refuerzan el libro de texto.
+        checklist:
+          - en: Explains cell structure, DNA replication, and protein
+              synthesis in outline.
+            es: Explica en esquema la estructura celular, la replicación del
+              ADN y la síntesis de proteínas.
+          - en: Describes how cells produce and use energy.
+            es: Describe cómo las células producen y usan energía.
+          - en: Connects one genetic mechanism to one clinical disease
+              example.
+            es: Relaciona un mecanismo genético con un ejemplo clínico de
+              enfermedad.
+      - id: human-physiology
+        title:
+          en: Human physiology
+          es: Fisiología humana
+        summary:
+          en: How the body's systems regulate themselves — cardiovascular,
+            respiratory, renal, and neural control.
+          es: Cómo se regulan los sistemas del cuerpo — control
+            cardiovascular, respiratorio, renal y neural.
+        items:
+          - kind: zim
+            ref: ocw_quantitative_physiology_en_2026-12
+            note:
+              en: MIT OpenCourseWare quantitative physiology. English only —
+                work through the cardiovascular, respiratory, and renal
+                units with their problem sets.
+              es: Fisiología cuantitativa del MIT OpenCourseWare. Solo en
+                inglés — trabaje las unidades cardiovascular, respiratoria y
+                renal con sus series de problemas.
+        checklist:
+          - en: Explains cardiac output and blood pressure regulation using
+              physiological terms.
+            es: Explica el gasto cardíaco y la regulación de la presión
+              arterial con términos fisiológicos.
+          - en: Explains gas exchange in the lung and how ventilation is
+              controlled.
+            es: Explica el intercambio de gases en el pulmón y cómo se
+              controla la ventilación.
+          - en: Describes how the kidney regulates fluid, electrolytes, and
+              acid-base balance.
+            es: Describe cómo el riñón regula los líquidos, los
+              electrolitos y el equilibrio ácido-base.
+      - id: pharmacology
+        title:
+          en: Pharmacology
+          es: Farmacología
+        summary:
+          en: How drugs act on the body, how the body handles drugs, and
+            the principles behind rational prescribing.
+          es: Cómo actúan los fármacos en el cuerpo, cómo el cuerpo los
+            procesa y los principios detrás de la prescripción racional.
+        items:
+          - kind: zim
+            ref: ocw_pharmacology_en_2026-12
+            note:
+              en: MIT OpenCourseWare pharmacology. English only — cover
+                pharmacokinetics and pharmacodynamics before the
+                system-by-system drug classes.
+              es: Farmacología del MIT OpenCourseWare. Solo en inglés —
+                cubra primero la farmacocinética y la farmacodinamia antes
+                de las clases de fármacos por sistema.
+        checklist:
+          - en: Explains absorption, distribution, metabolism, and excretion
+              and why they matter at the bedside.
+            es: Explica absorción, distribución, metabolismo y excreción, y
+              por qué importan junto al paciente.
+          - en: Defines therapeutic index, half-life, and drug interaction,
+              with one example each.
+            es: Define índice terapéutico, vida media e interacción de
+              fármacos, con un ejemplo de cada uno.
+          - en: Adjusts a dosing plan in principle for renal impairment or
+              pregnancy, stating the reasoning.
+            es: Ajusta en principio un plan de dosificación para insuficiencia
+              renal o embarazo, explicando el razonamiento.
+      - id: pathology-and-neuroscience
+        title:
+          en: Pathology and neuroscience
+          es: Patología y neurociencia
+        summary:
+          en: What disease does to tissues and organs, and how the nervous
+            system works in health and disease.
+          es: Qué hace la enfermedad a los tejidos y órganos, y cómo
+            funciona el sistema nervioso en salud y enfermedad.
+        items:
+          - kind: zim
+            ref: ocw_pathology_en_2026-12
+            note:
+              en: MIT OpenCourseWare pathology. English only — start with
+                cell injury, inflammation, and neoplasia.
+              es: Patología del MIT OpenCourseWare. Solo en inglés —
+                empiece con lesión celular, inflamación y neoplasia.
+          - kind: zim
+            ref: ocw_neuroscience_en_2026-12
+            note:
+              en: MIT OpenCourseWare neuroscience, for the nervous system
+                foundations of neurology.
+              es: Neurociencia del MIT OpenCourseWare, para las bases
+                neurológicas del sistema nervioso.
+        checklist:
+          - en: Describes the stages of cell injury and inflammation and
+              their clinical signs.
+            es: Describe las etapas de la lesión celular y la inflamación y
+              sus signos clínicos.
+          - en: Distinguishes benign from malignant neoplasia in principle.
+            es: Distingue en principio la neoplasia benigna de la maligna.
+          - en: Explains the organization of the nervous system and localizes
+              one common neurological deficit.
+            es: Explica la organización del sistema nervioso y localiza un
+              déficit neurológico común.
+      - id: clinical-reference-tools
+        title:
+          en: Clinical reference tools
+          es: Herramientas de referencia clínica
+        summary:
+          en: Using the offline encyclopedias and the formulary to answer
+            real clinical questions quickly and safely.
+          es: Uso de las enciclopedias sin conexión y del formulario para
+            responder rápida y seguramente a preguntas clínicas reales.
+        items:
+          - kind: zim
+            ref: mdwiki_en_all_maxi_2025-11
+            note:
+              en: MDWiki, a medical encyclopedia curated from Wikipedia.
+                English only — a fast first stop for clinical overviews.
+              es: MDWiki, una enciclopedia médica derivada de Wikipedia.
+                Solo en inglés — una primera parada rápida para panoramas
+                clínicos.
+          - kind: zim
+            ref: medicalsciences.stackexchange.com_en_all_2026-10
+            note:
+              en: Medical Sciences Stack Exchange. English only — worked
+                Q&A that shows how clinicians reason through questions.
+              es: Medical Sciences Stack Exchange. Solo en inglés —
+                preguntas y respuestas resueltas que muestran cómo razonan
+                los clínicos.
+          - kind: formulary
+            ref: formulary
+            note:
+              en: The compendium formulary — WHO essential medicines with
+                DailyMed label text and Spanish names.
+              es: El formulario del compendio — medicamentos esenciales de
+                la OMS con texto de etiqueta de DailyMed y nombres en
+                español.
+        checklist:
+          - en: Answers a clinical question end-to-end using only offline
+              sources, citing what was consulted.
+            es: Responde una pregunta clínica de principio a fin usando solo
+              fuentes sin conexión, citando lo consultado.
+          - en: Finds a drug's label sections (indications, dosing,
+              warnings) in the formulary.
+            es: Encuentra las secciones de la etiqueta de un fármaco
+              (indicaciones, dosificación, advertencias) en el formulario.
+          - en: States when a reference answer is insufficient and a
+              specialist or protocol must be consulted.
+            es: Indica cuándo una respuesta de referencia no es suficiente y
+              debe consultarse a un especialista o un protocolo.
+      - id: guidelines-trauma-and-global-health
+        title:
+          en: Guidelines, trauma, and global health
+          es: Guías, trauma y salud global
+        summary:
+          en: Applying WHO guidelines, managing trauma with military-grade
+            references, and understanding medicine in low-resource
+            settings.
+          es: Aplicación de guías de la OMS, manejo del trauma con
+            referencias militares y comprensión de la medicina en entornos
+            con pocos recursos.
+        items:
+          - kind: zim
+            ref: who_guidelines_es_2026-12
+            note:
+              en: In Spanish — WHO clinical guidelines, including Basic
+                Emergency Care.
+              es: En español — guías clínicas de la OMS, incluida la Atención
+                Básica de Emergencias.
+          - kind: zim
+            ref: who_guidelines_en_2026-12
+            note:
+              en: In English — the full WHO guidelines collection.
+              es: En inglés — la colección completa de guías de la OMS.
+          - kind: zim
+            ref: medcoe.army.mil_en_borden_2026-12c
+            note:
+              en: Borden Institute textbooks of military medicine. English
+                only — the trauma and surgery volumes for austere
+                environments.
+              es: Libros de texto de medicina militar del Borden Institute.
+                Solo en inglés — los volúmenes de trauma y cirugía para
+                entornos con recursos limitados.
+          - kind: zim
+            ref: ocw_global_medicine_en_2026-12
+            note:
+              en: MIT OpenCourseWare global medicine, for practice in
+                low-resource settings.
+              es: Medicina global del MIT OpenCourseWare, para la práctica
+                en entornos con pocos recursos.
+        checklist:
+          - en: Locates the relevant WHO guideline for a given condition
+              and summarizes its recommendations.
+            es: Localiza la guía de la OMS pertinente para una enfermedad
+              dada y resume sus recomendaciones.
+          - en: Outlines initial trauma management following the military
+              medicine references.
+            es: Esboza el manejo inicial del trauma siguiendo las
+              referencias de medicina militar.
+          - en: Adapts one standard treatment to a low-resource setting,
+              stating what is lost and what is kept.
+            es: Adapta un tratamiento estándar a un entorno con pocos
+              recursos, indicando qué se pierde y qué se conserva.
+
+  - id: admin
+    level: 4
+    title:
+      en: Administration and Operations School
+      es: Escuela de Administración y Operaciones
+    summary:
+      en: Running the facility and the program — epidemiology for decisions,
+        health information systems, global health programs, and emergency
+        operations.
+      es: Dirigir el centro y el programa — epidemiología para decidir,
+        sistemas de información en salud, programas de salud global y
+        operaciones de emergencia.
+    modules:
+      - id: field-epidemiology
+        title:
+          en: Field epidemiology
+          es: Epidemiología de campo
+        summary:
+          en: Outbreak investigation and surveillance — the numbers behind
+            public health decisions.
+          es: Investigación de brotes y vigilancia — los números detrás de
+            las decisiones de salud pública.
+        items:
+          - kind: zim
+            ref: publichealth_cdc_field_epi_manual_en_2026-12
+            note:
+              en: CDC Field Epidemiology Manual. English only — the
+                step-by-step guide to investigating an outbreak.
+              es: Manual de Epidemiología de Campo de los CDC. Solo en
+                inglés — la guía paso a paso para investigar un brote.
+          - kind: zim
+            ref: publichealth_cdc_principles_epidemiology_en_2026-12
+            note:
+              en: CDC Principles of Epidemiology (SS1978). English only —
+                the self-study course in measures, study designs, and
+                surveillance.
+              es: Principios de Epidemiología de los CDC (SS1978). Solo en
+                inglés — el curso de autoestudio sobre medidas, diseños de
+                estudio y vigilancia.
+        checklist:
+          - en: Calculates attack rate, incidence, and prevalence from a
+              small outbreak dataset.
+            es: Calcula tasa de ataque, incidencia y prevalencia a partir de
+              un conjunto de datos de un brote.
+          - en: Outlines the steps of an outbreak investigation in order.
+            es: Esboza en orden los pasos de la investigación de un brote.
+          - en: Drafts a simple surveillance line list and states what each
+              field is for.
+            es: Redacta una lista lineal de vigilancia sencilla e indica
+              para qué sirve cada campo.
+      - id: health-information-systems
+        title:
+          en: Health information systems
+          es: Sistemas de información en salud
+        summary:
+          en: How patient data, records, and reporting systems are designed
+            and used — even on paper and offline.
+          es: Cómo se diseñan y usan los datos del paciente, las historias
+            clínicas y los sistemas de reporte — incluso en papel y sin
+            conexión.
+        items:
+          - kind: zim
+            ref: ocw_health_info_systems_en_2026-12
+            note:
+              en: MIT OpenCourseWare health information systems. English
+                only — focus on data quality, standards, and system design
+                for low-resource settings.
+              es: Sistemas de información en salud del MIT
+                OpenCourseWare. Solo en inglés — concéntrese en calidad de
+                datos, estándares y diseño de sistemas para entornos con
+                pocos recursos.
+        checklist:
+          - en: Designs a minimal patient register for the facility and
+              justifies each field.
+            es: Diseña un registro mínimo de pacientes para el centro y
+              justifica cada campo.
+          - en: Explains how data quality problems (missing, duplicated,
+              late data) distort decisions.
+            es: Explica cómo los problemas de calidad de datos (datos
+              faltantes, duplicados o tardíos) distorsionan las decisiones.
+          - en: Produces a monthly summary report from raw registers.
+            es: Produce un informe mensual resumido a partir de registros
+              sin procesar.
+      - id: global-health-programs
+        title:
+          en: Global health programs
+          es: Programas de salud global
+        summary:
+          en: How health programs are designed and run in low-resource
+            settings — priorities, financing, and evaluation.
+          es: Cómo se diseñan y ejecutan los programas de salud en entornos
+            con pocos recursos — prioridades, financiamiento y evaluación.
+        items:
+          - kind: zim
+            ref: ocw_global_medicine_en_2026-12
+            note:
+              en: MIT OpenCourseWare global medicine. English only —
+                concentrate on the health systems and program lectures.
+              es: Medicina global del MIT OpenCourseWare. Solo en inglés —
+                concéntrese en las clases sobre sistemas de salud y
+                programas.
+        checklist:
+          - en: Explains how to set program priorities with limited
+              resources.
+            es: Explica cómo fijar prioridades de un programa con recursos
+              limitados.
+          - en: Describes the supply chain from central store to the point
+              of care and where it fails.
+            es: Describe la cadena de suministro desde el almacén central
+              hasta el punto de atención y dónde falla.
+          - en: Defines indicators to evaluate one program and explains
+              what each one shows.
+            es: Define indicadores para evaluar un programa y explica qué
+              muestra cada uno.
+      - id: emergency-preparedness-and-outbreaks
+        title:
+          en: Emergency preparedness and outbreaks
+          es: Preparación para emergencias y brotes
+        summary:
+          en: Planning for disasters and foodborne outbreaks before they
+            happen — references, thresholds, and first actions.
+          es: Planificación ante desastres y brotes transmitidos por
+            alimentos antes de que ocurran — referencias, umbrales y
+            primeras acciones.
+        items:
+          - kind: zim
+            ref: publichealth_fda_emergency_reference_en_2026-12
+            note:
+              en: FDA Bad Bug Book. English only — the reference on
+                foodborne pathogens and their control.
+              es: Bad Bug Book de la FDA. Solo en inglés — la referencia
+                sobre patógenos transmitidos por alimentos y su control.
+          - kind: zim
+            ref: wwwnc.cdc.gov_en_all_2024-11
+            note:
+              en: CDC Travelers' Health. English only — destination disease
+                risk and outbreak notices for incoming travelers.
+              es: Salud del Viajero de los CDC. Solo en inglés — riesgo de
+                enfermedad por destino y avisos de brotes para viajeros que
+                llegan.
+          - kind: zim
+            ref: publichealth_cdc_yellow_book_en_2026-12
+            note:
+              en: CDC Yellow Book. English only — travel medicine and
+                outbreak guidance in depth.
+              es: Libro Amarillo de los CDC. Solo en inglés — medicina del
+                viajero y orientación sobre brotes en profundidad.
+        checklist:
+          - en: Drafts a facility emergency operations plan covering water,
+              power, staffing, and supplies.
+            es: Redacta un plan de operaciones de emergencia del centro que
+              cubra agua, electricidad, personal y suministros.
+          - en: Identifies the likely foodborne pathogen from a case
+              description using the Bad Bug Book.
+            es: Identifica el patógeno alimentario probable a partir de la
+              descripción de un caso usando el Bad Bug Book.
+          - en: States the first five actions when an outbreak is suspected
+              in the facility.
+            es: Enumera las cinco primeras acciones cuando se sospecha un
+              brote en el centro.
+      - id: health-administration-reference
+        title:
+          en: Health administration reference
+          es: Referencia de administración en salud
+        summary:
+          en: Using the offline encyclopedias to research health policy,
+            hospital organization, and management topics in both
+            languages.
+          es: Uso de las enciclopedias sin conexión para investigar
+            políticas de salud, organización hospitalaria y temas de
+            gestión en ambos idiomas.
+        items:
+          - kind: zim
+            ref: wikipedia_es_medicine_maxi_2026-10
+            note:
+              en: Wikipedia Medicina en español — busque administración en
+                salud, gestión hospitalaria y política sanitaria.
+              es: Wikipedia Medicina en español — busque administración en
+                salud, gestión hospitalaria y política sanitaria.
+          - kind: zim
+            ref: wikipedia_en_medicine_maxi_2026-10
+            note:
+              en: Wikipedia Medicine in English — the broader coverage of
+                health systems and management topics.
+              es: Wikipedia Medicina en inglés — la cobertura más amplia de
+                temas de sistemas de salud y gestión.
+        checklist:
+          - en: Researches a health management topic in both languages and
+              summarizes the differences found.
+            es: Investiga un tema de gestión en salud en ambos idiomas y
+              resume las diferencias encontradas.
+          - en: Prepares a one-page briefing for staff on a chosen
+              administrative topic, citing sources.
+            es: Prepara un informe de una página para el personal sobre un
+              tema administrativo elegido, citando las fuentes.
+          - en: Explains how to keep administrative references current in
+              an offline facility.
+            es: Explica cómo mantener actualizadas las referencias
+              administrativas en un centro sin conexión.

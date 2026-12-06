@@ -20,6 +20,12 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+from compendium.curriculum import (
+    Curriculum,
+    load_curriculum,
+    validate_curriculum,
+)
+
 DISCLAIMER_VERSION = "1.0"
 
 DISCLAIMER_EN = (
@@ -253,6 +259,44 @@ STRINGS: dict[str, dict[str, str]] = {
     },
     "back_to_search": {"en": "Back to search", "es": "Volver a la búsqueda"},
     "back_to_hub": {"en": "Home", "es": "Inicio"},
+    "schools_nav": {"en": "Schools", "es": "Escuelas"},
+    "schools_heading": {
+        "en": "Schools — guided learning paths",
+        "es": "Escuelas — rutas de aprendizaje guiadas",
+    },
+    "schools_intro": {
+        "en": "Sequenced learning paths for each role, built from the "
+        "offline library. Work through the modules in order; each one "
+        "assumes the concepts of the ones before it.",
+        "es": "Rutas de aprendizaje secuenciadas para cada rol, creadas "
+        "a partir de la biblioteca sin conexión. Trabaje los módulos en "
+        "orden; cada uno supone los conceptos de los anteriores.",
+    },
+    "level_label": {"en": "Level", "es": "Nivel"},
+    "module_label": {"en": "Module", "es": "Módulo"},
+    "view_path": {
+        "en": "View learning path",
+        "es": "Ver ruta de aprendizaje",
+    },
+    "checklist_heading": {
+        "en": "Competency checklist — supervisor sign-off",
+        "es": "Lista de competencias — validación del supervisor",
+    },
+    "checklist_intro": {
+        "en": "A supervisor observes each competency in practice and signs "
+        "it off before you move to the next module.",
+        "es": "Un supervisor observa cada competencia en la práctica y la "
+        "valida antes de que pase al siguiente módulo.",
+    },
+    "back_to_schools": {
+        "en": "All schools",
+        "es": "Todas las escuelas",
+    },
+    "school_not_found": {
+        "en": "School not found.",
+        "es": "Escuela no encontrada.",
+    },
+    "item_kind_formulary": {"en": "Formulary", "es": "Formulario"},
 }
 
 
@@ -262,6 +306,30 @@ def _clamp_lang(lang: str) -> str:
 
 def _other_lang(lang: str) -> str:
     return "es" if lang == "en" else "en"
+
+
+def _zim_language(name: str, zim_meta: dict[str, dict]) -> str | None:
+    """Language of a ZIM from the catalog, else from its name tokens.
+
+    Fallback for ZIMs without catalog metadata: the wave-1 naming
+    convention embeds the language code as an underscore-separated token
+    (wikipedia_en_medicine_..., who_guidelines_es_...).
+    """
+    meta = zim_meta.get(name)
+    if meta and meta.get("lang"):
+        return meta["lang"]
+    for part in name.split("_"):
+        if part in LANGS:
+            return part
+    return None
+
+
+def _zim_lang_marker(name: str, lang: str, zim_meta: dict[str, dict]) -> str | None:
+    """EN-only/ES-only marker when the ZIM's language differs from the page."""
+    zim_lang = _zim_language(name, zim_meta)
+    if zim_lang is not None and zim_lang != lang:
+        return STRINGS.get(f"zim_lang_{zim_lang}_only", {}).get(lang)
+    return None
 
 
 def _display_name(row: sqlite3.Row, lang: str) -> str:
@@ -275,6 +343,7 @@ def create_app(
     kiwix_base_url: str = "http://localhost:8080",
     zim_names: list[str] | None = None,
     zim_meta: dict[str, dict] | None = None,
+    curriculum_path: Path | None = None,
 ) -> FastAPI:
     app = FastAPI(title="compendium-hub")
     db_path = Path(db_path)
@@ -284,6 +353,16 @@ def create_app(
     # Display metadata (human title, language, tiers) from the pipeline's
     # zims.json; ZIMs without an entry render their slug under every tier.
     zim_meta = dict(zim_meta or {})
+    # Schools curriculum: loaded and validated at startup. An invalid file
+    # raises CurriculumError here — the hub refuses to start with a broken
+    # curriculum. ZIM refs are checked against the catalog when one is
+    # available (zims.json names, else the servable *.zim set).
+    curriculum: Curriculum | None = None
+    if curriculum_path is not None:
+        curriculum = load_curriculum(curriculum_path)
+        known_zims = set(zim_meta) or set(zim_names)
+        if known_zims:
+            validate_curriculum(curriculum, known_zims)
     package_dir = Path(__file__).parent
     templates = Jinja2Templates(directory=package_dir / "templates")
     app.mount(
@@ -337,39 +416,21 @@ def create_app(
     def hub(request: Request, lang: str = "en"):
         lang = _clamp_lang(lang)
 
-        def zim_language(name: str) -> str | None:
-            meta = zim_meta.get(name)
-            if meta and meta.get("lang"):
-                return meta["lang"]
-            # Fallback for ZIMs without catalog metadata: the wave-1 naming
-            # convention embeds the language code as an underscore-separated
-            # token (wikipedia_en_medicine_..., who_guidelines_es_...).
-            for part in name.split("_"):
-                if part in LANGS:
-                    return part
-            return None
-
         def zim_links(tier: str) -> list[dict]:
             names = [
                 name for name in zim_names if tier in _tiers_for_zim(name, zim_meta)
             ]
             # ZIMs matching the page language first; the rest stay reachable.
-            names.sort(key=lambda name: (zim_language(name) != lang, name))
-            links = []
-            for name in names:
-                zim_lang = zim_language(name)
-                marker = None
-                if zim_lang is not None and zim_lang != lang:
-                    marker = STRINGS.get(f"zim_lang_{zim_lang}_only", {}).get(lang)
-                links.append(
-                    {
-                        "name": name,
-                        "title": zim_meta.get(name, {}).get("title") or name,
-                        "url": f"{kiwix_base_url}/viewer#{name}",
-                        "marker": marker,
-                    }
-                )
-            return links
+            names.sort(key=lambda name: (_zim_language(name, zim_meta) != lang, name))
+            return [
+                {
+                    "name": name,
+                    "title": zim_meta.get(name, {}).get("title") or name,
+                    "url": f"{kiwix_base_url}/viewer#{name}",
+                    "marker": _zim_lang_marker(name, lang, zim_meta),
+                }
+                for name in names
+            ]
 
         tiers = [
             {
@@ -386,11 +447,100 @@ def create_app(
             {
                 "request": request,
                 "tiers": tiers,
+                "schools": school_cards(lang),
                 "formulary_url": f"/formulary?lang={lang}",
                 "toggle_url": f"/?lang={_other_lang(lang)}",
             }
         )
         return templates.TemplateResponse(request, "hub.html", context)
+
+    def school_cards(lang: str) -> list[dict]:
+        if curriculum is None:
+            return []
+        return [
+            {
+                "id": school.id,
+                "level": school.level,
+                "title": school.title[lang],
+                "summary": school.summary[lang],
+            }
+            for school in curriculum.schools
+        ]
+
+    def school_view(school, lang: str) -> dict:
+        modules = []
+        for number, module in enumerate(school.modules, start=1):
+            items = []
+            for item in module.items:
+                if item.kind == "formulary":
+                    items.append(
+                        {
+                            "title": STRINGS["item_kind_formulary"][lang],
+                            "url": f"/formulary?lang={lang}",
+                            "note": item.note[lang],
+                            "marker": None,
+                        }
+                    )
+                else:
+                    items.append(
+                        {
+                            "title": zim_meta.get(item.ref, {}).get("title")
+                            or item.ref,
+                            "url": f"{kiwix_base_url}/viewer#{item.ref}",
+                            "note": item.note[lang],
+                            "marker": _zim_lang_marker(item.ref, lang, zim_meta),
+                        }
+                    )
+            modules.append(
+                {
+                    "id": module.id,
+                    "number": number,
+                    "title": module.title[lang],
+                    "summary": module.summary[lang],
+                    "content_items": items,
+                    "checklist": [entry[lang] for entry in module.checklist],
+                }
+            )
+        return {
+            "id": school.id,
+            "level": school.level,
+            "title": school.title[lang],
+            "summary": school.summary[lang],
+            "modules": modules,
+        }
+
+    @app.get("/schools", response_class=HTMLResponse)
+    def schools(request: Request, lang: str = "en"):
+        lang = _clamp_lang(lang)
+        with closing(connect()) as conn:
+            context = base_context(conn, lang)
+        context.update(
+            {
+                "request": request,
+                "schools": school_cards(lang),
+                "toggle_url": f"/schools?lang={_other_lang(lang)}",
+            }
+        )
+        return templates.TemplateResponse(request, "schools.html", context)
+
+    @app.get("/schools/{school_id}", response_class=HTMLResponse)
+    def school_detail(request: Request, school_id: str, lang: str = "en"):
+        lang = _clamp_lang(lang)
+        school = None
+        if curriculum is not None:
+            school = next((s for s in curriculum.schools if s.id == school_id), None)
+        with closing(connect()) as conn:
+            context = base_context(conn, lang)
+        context.update(
+            {
+                "request": request,
+                "school": school_view(school, lang) if school else None,
+                "toggle_url": f"/schools/{school_id}?lang={_other_lang(lang)}",
+            }
+        )
+        return templates.TemplateResponse(
+            request, "school.html", context, status_code=200 if school else 404
+        )
 
     @app.get("/formulary", response_class=HTMLResponse)
     def formulary(request: Request, q: str = "", lang: str = "en"):

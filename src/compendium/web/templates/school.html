@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block content %}
+{% if school %}
+<p><a href="/schools?lang={{ lang }}">{{ t('back_to_schools') }}</a></p>
+<h2><span class="level-badge">{{ t('level_label') }} {{ school.level }}</span> {{ school.title }}</h2>
+<p>{{ school.summary }}</p>
+{% for module in school.modules %}
+<section class="module" id="module-{{ module.id }}">
+  <h3>{{ t('module_label') }} {{ module.number }}: {{ module.title }}</h3>
+  <p>{{ module.summary }}</p>
+  <ul class="module-items">
+    {% for item in module.content_items %}
+    <li><a href="{{ item.url }}">{{ item.title }}</a>{% if item.marker %} <span class="lang-marker">{{ item.marker }}</span>{% endif %} — {{ item.note }}</li>
+    {% endfor %}
+  </ul>
+  <div class="checklist">
+    <h4>{{ t('checklist_heading') }}</h4>
+    <p>{{ t('checklist_intro') }}</p>
+    <ul>
+      {% for entry in module.checklist %}
+      <li>{{ entry }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+</section>
+{% endfor %}
+{% else %}
+<p>{{ t('school_not_found') }}</p>
+<p><a href="/schools?lang={{ lang }}">{{ t('back_to_schools') }}</a></p>
+{% endif %}
+{% endblock %}

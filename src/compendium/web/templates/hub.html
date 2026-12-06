@@ -16,4 +16,20 @@
   </section>
   {% endfor %}
 </div>
+{% if schools %}
+<section class="schools">
+  <h2>{{ t('schools_heading') }}</h2>
+  <p>{{ t('schools_intro') }}</p>
+  <ul class="school-list">
+    {% for school in schools %}
+    <li>
+      <a href="/schools/{{ school.id }}?lang={{ lang }}">{{ school.title }}</a>
+      — {{ t('level_label') }} {{ school.level }}.
+      {{ school.summary }}
+      (<a href="/schools?lang={{ lang }}">{{ t('schools_nav') }}</a>)
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 {% endblock %}
