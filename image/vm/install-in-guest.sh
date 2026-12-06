@@ -208,14 +208,22 @@ install_content() {
         # the daily timer) fills ${APP_DIR}/zims once the appliance is
         # online. kiwix-serve refuses to start without a library.xml, so
         # write an empty-but-valid catalog for it to serve until then; the
-        # updater regenerates the catalog as updates land. The marker file
-        # is how provision-vm.sh's health check and the operator docs
-        # recognize this shape.
-        log "  + empty kiwix catalog + /etc/arca/bare marker (no baked content)"
-        cat >"${APP_DIR}/library.xml" <<'EOF'
+        # updater regenerates the catalog as updates land. Only when none
+        # exists: a pre-sourced→bare re-provision keeps its ZIMs, and
+        # overwriting the catalog would silently drop them from the served
+        # library (same don't-destroy-content-on-flag-flip rule as the
+        # content path keeping installed ZIMs). The marker file is how
+        # provision-vm.sh's health check and the operator docs recognize
+        # this shape.
+        if [[ -f "${APP_DIR}/library.xml" ]]; then
+            log "  = library.xml (existing catalog kept)"
+        else
+            log "  + empty kiwix catalog (no baked content)"
+            cat >"${APP_DIR}/library.xml" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <library version="1.0"/>
 EOF
+        fi
         install -m 0644 -D /dev/null /etc/arca/bare
         chown -R "${APP_USER}:${APP_USER}" "${APP_DIR}"
         return

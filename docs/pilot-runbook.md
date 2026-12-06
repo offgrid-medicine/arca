@@ -846,10 +846,16 @@ Both the timer and the manual command only install **strictly newer**
 ZIMs for sources whose manifest entry says `update_policy: track`;
 pinned sources (e.g. WikEM, §10) are never touched. Everything is
 license-gated through the same `manifest.yaml` + `licenses.yaml` the
-pipeline uses. Once the first `apply` lands content, the hub's pages and
-the §3 smoke test come alive; until then kiwix-serve serves an empty
-catalog and the hub's drug pages have no database — that is expected for
-a bare appliance, not a fault.
+pipeline uses.
+
+**Bare appliances serve the kiwix ZIM library only.** `apply` installs
+ZIMs; `formulary.db` never arrives via apply, so the hub's
+formulary/drug pages and the §3 content smoke stay down on a bare
+appliance — they require a pre-sourced image (or the future own-lane
+update wave that ships the formulary). The hub *process* itself stays
+up (database connections are per-request), so `systemctl is-active`
+health checks pass; kiwix-serve serves an empty catalog until the first
+apply lands ZIMs. None of this is a fault — it is the shape.
 
 ### Rollback story
 

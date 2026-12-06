@@ -692,6 +692,16 @@ def test_install_in_guest_bare_drops_marker_skips_content_keeps_updater_inputs()
     # must write an empty-but-valid catalog the updater later rebuilds.
     bare_branch = content.split("if ((BARE)); then", 1)[1]
     assert "library.xml" in bare_branch
+    # ...but only when no catalog exists: a pre-sourced→bare re-provision
+    # keeps its ZIMs, and overwriting the catalog would silently drop them
+    # from the served library while verify_bare still passes.
+    guard_at = bare_branch.index('[[ -f "${APP_DIR}/library.xml" ]]')
+    write_at = bare_branch.index('> "${APP_DIR}/library.xml"') if (
+        '> "${APP_DIR}/library.xml"' in bare_branch
+    ) else bare_branch.index('>"${APP_DIR}/library.xml"')
+    assert guard_at < write_at, (
+        "the empty-catalog write must be guarded by an existing-catalog check"
+    )
 
 
 def test_runbook_documents_the_two_distribution_shapes():
@@ -709,3 +719,9 @@ def test_runbook_documents_the_two_distribution_shapes():
     # The rollback story and the dormant signature layer.
     assert "rollback" in text.lower()
     assert "updates.pubkey" in text
+
+    # Ruling W3-R9: the bare/formulary limitation must be documented
+    # accurately — apply installs ZIMs only, so the hub's drug pages and
+    # the §3 content smoke need a pre-sourced image (or the future
+    # own-lane update wave), not just "the first apply".
+    assert "never arrives via apply" in text
