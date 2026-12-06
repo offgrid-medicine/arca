@@ -1138,3 +1138,73 @@ def test_proxy_upstream_down_is_a_bilingual_502(proxy_client):
     assert "library server is not responding" in page.text
     assert "servidor de la biblioteca no responde" in page.text
     assert 'href="/"' in page.text  # link home
+
+
+# --- Proxy path handling: quoting + scope guard (Task 3 review fix) --------
+#
+# Starlette hands the route a percent-DECODED path; interpolating it raw into
+# the upstream URL lets httpx re-parse '?'/'#' as query/fragment delimiters
+# and normalize dot-segments out of the /content/ scope. The proxy must
+# re-quote per segment and refuse dot-segments outright.
+
+
+@pytest.fixture
+def recording_proxy(db_path):
+    """Proxy app whose stub upstream records the exact raw path it receives."""
+    seen: list[bytes] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.raw_path)
+        return httpx.Response(
+            200, content=b"ok", headers={"content-type": "text/plain"}
+        )
+
+    app = create_app(
+        db_path,
+        kiwix_base_url="http://localhost:8080",
+        kiwix_transport=httpx.MockTransport(handler),
+    )
+    return TestClient(app), seen
+
+
+def test_proxy_requotes_question_mark_in_article_title(recording_proxy):
+    # Wikipedia allows '?' in titles; it must reach kiwix as %3F, not
+    # truncate the path into a query string.
+    client, seen = recording_proxy
+    page = client.get("/content/book/What%3F")
+    assert page.status_code == 200
+    assert seen == [b"/content/book/What%3F"]
+
+
+def test_proxy_requotes_hash_in_article_title(recording_proxy):
+    client, seen = recording_proxy
+    page = client.get("/content/book/C%23")
+    assert page.status_code == 200
+    assert seen == [b"/content/book/C%23"]
+
+
+def test_proxy_requotes_spaces_and_unicode_titles(recording_proxy):
+    client, seen = recording_proxy
+    page = client.get("/content/book/Neumonía atípica")
+    assert page.status_code == 200
+    assert seen == [b"/content/book/Neumon%C3%ADa%20at%C3%ADpica"]
+
+
+def test_proxy_rejects_dot_segments_without_calling_upstream(recording_proxy):
+    # A path that needs dot-segments is never a legitimate kiwix article
+    # path; decoded OR percent-encoded, it must 404 at the hub with the
+    # upstream never called (scope escape: /content/../search would
+    # normalize to kiwix's root /search). Literal ".." URLs are normalized
+    # client-side before they reach the app (still 404, no route); the
+    # percent-encoded forms are what actually exercise the hub's guard.
+    client, seen = recording_proxy
+    for url in (
+        "/content/../search",
+        "/content/%2E%2E/search",
+        "/content/a/../../b",
+        "/content/a/%2E%2E/%2E%2E/b",
+        "/content/%2E/book",
+    ):
+        page = client.get(url)
+        assert page.status_code == 404, url
+    assert seen == []

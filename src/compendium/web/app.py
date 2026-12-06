@@ -796,6 +796,14 @@ def create_app(
         they resolve back onto the hub.
         """
         lang = _clamp_lang(request.query_params.get("lang", "en"))
+        # Starlette hands us the percent-DECODED path. Reject dot-segments
+        # outright (httpx would normalize them, letting /content/../search
+        # escape to kiwix's root — never a legitimate article path), then
+        # re-quote per segment so '?'/'#'/spaces/unicode in article titles
+        # reach kiwix as data, not as URL delimiters.
+        if any(segment in (".", "..") for segment in path.split("/")):
+            return Response(status_code=404)
+        upstream_path = "/content/" + quote(path, safe="/")
         client = httpx.AsyncClient(
             base_url=kiwix_base_url,
             timeout=KIWIX_PROXY_TIMEOUT,
@@ -805,7 +813,7 @@ def create_app(
             upstream = await client.send(
                 client.build_request(
                     "GET",
-                    f"/content/{path}",
+                    upstream_path,
                     params=request.query_params.multi_items(),
                 ),
                 stream=True,
