@@ -449,7 +449,9 @@ image/provision-vm.sh        # provision over ssh (default content dir: data/)
 
 `provision-vm.sh --content-dir DIR` overrides the content location; the
 directory must already exist and follow the pipeline layout from §1 —
-`formulary.db` at the top level and all ZIMs under `zims/`.
+`formulary.db` at the top level and all ZIMs under `zims/`. For an image
+with no baked content at all, build with `image/build-vm.sh --bare`
+instead — §11 covers that shape and its update flow.
 
 Then, from the host:
 
@@ -779,3 +781,114 @@ mpv data/media/ocw-biochemistry/MIT7_05S20_lec12_300k.mp4   # any player works
 
 Per-file sha256 pins and served-URL provenance for every media file are
 in `manifest.yaml` and `data/bundle-manifest.json` (`kind: media`).
+
+## 11. Distribution shapes: pre-sourced vs bare appliance
+
+Every appliance ships in one of two shapes, chosen at image-build time.
+Both shapes carry the same app, the same systemd units, and the same
+update machinery; they differ only in whether the content payload is
+baked in.
+
+- **Pre-sourced (the default).** The full content bundle — `formulary.db`
+  plus every ZIM — is baked into the image. The appliance works the
+  moment it boots, with zero internet, forever. This is the clinic unit.
+- **Bare (`--bare`).** The image carries the app, `manifest.yaml`,
+  `licenses.yaml`, the schools curriculum, an empty kiwix catalog, and
+  the daily `arca-update.timer` — but **no content**. A `/etc/arca/bare`
+  marker file records the shape inside the appliance. Once the appliance
+  has internet, `compendium.updates apply` (or the timer) downloads and
+  installs the tracked ZIMs.
+
+Build commands:
+
+```bash
+# Pi image
+image/build-image.sh data/ compendium-pilot.img          # pre-sourced
+image/build-image.sh --bare compendium-bare.img          # bare (no content dir)
+
+# x86 VM
+image/build-vm.sh && image/provision-vm.sh               # pre-sourced
+image/build-vm.sh --bare && image/provision-vm.sh        # bare
+```
+
+(`build-vm.sh --bare` records the shape at `data/vm/bare`;
+`provision-vm.sh` reads it and ships no content. Re-running `build-vm.sh`
+without `--bare` clears the marker — the most recent build wins.)
+
+**When to choose which.** Pre-sourced when the site is offline-only or
+the unit must work out of the box: clinics, field kits, anything you
+hand over and walk away from. Bare when the appliance has internet at
+setup time (a hospital mini-PC on the LAN, an evaluation machine): the
+artifact is small, the content is the freshest the catalog offers rather
+than whatever was current at image-build time, and the first `apply`
+doubles as a live test of the update path. A bare appliance that never
+gets internet stays an empty shell — do not ship one to an offline site.
+
+### Operating a bare appliance: first fill and updates
+
+Give the appliance internet (any LAN with outbound HTTPS), then either
+wait for the daily `arca-update.timer` (runs `apply --if-online`, so
+offline days are skipped quietly and a missed schedule catches up at the
+next boot) or fill it immediately:
+
+```bash
+sudo systemctl start arca-update.service     # exactly what the timer runs
+```
+
+To see what an update run would install, without changing anything:
+
+```bash
+/opt/compendium/venv/bin/python -m compendium.updates check \
+    --manifest /opt/compendium/manifest.yaml --zims-dir /opt/compendium/zims
+```
+
+Both the timer and the manual command only install **strictly newer**
+ZIMs for sources whose manifest entry says `update_policy: track`;
+pinned sources (e.g. WikEM, §10) are never touched. Everything is
+license-gated through the same `manifest.yaml` + `licenses.yaml` the
+pipeline uses. Once the first `apply` lands content, the hub's pages and
+the §3 smoke test come alive; until then kiwix-serve serves an empty
+catalog and the hub's drug pages have no database — that is expected for
+a bare appliance, not a fault.
+
+### Rollback story
+
+There is no operator-facing downgrade command; the safety property is
+that a failed update **never lands**. Each `apply` is atomic per ZIM:
+the download streams to `<name>.zim.part`, is sha256-verified against
+the catalog's `.meta4` checksum (mismatch → the `.part` is deleted and
+the previous file is untouched), fsynced, and only then `os.replace`d
+into place. The kiwix `library.xml` catalog is snapshotted before the
+swap and regenerated after it, then a smoke check (kiwix-serve restart)
+runs. If the catalog rebuild or the smoke check fails, the new file is
+removed, the previous catalog is restored, and the superseded ZIM — not
+deleted until every check has passed — keeps serving; the state file
+(`updates-state.json`) is only written after success. A run that dies
+mid-download leaves an orphan `.part`, which the next run cleans up on
+entry. An update that passes every check but is bad in a way the smoke
+check cannot see is superseded by the next catalog release; re-running
+`apply` installs it the same way.
+
+### The dormant signature layer (future ARCA update server)
+
+Today update trust is **layer 1**: TLS to `download.kiwix.org` plus the
+sha256 from that host's own `.meta4` metalink — the same host and trust
+anchor as the original downloads, so updates introduce no new party.
+
+**Layer 2** is built but dormant: if a file named `updates.pubkey`
+exists next to `manifest.yaml` (`/opt/compendium/updates.pubkey`), every
+`apply` first fetches `bundle-manifest.json` and its detached signature
+from the ARCA update server and verifies them (ed25519, via
+`verify_signature` in `compendium/updates.py`) before anything is
+downloaded. No pubkey → layer 1 only. A pubkey with nothing served at
+the rendezvous URL **fails closed** (the apply aborts) rather than
+applying unverified bytes, so shipping the pubkey before the server
+exists bricks updates — deliberately.
+
+When ARCA runs its own update server: generate an ed25519 keypair, keep
+the private key offline, bake the public key into the image as
+`/opt/compendium/updates.pubkey`, and publish a signed
+`bundle-manifest.json` at the rendezvous URL (the constant
+`_BUNDLE_MANIFEST_URL` in `compendium/updates.py` — moved to operator
+config at that point). From then on, appliances verify ARCA's signature
+on top of TLS and upstream checksums.

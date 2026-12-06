@@ -389,3 +389,38 @@ def test_install_content_ships_the_zims_json_catalog():
         r'"\$\{ROOTFS_MNT\}\$\{APP_DIR\}/zims/zims\.json"',
         body,
     ), "install_content must install zims.json next to the ZIMs"
+
+
+# --- Bare-appliance variant (sources-wave3 Task 9) ---------------------------
+
+
+def test_build_script_bare_flag_skips_the_content_bake():
+    text = BUILD_SCRIPT.read_text(encoding="utf-8")
+
+    # --bare is documented in usage and parsed off the argument list.
+    assert "--bare" in text
+    assert re.search(r'"\$\{1:-\}" == "--bare"', text), (
+        "build-image.sh must parse a leading --bare flag"
+    )
+
+    # Preflight branches on the shape: bare builds take no content dir.
+    preflight = text.split("preflight()", 1)[1].split("download_base_image()", 1)[0]
+    assert "BARE" in preflight, (
+        "preflight must skip the content-dir requirements in bare mode"
+    )
+
+    # install_content gates the content bake on the shape.
+    body = text.split("install_content()", 1)[1].split("\n}", 1)[0]
+    assert "BARE" in body
+
+    # The bare bake: app inputs + empty catalog + marker, NO content.
+    bare_fn = text.split("install_content_bare()", 1)[1].split("\n}", 1)[0]
+    assert "manifest.yaml" in bare_fn
+    assert "licenses.yaml" in bare_fn
+    assert "curriculum.yaml" in bare_fn
+    assert "library.xml" in bare_fn, (
+        "the bare image needs an empty-but-valid kiwix catalog to boot"
+    )
+    assert "/etc/arca/bare" in bare_fn
+    assert "zims/*.zim" not in bare_fn
+    assert "formulary" not in bare_fn

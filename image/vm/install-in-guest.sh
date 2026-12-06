@@ -15,6 +15,10 @@
 #     arca-update.service, arca-update.timer   (daily content-update timer)
 #     50-arca-update.rules                     (polkit: updater may restart kiwix-serve)
 #     manifest.yaml, licenses.yaml             (updater inputs, gate-controlled)
+#     bare                                     (optional marker: bare appliance —
+#                                               no formulary.db/ZIMs in the payload;
+#                                               the installer drops /etc/arca/bare
+#                                               and the updater fills content later)
 #
 # Debian 12 ships Python 3.11 but the compendium wheel requires >=3.12, so
 # the venv uses a uv-managed CPython 3.12 under /opt/compendium/python (uv
@@ -48,6 +52,8 @@ VENV_DIR="/opt/compendium/venv"
 PYTHON_INSTALL_DIR="/opt/compendium/python"
 
 WORK_DIR=""
+# Bare appliance shape: set from the payload marker in preflight.
+BARE=0
 
 log() {
     echo "[install-in-guest] $*"
@@ -75,16 +81,24 @@ preflight() {
         echo "preflight: missing payload file: compendium-*-py3-none-any.whl" >&2
         missing=1
     }
-    # Content may be in the payload (first run) or already installed by a
-    # previous run (provision-vm.sh skips re-copying it).
-    if [[ ! -f "${payload}/formulary.db" && ! -f "${APP_DIR}/formulary.db" ]]; then
-        echo "preflight: no formulary.db in payload or ${APP_DIR}" >&2
-        missing=1
+    # Bare payloads (provision-vm.sh in --bare mode) carry no content; the
+    # appliance fills itself via the updater once online.
+    if [[ -f "${payload}/bare" ]]; then
+        BARE=1
+        log "bare payload: content requirements waived"
     fi
-    if ! compgen -G "${payload}/*.zim" >/dev/null &&
-        ! compgen -G "${APP_DIR}/zims/*.zim" >/dev/null; then
-        echo "preflight: no ZIMs in payload or ${APP_DIR}/zims" >&2
-        missing=1
+    if ((BARE == 0)); then
+        # Content may be in the payload (first run) or already installed by a
+        # previous run (provision-vm.sh skips re-copying it).
+        if [[ ! -f "${payload}/formulary.db" && ! -f "${APP_DIR}/formulary.db" ]]; then
+            echo "preflight: no formulary.db in payload or ${APP_DIR}" >&2
+            missing=1
+        fi
+        if ! compgen -G "${payload}/*.zim" >/dev/null &&
+            ! compgen -G "${APP_DIR}/zims/*.zim" >/dev/null; then
+            echo "preflight: no ZIMs in payload or ${APP_DIR}/zims" >&2
+            missing=1
+        fi
     fi
     compgen -G "${payload}/kiwix-tools_linux-x86_64-*.tar.gz" >/dev/null || {
         echo "preflight: missing payload file: kiwix-tools x86_64 tarball" >&2
@@ -172,6 +186,44 @@ install_content() {
     local payload="$1"
     log "installing content into ${APP_DIR}"
     mkdir -p "${APP_DIR}/zims"
+    # The schools curriculum (hub --curriculum): tiny, always refreshed.
+    if [[ -f "${payload}/curriculum.yaml" ]]; then
+        mv -f "${payload}/curriculum.yaml" "${APP_DIR}/curriculum.yaml"
+    else
+        log "  = curriculum.yaml (already installed)"
+    fi
+    # The updater's inputs (license-gated manifest + licenses map): tiny,
+    # always refreshed so a re-provision converges them like the curriculum.
+    # Installed in BOTH shapes — a bare appliance is useless without them.
+    local input
+    for input in manifest.yaml licenses.yaml; do
+        if [[ -f "${payload}/${input}" ]]; then
+            mv -f "${payload}/${input}" "${APP_DIR}/${input}"
+        else
+            log "  = ${input} (already installed)"
+        fi
+    done
+    if ((BARE)); then
+        # Bare appliance: no baked content; `compendium.updates apply` (or
+        # the daily timer) fills ${APP_DIR}/zims once the appliance is
+        # online. kiwix-serve refuses to start without a library.xml, so
+        # write an empty-but-valid catalog for it to serve until then; the
+        # updater regenerates the catalog as updates land. The marker file
+        # is how provision-vm.sh's health check and the operator docs
+        # recognize this shape.
+        log "  + empty kiwix catalog + /etc/arca/bare marker (no baked content)"
+        cat >"${APP_DIR}/library.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<library version="1.0"/>
+EOF
+        install -m 0644 -D /dev/null /etc/arca/bare
+        chown -R "${APP_USER}:${APP_USER}" "${APP_DIR}"
+        return
+    fi
+    # Content is being installed: clear any stale bare marker so a guest
+    # first provisioned bare and later re-provisioned with content
+    # converges to the pre-sourced shape.
+    rm -f /etc/arca/bare
     # move (not copy): the payload and /opt/compendium share the rootfs, and
     # the ZIMs are several GiB — duplicating them would strain the 40G
     # disk. Content already installed by a previous run (not re-copied by
@@ -181,22 +233,6 @@ install_content() {
     else
         log "  = formulary.db (already installed)"
     fi
-    # The schools curriculum (hub --curriculum): tiny, always refreshed.
-    if [[ -f "${payload}/curriculum.yaml" ]]; then
-        mv -f "${payload}/curriculum.yaml" "${APP_DIR}/curriculum.yaml"
-    else
-        log "  = curriculum.yaml (already installed)"
-    fi
-    # The updater's inputs (license-gated manifest + licenses map): tiny,
-    # always refreshed so a re-provision converges them like the curriculum.
-    local input
-    for input in manifest.yaml licenses.yaml; do
-        if [[ -f "${payload}/${input}" ]]; then
-            mv -f "${payload}/${input}" "${APP_DIR}/${input}"
-        else
-            log "  = ${input} (already installed)"
-        fi
-    done
     local zim
     for zim in "${payload}"/*.zim; do
         # unmatched glob = no ZIMs in payload (already installed): skip

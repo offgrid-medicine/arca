@@ -3,13 +3,20 @@
 # compendium: kiwix-serve on :8080 (Wikipedia medicine ZIMs) and the
 # compendium hub on :80, serving a LAN with zero internet access.
 #
-# Usage: build-image.sh <content-dir> <out-img>
+# Usage: build-image.sh [--bare] <content-dir> <out-img>
+#        build-image.sh --bare <out-img>
 #   <content-dir> is the content pipeline's output directory and must contain:
 #     formulary.db       (pipeline db-build stage)
 #     zims/*.zim         (pipeline fetch-zim + zims stages: Wikipedia medicine
 #                         EN/ES plus the wave-1 OpenStax/WHO/public-health ZIMs)
 #   A library.xml in the content dir is NOT used: the kiwix catalog is
 #   rebuilt inside the image so its paths point at /opt/compendium/zims.
+#
+# --bare builds a BARE appliance instead: app + updater inputs (manifest,
+# licenses, curriculum), an empty kiwix catalog, the update timer, and the
+# /etc/arca/bare marker — no baked content. The appliance fills itself via
+# `compendium.updates apply` (or the daily arca-update.timer) once online;
+# no <content-dir> is taken or required.
 #
 # The script downloads Raspberry Pi OS Lite (arm64), grows the image (the
 # content does not fit the stock rootfs), loop-mounts it, installs
@@ -60,15 +67,20 @@ OUT_IMG=""
 LOOP_DEV=""
 ROOTFS_MNT=""
 RESOLV_CONF_LINK=""
+# Distribution shape: --bare builds an appliance with no baked content.
+BARE=0
 
 log() { printf '==> %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 usage() {
     cat >&2 <<EOF
-usage: $0 <content-dir> <out-img>
+usage: $0 [--bare] <content-dir> <out-img>
+       $0 --bare <out-img>
   <content-dir>  pipeline output dir: formulary.db + zims/*.zim
   <out-img>      path for the finished flashable image
+  --bare         no baked content; the appliance fills itself via the
+                 update timer once online (takes no <content-dir>)
 EOF
     exit 2
 }
@@ -98,9 +110,14 @@ cleanup() {
 trap cleanup EXIT
 
 preflight() {
-    [[ $# -eq 2 ]] || usage
-    CONTENT_DIR="$(cd "$1" 2>/dev/null && pwd)" || die "content dir not found: $1"
-    OUT_IMG="$2"
+    if ((BARE)); then
+        [[ $# -eq 1 ]] || usage
+        OUT_IMG="$1"
+    else
+        [[ $# -eq 2 ]] || usage
+        CONTENT_DIR="$(cd "$1" 2>/dev/null && pwd)" || die "content dir not found: $1"
+        OUT_IMG="$2"
+    fi
 
     local cmd
     for cmd in curl xz sudo uv qemu-aarch64-static truncate parted e2fsck resize2fs; do
@@ -135,22 +152,26 @@ preflight() {
   (or: sudo systemctl restart systemd-binfmt)"
 
     # The content dir is the pipeline's output directory (runbook §1):
-    # formulary.db at the top level, ZIMs under zims/.
-    [[ -f "${CONTENT_DIR}/formulary.db" ]] || die \
-        "content dir is missing formulary.db (build it with the content pipeline)"
-    compgen -G "${CONTENT_DIR}/zims/wikipedia_en_medicine_*.zim" >/dev/null || die \
-        "content dir is missing zims/wikipedia_en_medicine_*.zim (run the pipeline first)"
-    compgen -G "${CONTENT_DIR}/zims/wikipedia_es_medicine_*.zim" >/dev/null || die \
-        "content dir is missing zims/wikipedia_es_medicine_*.zim (run the pipeline first)"
+    # formulary.db at the top level, ZIMs under zims/. Bare appliances
+    # take no content dir, so these checks apply to the pre-sourced
+    # shape only.
+    if ((BARE == 0)); then
+        [[ -f "${CONTENT_DIR}/formulary.db" ]] || die \
+            "content dir is missing formulary.db (build it with the content pipeline)"
+        compgen -G "${CONTENT_DIR}/zims/wikipedia_en_medicine_*.zim" >/dev/null || die \
+            "content dir is missing zims/wikipedia_en_medicine_*.zim (run the pipeline first)"
+        compgen -G "${CONTENT_DIR}/zims/wikipedia_es_medicine_*.zim" >/dev/null || die \
+            "content dir is missing zims/wikipedia_es_medicine_*.zim (run the pipeline first)"
 
-    # License gate: Hesperian content is excluded from the pilot bundle
-    # (redistribution permission pending); refuse to ship it by accident.
-    local zim
-    for zim in "${CONTENT_DIR}"/zims/*.zim; do
-        [[ -e "${zim}" ]] || continue
-        [[ "${zim,,}" != *hesperian* ]] || die \
-            "refusing to ship Hesperian content (${zim##*/}): redistribution license pending"
-    done
+        # License gate: Hesperian content is excluded from the pilot bundle
+        # (redistribution permission pending); refuse to ship it by accident.
+        local zim
+        for zim in "${CONTENT_DIR}"/zims/*.zim; do
+            [[ -e "${zim}" ]] || continue
+            [[ "${zim,,}" != *hesperian* ]] || die \
+                "refusing to ship Hesperian content (${zim##*/}): redistribution license pending"
+        done
+    fi
 
     log "preflight ok"
 }
@@ -309,6 +330,10 @@ install_packages() {
 }
 
 install_content() {
+    if ((BARE)); then
+        install_content_bare
+        return
+    fi
     log "installing content into ${APP_DIR}"
     sudo mkdir -p "${ROOTFS_MNT}${APP_DIR}/zims"
     sudo install -m 0644 "${CONTENT_DIR}/formulary.db" \
@@ -350,6 +375,33 @@ install_content() {
         in_chroot /usr/local/bin/kiwix-manage "${APP_DIR}/library.xml" \
             add "${APP_DIR}/zims/$(basename "${zim}")"
     done
+
+    sudo chown -R "${APP_USER}:${APP_USER}" "${ROOTFS_MNT}${APP_DIR}"
+}
+
+# Bare appliance: everything the app and the update machinery need, no
+# baked content. `compendium.updates apply` (or the daily arca-update.timer)
+# fills ${APP_DIR}/zims once the appliance is online.
+install_content_bare() {
+    log "installing app inputs only into ${APP_DIR} (bare appliance)"
+    sudo mkdir -p "${ROOTFS_MNT}${APP_DIR}/zims"
+    # Same app inputs the pre-sourced image ships beside the content: the
+    # schools curriculum and the updater's license-gated manifest + map.
+    sudo install -m 0644 "${REPO_ROOT}/curriculum.yaml" \
+        "${ROOTFS_MNT}${APP_DIR}/curriculum.yaml"
+    sudo install -m 0644 "${REPO_ROOT}/manifest.yaml" \
+        "${ROOTFS_MNT}${APP_DIR}/manifest.yaml"
+    sudo install -m 0644 "${REPO_ROOT}/licenses.yaml" \
+        "${ROOTFS_MNT}${APP_DIR}/licenses.yaml"
+
+    # kiwix-serve refuses to start without a library.xml: ship an
+    # empty-but-valid catalog; the updater regenerates it as updates land.
+    printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' \
+        '<library version="1.0"/>' \
+        | sudo tee "${ROOTFS_MNT}${APP_DIR}/library.xml" >/dev/null
+
+    # The marker the appliance and the operator docs branch on.
+    sudo install -m 0644 -D /dev/null "${ROOTFS_MNT}/etc/arca/bare"
 
     sudo chown -R "${APP_USER}:${APP_USER}" "${ROOTFS_MNT}${APP_DIR}"
 }
@@ -398,6 +450,10 @@ unmount_image() {
 }
 
 main() {
+    if [[ "${1:-}" == "--bare" ]]; then
+        BARE=1
+        shift
+    fi
     preflight "$@"
     download_base_image
     grow_image

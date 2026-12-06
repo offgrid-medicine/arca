@@ -7,10 +7,18 @@
 #
 # Usage: provision-vm.sh [--content-dir DIR]   (default: data/)
 #
+# Bare appliances (built with `build-vm.sh --bare`, recorded at
+# data/vm/bare) are provisioned with NO content: the content preflight and
+# the content copy are skipped, the guest installer drops /etc/arca/bare,
+# and the health check proves the update machinery instead of the content.
+# The appliance then fills itself via `compendium.updates apply` (or the
+# daily arca-update.timer) once it has internet.
+#
 # Prerequisites:
 #   - the VM is booted (image/build-vm.sh)
 #   - the wheel is built (uv build -> dist/compendium-*-py3-none-any.whl)
-#   - the content pipeline has run (data/formulary.db, data/zims/*.zim)
+#   - pre-sourced only: the content pipeline has run (data/formulary.db,
+#     data/zims/*.zim)
 #
 # The provisioner waits for ssh to come up (bounded retry), then gates on
 # `cloud-init status --wait` before touching anything (Review Focus 2):
@@ -38,6 +46,9 @@ KIWIX_TOOLS_VERSION="3.8.2"
 KIWIX_TOOLS_TARBALL="kiwix-tools_linux-x86_64-${KIWIX_TOOLS_VERSION}.tar.gz"
 
 CONTENT_DIR="${REPO_ROOT}/data"
+
+# Distribution shape: build-vm.sh records it at data/vm/bare (read in main).
+BARE=0
 
 SSH_OPTS=(
     -i "${SSH_KEY}"
@@ -80,13 +91,17 @@ preflight() {
         echo "preflight: no wheel in dist/ — run: uv build" >&2
         missing=1
     fi
-    if [[ ! -f "${CONTENT_DIR}/formulary.db" ]]; then
-        echo "preflight: no ${CONTENT_DIR}/formulary.db — run the content pipeline" >&2
-        missing=1
-    fi
-    if ! compgen -G "${CONTENT_DIR}/zims/*.zim" >/dev/null; then
-        echo "preflight: no ZIMs in ${CONTENT_DIR}/zims/" >&2
-        missing=1
+    # Bare appliances ship no content: the pipeline output is only required
+    # for the pre-sourced shape.
+    if ((BARE == 0)); then
+        if [[ ! -f "${CONTENT_DIR}/formulary.db" ]]; then
+            echo "preflight: no ${CONTENT_DIR}/formulary.db — run the content pipeline" >&2
+            missing=1
+        fi
+        if ! compgen -G "${CONTENT_DIR}/zims/*.zim" >/dev/null; then
+            echo "preflight: no ZIMs in ${CONTENT_DIR}/zims/" >&2
+            missing=1
+        fi
     fi
     if [[ ! -f "${VM_DIR}/${KIWIX_TOOLS_TARBALL}" ]]; then
         echo "preflight: no ${KIWIX_TOOLS_TARBALL} in data/vm/ — run image/build-vm.sh first" >&2
@@ -159,39 +174,51 @@ copy_payload() {
     guest_ssh "mkdir -p '${GUEST_STAGE}'"
 
     # The wheel is tiny and a rebuild can keep the same size: always refresh.
-    # The kiwix tarball (21 MB) and formulary.db (~11 MB) also always copy —
-    # cheap over localhost. formulary.db in particular must never be
-    # size-gated: a pipeline re-run can change the sqlite without changing
-    # its byte size, and a skipped copy would serve stale dosing data. The
-    # guest re-verifies the tarball's sha256 before installing.
+    # The kiwix tarball (21 MB) also always copies — cheap over localhost.
+    # The guest re-verifies the tarball's sha256 before installing.
     local wheel
     wheel="$(compgen -G "${REPO_ROOT}/dist/compendium-*-py3-none-any.whl" | head -n1)"
-    log "  > $(basename "${wheel}") + ${KIWIX_TOOLS_TARBALL} + formulary.db + curriculum.yaml"
+    log "  > $(basename "${wheel}") + ${KIWIX_TOOLS_TARBALL} + curriculum.yaml"
     scp "${SCP_OPTS[@]}" "${wheel}" "${VM_DIR}/${KIWIX_TOOLS_TARBALL}" \
-        "${CONTENT_DIR}/formulary.db" "${REPO_ROOT}/curriculum.yaml" \
+        "${REPO_ROOT}/curriculum.yaml" \
         "${SSH_TARGET}:${GUEST_STAGE}/"
 
-    local zim
-    for zim in "${CONTENT_DIR}"/zims/*.zim; do
-        copy_if_changed "${zim}" "/opt/compendium/zims/$(basename "${zim}")"
-    done
-    # The zims.json catalog (hub titles + language markers) is tiny: always
-    # refresh so hub metadata tracks the content set.
-    if [[ -f "${CONTENT_DIR}/zims/zims.json" ]]; then
-        scp "${SCP_OPTS[@]}" "${CONTENT_DIR}/zims/zims.json" \
+    if ((BARE)); then
+        # Payload marker: the guest installer drops /etc/arca/bare and skips
+        # its content steps. No content payload crosses in this shape.
+        log "  > bare (payload marker: no content in this shape)"
+        guest_ssh "touch '${GUEST_STAGE}/bare'"
+    else
+        guest_ssh "rm -f '${GUEST_STAGE}/bare'"
+        # formulary.db (~11 MB) always copies — never size-gated: a pipeline
+        # re-run can change the sqlite without changing its byte size, and a
+        # skipped copy would serve stale dosing data.
+        log "  > formulary.db"
+        scp "${SCP_OPTS[@]}" "${CONTENT_DIR}/formulary.db" \
             "${SSH_TARGET}:${GUEST_STAGE}/"
+
+        local zim
+        for zim in "${CONTENT_DIR}"/zims/*.zim; do
+            copy_if_changed "${zim}" "/opt/compendium/zims/$(basename "${zim}")"
+        done
+        # The zims.json catalog (hub titles + language markers) is tiny: always
+        # refresh so hub metadata tracks the content set.
+        if [[ -f "${CONTENT_DIR}/zims/zims.json" ]]; then
+            scp "${SCP_OPTS[@]}" "${CONTENT_DIR}/zims/zims.json" \
+                "${SSH_TARGET}:${GUEST_STAGE}/"
+        fi
+        # Expected-ZIM list: the guest installer deletes anything in
+        # /opt/compendium/zims that is NOT on this list, so re-provisioning
+        # converges the appliance to exactly this content set instead of
+        # serving ZIMs dropped from the bundle forever.
+        local expected_list
+        expected_list="$(mktemp)"
+        (cd "${CONTENT_DIR}/zims" && printf '%s\n' ./*.zim | sed 's|^\./||') \
+            >"${expected_list}"
+        scp "${SCP_OPTS[@]}" "${expected_list}" \
+            "${SSH_TARGET}:${GUEST_STAGE}/zims.expected"
+        rm -f "${expected_list}"
     fi
-    # Expected-ZIM list: the guest installer deletes anything in
-    # /opt/compendium/zims that is NOT on this list, so re-provisioning
-    # converges the appliance to exactly this content set instead of
-    # serving ZIMs dropped from the bundle forever.
-    local expected_list
-    expected_list="$(mktemp)"
-    (cd "${CONTENT_DIR}/zims" && printf '%s\n' ./*.zim | sed 's|^\./||') \
-        >"${expected_list}"
-    scp "${SCP_OPTS[@]}" "${expected_list}" \
-        "${SSH_TARGET}:${GUEST_STAGE}/zims.expected"
-    rm -f "${expected_list}"
     # Small files: always refresh so edits to units/installer and the
     # updater's license-gated inputs (manifest + licenses map) take effect.
     scp "${SCP_OPTS[@]}" \
@@ -212,6 +239,12 @@ run_installer() {
 }
 
 verify_services() {
+    # The guest installer marks bare appliances; the health check branches
+    # on that marker — content smoke is meaningless with no baked content.
+    if guest_ssh "test -f /etc/arca/bare" 2>/dev/null; then
+        verify_bare
+        return
+    fi
     # The installer restarts the units; give them a bounded window to bind,
     # then prove both answer through the localhost forwards.
     local max_attempts=30 attempt
@@ -224,6 +257,29 @@ verify_services() {
         sleep 2
     done
     die "services did not answer on 127.0.0.1:8080/8081 — check: ssh -i ${SSH_KEY} -p ${SSH_PORT} ${SSH_TARGET} 'systemctl status kiwix-serve compendium-hub'"
+}
+
+verify_bare() {
+    # Bare sanity instead of content smoke: kiwix-serve answers with its
+    # (empty) catalog, the hub unit is up, and the updater CLI — the
+    # appliance's way to fill itself — loads. The hub's pages need
+    # formulary.db, so they are NOT curled here; they come alive with the
+    # first `compendium.updates apply`.
+    local max_attempts=30 attempt
+    for attempt in $(seq 1 "${max_attempts}"); do
+        if curl -fsS -o /dev/null --max-time 5 "http://127.0.0.1:8080/" 2>/dev/null; then
+            break
+        fi
+        sleep 2
+    done
+    curl -fsS -o /dev/null --max-time 5 "http://127.0.0.1:8080/" ||
+        die "kiwix-serve did not answer on 127.0.0.1:8080 — check: ssh -i ${SSH_KEY} -p ${SSH_PORT} ${SSH_TARGET} 'systemctl status kiwix-serve'"
+    guest_ssh "systemctl is-active --quiet kiwix-serve compendium-hub" ||
+        die "kiwix-serve/compendium-hub not active in the guest"
+    guest_ssh "/opt/compendium/venv/bin/python -m compendium.updates check --help" \
+        >/dev/null ||
+        die "the updater CLI does not run in the guest"
+    log "bare appliance: kiwix-serve answers, hub unit active, updater CLI loads"
 }
 
 main() {
@@ -240,6 +296,12 @@ main() {
         esac
     done
 
+    # build-vm.sh records the distribution shape at data/vm/bare.
+    if [[ -f "${VM_DIR}/bare" ]]; then
+        BARE=1
+        log "bare appliance (build-vm.sh --bare): no content will be shipped"
+    fi
+
     preflight
     wait_for_ssh
     wait_for_cloud_init
@@ -247,8 +309,13 @@ main() {
     run_installer
     verify_services
 
-    log "done — full check: HUB_PORT=8081 KIWIX_PORT=8080 ${SCRIPT_DIR}/smoke-test.sh 127.0.0.1"
-    log "browse the appliance: http://127.0.0.1:8081"
+    if ((BARE)); then
+        log "done — fill the appliance: ssh in and 'sudo systemctl start arca-update.service'"
+        log "(or let the daily arca-update.timer do it once the appliance is online)"
+    else
+        log "done — full check: HUB_PORT=8081 KIWIX_PORT=8080 ${SCRIPT_DIR}/smoke-test.sh 127.0.0.1"
+        log "browse the appliance: http://127.0.0.1:8081"
+    fi
 }
 
 main "$@"

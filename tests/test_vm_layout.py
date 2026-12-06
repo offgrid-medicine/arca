@@ -563,3 +563,149 @@ def test_appliance_ships_and_serves_the_schools_curriculum():
     assert re.search(
         r"curriculum\.yaml.*APP_DIR|APP_DIR.*curriculum\.yaml", installer
     ), "install-in-guest.sh must install curriculum.yaml under /opt/compendium"
+
+
+# --- Bare-appliance variant (sources-wave3 Task 9) ---------------------------
+
+BARE_MARKER = "/etc/arca/bare"
+
+
+def test_build_vm_bare_flag_records_the_image_shape():
+    text = BUILD_VM.read_text(encoding="utf-8")
+
+    # --bare is a first-class flag next to --stop, in usage and parsing.
+    assert re.search(r"usage: \$0 \[.*--bare", text), (
+        "build-vm.sh usage must document --bare"
+    )
+    assert re.search(r"--bare\)", text), "build-vm.sh must parse --bare"
+
+    # The chosen shape is recorded under data/vm/ so provision-vm.sh (a
+    # separate invocation) knows whether to ship content; a non-bare build
+    # clears the marker, so the most recent build always wins.
+    assert re.search(r':\s*>\s*"\$\{VM_DIR\}/bare"', text), (
+        "build-vm.sh --bare must record the shape at ${VM_DIR}/bare"
+    )
+    assert re.search(r'rm -f "\$\{VM_DIR\}/bare"', text), (
+        "a non-bare build must clear the bare marker"
+    )
+
+
+def test_provision_vm_bare_mode_comes_from_the_build_marker():
+    text = PROVISION_VM.read_text(encoding="utf-8")
+
+    # provision-vm.sh reads the shape build-vm.sh recorded next to the
+    # other per-VM artifacts (ssh key, known_hosts, qcow2).
+    assert '"${VM_DIR}/bare"' in text, (
+        "provision-vm.sh must read the bare marker written by build-vm.sh"
+    )
+
+    # Bare mode relaxes the content preflight: a bare appliance is
+    # provisioned with NO pipeline output on the host.
+    preflight = text.split("preflight()", 1)[1].split("\n}", 1)[0]
+    assert "BARE" in preflight, (
+        "preflight must branch on the bare shape before requiring content"
+    )
+    guard_at = preflight.index("BARE")
+    assert guard_at < preflight.index("formulary.db"), (
+        "the bare guard must come before the formulary.db requirement"
+    )
+
+
+def test_provision_vm_bare_staging_tree_has_app_and_units_but_no_content():
+    text = PROVISION_VM.read_text(encoding="utf-8")
+    body = text.split("copy_payload()", 1)[1].split("\n}", 1)[0]
+
+    assert "if ((BARE)); then" in body, "copy_payload must branch on the shape"
+    head, rest = body.split("if ((BARE)); then", 1)
+    bare_branch, rest = rest.split("else", 1)
+    sourced_branch, tail = rest.split("\n    fi\n", 1)
+
+    # The bare staging tree carries a marker for the guest installer
+    # (which drops /etc/arca/bare) and NO content payload.
+    assert "bare" in bare_branch
+    assert "zims" not in bare_branch
+    assert "formulary" not in bare_branch
+
+    # The pre-sourced branch keeps today's behavior: formulary.db in the
+    # unconditional scp, ZIMs through the size-gated copy.
+    assert '"${CONTENT_DIR}/formulary.db"' in sourced_branch
+    assert "zims" in sourced_branch
+
+    # App + updater inputs + units are staged in BOTH shapes, so they live
+    # outside the branch (head: the wheel; tail: the small-files scp).
+    assert "compendium-*-py3-none-any.whl" in head
+    for name in (
+        "manifest.yaml",
+        "licenses.yaml",
+        "compendium-hub.service",
+        "kiwix-serve.service",
+        "arca-update.service",
+        "arca-update.timer",
+        "50-arca-update.rules",
+        "install-in-guest.sh",
+    ):
+        assert name in tail, f"{name} must be staged for both shapes"
+
+
+def test_provision_vm_bare_smoke_is_updater_sanity_not_content():
+    text = PROVISION_VM.read_text(encoding="utf-8")
+
+    # The smoke branch keys on the guest marker the installer dropped.
+    verify = text.split("verify_services()", 1)[1].split("\n}", 1)[0]
+    assert BARE_MARKER in verify, (
+        "verify_services must branch on the guest's bare marker"
+    )
+
+    # Bare sanity: the updater CLI loads (the appliance's way to fill
+    # itself) — not the content checks, which need baked content.
+    bare_fn = text.split("verify_bare()", 1)[1].split("\n}", 1)[0]
+    assert "compendium.updates" in bare_fn
+    assert "check --help" in bare_fn
+    assert "api/drugs" not in bare_fn
+
+
+def test_install_in_guest_bare_drops_marker_skips_content_keeps_updater_inputs():
+    text = INSTALL_IN_GUEST.read_text(encoding="utf-8")
+
+    # The installer learns the shape from the payload marker
+    # provision-vm.sh drops, and relaxes its content preflight for it.
+    preflight = text.split("preflight()", 1)[1].split("\n}", 1)[0]
+    assert "bare" in preflight, (
+        "preflight must accept a bare payload with no formulary.db/ZIMs"
+    )
+
+    content = text.split("install_content()", 1)[1].split("\n}", 1)[0]
+    assert "BARE" in content, "install_content must branch on the shape"
+
+    # Updater inputs (manifest + licenses) are installed in BOTH shapes:
+    # they come before the branch.
+    branch_at = content.index("if ((BARE))")
+    assert content.index("manifest.yaml") < branch_at
+    assert content.index("licenses.yaml") < branch_at
+
+    # The bare branch drops the appliance marker, and the content path
+    # clears it so re-provisioning with content converges the shape.
+    assert BARE_MARKER in content
+    assert re.search(r"rm -f /etc/arca/bare", content)
+
+    # kiwix-serve refuses to start without a library.xml; the bare branch
+    # must write an empty-but-valid catalog the updater later rebuilds.
+    bare_branch = content.split("if ((BARE)); then", 1)[1]
+    assert "library.xml" in bare_branch
+
+
+def test_runbook_documents_the_two_distribution_shapes():
+    text = RUNBOOK.read_text(encoding="utf-8")
+
+    # The two shapes and how to build each.
+    assert "--bare" in text
+    assert BARE_MARKER in text
+
+    # The operator update flow: the daily timer and the manual apply.
+    assert "arca-update.timer" in text
+    assert "compendium.updates apply" in text
+    assert "compendium.updates check" in text
+
+    # The rollback story and the dormant signature layer.
+    assert "rollback" in text.lower()
+    assert "updates.pubkey" in text
