@@ -232,6 +232,10 @@ def test_update_service_runs_the_updater_unprivileged():
     service = UPDATE_SERVICE.read_text(encoding="utf-8")
 
     assert "Type=oneshot" in service
+    # Oneshot start timeout defaults to ~90s; a multi-GB ZIM download +
+    # sha256 pass routinely exceeds that and systemd would SIGTERM
+    # mid-apply, so the unit must disable the start timeout entirely.
+    assert "TimeoutStartSec=0" in service
     exec_start = unit_exec_start(service)
     # Same interpreter/venv as the hub unit, running Task 7's updater.
     assert exec_start.startswith(VENV_PYTHON)

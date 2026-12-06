@@ -5,6 +5,9 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
+# Multi-GB downloads + sha256 passes routinely exceed the ~90s oneshot
+# default; the apply path carries its own integrity guarantees, so no timeout.
+TimeoutStartSec=0
 User=compendium
 Group=compendium
 # Same interpreter/venv as compendium-hub.service. The updater's inputs are
