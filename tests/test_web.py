@@ -2165,6 +2165,39 @@ def test_hub_and_content_stylesheets_consume_tokens():
         assert not re.search(r"--arca-[\w-]+\s*:", css), name
 
 
+def is_topbar_scoped(selector: str) -> bool:
+    """True only when EVERY comma-separated part targets #arca-topbar.
+
+    A mixed selector list like ``#arca-topbar a, body`` also styles ZIM
+    content, so it must not ride the top-bar exemption.
+    """
+    parts = [part.strip() for part in selector.split(",")]
+    return bool(selector.strip()) and all("#arca-topbar" in part for part in parts)
+
+
+def layout_override_violations(css: str) -> list[str]:
+    """Layout properties (position/float/display) on non-top-bar selectors."""
+    violations = []
+    for selector, body in css_rules(css):
+        if is_topbar_scoped(selector):
+            continue
+        for prop in ("position", "float", "display"):
+            if re.search(rf"(?<![-\w]){prop}\s*:", body):
+                violations.append(f"layout property {prop!r} on {selector!r}")
+    return violations
+
+
+def scope_violations(css: str) -> list[str]:
+    """Non-top-bar selectors that are not bare elements (class/id selectors)."""
+    violations = []
+    for selector, _body in css_rules(css):
+        if is_topbar_scoped(selector):
+            continue
+        if "." in selector or "#" in selector:
+            violations.append(selector)
+    return violations
+
+
 def test_content_css_is_additive_only():
     # The reading-page payload must never fight a ZIM's own layout:
     # no !important anywhere, and no layout properties on any selector
@@ -2172,24 +2205,27 @@ def test_content_css_is_additive_only():
     css = read_static("content.css")
     assert "!important" not in re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)
     assert css_rules(css)  # the parser actually sees rules
-    for selector, body in css_rules(css):
-        if "#arca-topbar" in selector:
-            continue
-        for prop in ("position", "float", "display"):
-            assert not re.search(rf"(?<![-\w]){prop}\s*:", body), (
-                f"layout property {prop!r} on non-bar selector {selector!r}"
-            )
+    assert layout_override_violations(css) == []
 
 
 def test_content_css_styles_are_scoped_to_the_topbar_or_elements():
     # Selectors in content.css are bare elements (h1, p, a, ...) or scoped
     # to #arca-topbar; no class/id selectors that could collide with a
     # ZIM page's own classes.
-    for selector, _body in css_rules(read_static("content.css")):
-        if "#arca-topbar" in selector:
-            continue
-        assert "." not in selector, selector
-        assert "#" not in selector, selector
+    assert scope_violations(read_static("content.css")) == []
+
+
+def test_additive_guards_reject_mixed_comma_selectors():
+    # Guard of the guards: a selector list mixing the bar with page content
+    # must NOT be exempted — every comma part has to target #arca-topbar.
+    sneaky_layout = "#arca-topbar a, body { display: flex; position: fixed; }"
+    assert layout_override_violations(sneaky_layout)
+    sneaky_scope = "#arca-topbar a, .mw-content { color: red; }"
+    assert scope_violations(sneaky_scope)
+    # A genuinely bar-only selector list stays exempt.
+    legit = "#arca-topbar a, #arca-topbar nav { display: flex; }"
+    assert layout_override_violations(legit) == []
+    assert scope_violations(legit) == []
 
 
 def test_style_css_has_responsive_and_print_rules():

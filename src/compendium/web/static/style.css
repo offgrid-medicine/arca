@@ -509,7 +509,7 @@ h2 {
 
 @media print {
   body {
-    background: #fff;
+    background: var(--arca-color-paper);
   }
 
   main {
