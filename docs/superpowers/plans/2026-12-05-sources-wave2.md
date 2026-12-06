@@ -181,6 +181,27 @@
 
 ---
 
+### Task 6b: OCW lecture videos — retrieve now, serve later (added by controller ruling W2-R11, user directive 2026-12-06)
+
+**Files:**
+- Create: `src/compendium/media.py` (video-collection staging lane)
+- Modify: `src/compendium/pipeline.py` (media stage: stage files, no ZIM build), `manifest.yaml` (`payload: video` sources or per-course `videos:` extension — implementer's schema call, documented), `src/compendium/manifest.py` (PAYLOADS + schema keys as needed)
+- Test: `tests/test_media.py`
+
+**Interfaces:**
+- Produces: per-course staged video trees at `data/media/<course-slug>/` with per-file sha256 pins and bundle-manifest entries (`kind: media`, no ZIM); zims.json untouched (nothing served yet).
+- Rules: OCW terms license note re-verified per course to cover video (same CC BY-NC-SA 4.0 unless a per-item credit says otherwise — those items are skipped and documented); official OCW download endpoints preferred, Internet Archive per-course collections as approved fallback transport (openly licensed content only — the license gate applies to transport selection); lower-resolution mp4 variants preferred; total video budget ≤ 20 GB, courses prioritized by school relevance (pharmacology, pathology, intro-biology, neuroscience first); courses with no cleanly licensed/retrievable video are documented in the report, not forced.
+- Consumes: Task 5 course entries; wave-1 fetcher (pins, cache, provenance).
+
+- [ ] **Step 1: Vet + size** each course's video source live (endpoint/IA collection, license coverage, per-course byte estimate); record in report before fetching.
+- [ ] **Step 2: Write failing tests** — media staging respects pins/cache; budget cap enforced loudly; per-item license exclusions skipped with log line; no-ZIM invariant (media stage never calls a ZIM builder).
+- [ ] **Step 3: Run, verify fail**
+- [ ] **Step 4: Implement `media.py` + pipeline stage + manifest entries**
+- [ ] **Step 5: Run, verify pass; live-fetch** within budget; sha256 backfill; size report.
+- [ ] **Step 6: Commit** — `git commit -am "feat: OCW lecture video retrieval (store now, serve later)"`
+
+---
+
 ### Task 7: Schools — curriculum.yaml + hub learning paths
 
 **Files:**
