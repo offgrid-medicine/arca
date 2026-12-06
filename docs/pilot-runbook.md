@@ -20,7 +20,10 @@ and logs each one; any stage failure exits non-zero naming the stage:
 1. **manifest** — loads `manifest.yaml` through the license gate in
    `licenses.yaml`. Sources marked `placeholder: true` are skipped and
    the skip is logged (currently: `hesperian-guides`, pending written
-   redistribution permission — see §5).
+   redistribution permission — see §5 — plus `cdc-yellow-book`,
+   `cdc-field-epi-manual`, and `nih-medlineplus-topics`, which are
+   HTML/XML-only with no redistributable PDF — findings in each source's
+   `license_note` in `manifest.yaml` and in §9).
 2. **fetch-eml** — downloads the eEML full-list page
    (`https://list.essentialmeds.org/`, the WHO's machine-readable 23rd
    EML) into `data/sources/who-eml-en.html`.
@@ -35,9 +38,15 @@ and logs each one; any stage failure exits non-zero naming the stage:
    API, throttled to one request per 0.4 s (full run: tens of minutes).
    Cached per drug in `data/cache/dailymed/`; failures are recorded, the
    run always continues.
-7. **db-build** — writes `data/formulary.db` (drugs, label sections,
-   source versions, failed-label list in `meta`).
-8. **zim-build** — Hesperian ZIMs; skipped in the pilot (placeholder).
+7. **zims** — manifest-driven PDF→ZIM builds (`zimwriterfs` required,
+   pinned copy in `data/tools/` or on PATH): every non-placeholder
+   `payload: pdf` source — the OpenStax textbooks, WHO guideline bundles,
+   and FDA/CDC public-health PDFs — is staged into
+   `data/staging/<source>/` and built into a ZIM under `data/zims/`;
+   multi-URL sources fetch through their fallback chains (§9).
+8. **db-build** — writes `data/formulary.db` (drugs, label sections,
+   source versions including every ZIM's sha256, failed-label list in
+   `meta`).
 9. **bundle** — prints the bundle manifest (every artifact with its size
    and sha256, source versions keyed by sha256 for ZIMs) and validates
    the total against the 64 GB budget; writes
@@ -66,16 +75,17 @@ image/build-image.sh data/ compendium-pilot.img
 ```
 
 `data/` is the pipeline's output directory from §1: `formulary.db` at the
-top level and the Wikipedia ZIMs under `data/zims/` — exactly where the
+top level and every ZIM under `data/zims/` (Wikipedia EN/ES plus the
+wave-1 OpenStax, WHO, and public-health ZIMs) — exactly where the
 pipeline put them, no re-arranging needed. (A `library.xml` in the content
 dir is ignored: the kiwix catalog is rebuilt inside the image so its paths
 point at `/opt/compendium/zims`.)
 
 The script downloads Raspberry Pi OS Lite (arm64, pinned, checksum-verified),
 **grows the image by 8 GB** (`IMAGE_GROW_SIZE`; stock Pi OS Lite leaves only
-~1.2–1.5 GB free — the ~2.2 GiB of ZIMs plus venv and apt packages cannot
-fit), installs the pinned kiwix-tools release (arm64, sha256-pinned) and the
-compendium wheel into a venv inside the image via qemu chroot, copies
+~1.2–1.5 GB free — the ~3.4 GiB of wave-1 ZIMs plus venv and apt packages
+cannot fit), installs the pinned kiwix-tools release (arm64, sha256-pinned)
+and the compendium wheel into a venv inside the image via qemu chroot, copies
 `formulary.db` + `zims/*.zim` into `/opt/compendium/`, builds the kiwix
 `library.xml`, and enables the `kiwix-serve` (:8080) and `compendium-hub`
 (:80) systemd units. It refuses to ship Hesperian content (license gate) and
@@ -204,6 +214,13 @@ rebuild the image. Also remove the license-gate refusal in
   parenthetical qualifiers (e.g. "paracetamol (acetaminophen)") often
   miss the exact Wikidata match.
 - **Hesperian** excluded until permission (§5).
+- **Wave-1 placeholders (HTML/XML-only, no PDF to redistribute).** The
+  CDC Yellow Book and the CDC Field Epidemiology Manual publish current
+  editions as HTML-only — no official or archived PDF exists — and
+  MedlinePlus bulk redistribution is terms-clean but XML-only. All three
+  stay `placeholder: true` in `manifest.yaml` pending a non-PDF content
+  lane; the full vetting findings (with live-verification dates) are in
+  each source's `license_note`. See §9.
 - **Label sections** cover indications, dosage, warnings,
   contraindications, pregnancy, pediatric/geriatric use only; labels
   whose SPL is image-only store no section rows.
@@ -290,7 +307,7 @@ image/provision-vm.sh        # provision over ssh (default content dir: data/)
 
 `provision-vm.sh --content-dir DIR` overrides the content location; the
 directory must already exist and follow the pipeline layout from §1 —
-`formulary.db` at the top level and the Wikipedia ZIMs under `zims/`.
+`formulary.db` at the top level and all ZIMs under `zims/`.
 
 Then, from the host:
 
@@ -318,7 +335,7 @@ with the generated key). All artifacts live under `data/vm/`
 
 **Re-provisioning is idempotent and fast.** `provision-vm.sh` gates on
 `cloud-init status --wait`, skips re-copying content the guest already
-has (the ~2.2 GiB of ZIMs are compared by size), reinstalls the wheel,
+has (the ~3.4 GiB of ZIMs are compared by size), reinstalls the wheel,
 restarts both services, and health-checks them on 8080/8081. Re-running
 it after a wheel rebuild or unit edit takes seconds (~8 s when nothing
 changed) — that is the iteration loop, no rebuild needed.
@@ -358,3 +375,108 @@ qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 4096 -display none -drive fil
   machine needs no change — the guest drop-in already sets `localhost`.)
 - Verify with the smoke test against the host's address:
   `HUB_PORT=8081 KIWIX_PORT=8080 image/smoke-test.sh <host-ip>`.
+
+## 9. Wave-1 library: coverage, licenses, and preserved sources
+
+Expanded-sources wave 1 (2026-12-05) grew the bundle from the pilot's
+3 artifacts (2.2 GiB) to **10 artifacts, 3.35 GiB**. The source of truth
+is `data/bundle-manifest.json`, written by the bundle stage: every
+artifact with its size, sha256, and provenance (for built ZIMs, the
+sha256 and URL of every input PDF). All ten artifacts are served by the
+appliance: the hub answers on :80 with the formulary, and kiwix-serve on
+:8080 lists the nine ZIMs in its catalog.
+
+### What's in the library now
+
+| artifact | contents | license |
+| --- | --- | --- |
+| `formulary.db` (10.4 MiB) | 805 drug rows from the 23rd WHO EML, 491 DailyMed FDA labels, Spanish names from Wikidata | who-free-use / public-domain-us-gov / CC0 |
+| `wikipedia_en_medicine_maxi_2026-10.zim` (1.74 GiB) | Wikipedia medicine, English (kiwix build) | CC BY-SA 4.0 |
+| `wikipedia_es_medicine_maxi_2026-10.zim` (447.1 MiB) | Wikipedia medicine, Spanish (kiwix build) | CC BY-SA 4.0 |
+| `openstax_anatomy_physiology_en_2026-12.zim` (454.3 MiB) | OpenStax Anatomy and Physiology 2e | CC BY-NC-SA 4.0 |
+| `openstax_microbiology_en_2026-12.zim` (317.5 MiB) | OpenStax Microbiology | CC BY-NC-SA 4.0 |
+| `openstax_biology_2e_en_2026-12.zim` (382.8 MiB) | OpenStax Biology 2e | CC BY-NC-SA 4.0 |
+| `who_guidelines_en_2026-12.zim` (20.8 MiB) | WHO Guidelines (English): core components of infection prevention and control programmes (2016); Basic Emergency Care (2018, WHO/ICRC); Managing complications in pregnancy and childbirth, 2nd ed (2017); the WHO AWaRe antibiotic book (2022) | CC BY-NC-SA 3.0 IGO |
+| `who_guidelines_es_2026-12.zim` (4.6 MiB) | WHO Guidelines (Spanish): the IPC and Basic Emergency Care titles above (PAHO 2017 / PAHO-WHO·ICRC 2020 editions) | CC BY-NC-SA 3.0 IGO |
+| `publichealth_fda_emergency_reference_en_2026-12.zim` (5.1 MiB) | FDA Bad Bug Book, 2nd ed (foodborne outbreak reference) | public domain (US gov) |
+| `publichealth_cdc_principles_epidemiology_en_2026-12.zim` (6.1 MiB) | CDC Principles of Epidemiology (SS1978, 3rd ed) | public domain (US gov) |
+
+Per-source provenance — the exact URLs, edition stamps, byte sizes, and
+the license text verified from each document's copyright page — lives in
+`manifest.yaml` (`license_note` on each source) and, for the built ZIMs,
+in the `inputs` of each artifact in `data/bundle-manifest.json`.
+
+### Licenses and the non-commercial condition
+
+Most of the bundle is permissive: Wikipedia is CC BY-SA 4.0 (commercial
+use allowed with share-alike), and the FDA/CDC/NLM material is US federal
+public domain. Two families are **non-commercial**:
+
+- the three OpenStax textbooks are **CC BY-NC-SA 4.0**, and
+- the WHO guideline PDFs are **CC BY-NC-SA 3.0 IGO**.
+
+Both licenses permit redistribution with **attribution** and
+**share-alike** (derivative bundles carry the same license) **for
+non-commercial purposes only**. For deployers this means: public
+hospitals, clinics, ministries, NGOs, and universities can run, copy,
+and hand out the appliance and its images freely — that is exactly the
+use these licenses exist for, and each ZIM's front page already carries
+the attribution. A **commercial reseller could not sell** the bundle or
+bake it into a paid product without separate permission from OpenStax
+and WHO. If your deployment is commercial, strip the OpenStax and WHO
+sources from `manifest.yaml` before building (the license gate makes
+each source independently removable) and the remaining bundle is
+commercially redistributable.
+
+### Preserved government sources
+
+Government sources rot: agencies reorganize their sites and URLs die.
+The public-health lane therefore uses a **fallback chain** per source
+(the `urls:` list in `manifest.yaml`):
+
+1. the **official URL first**;
+2. failing that, a **timestamp-pinned Wayback Machine capture** of the
+   official URL in `id_` form (`web.archive.org/web/<timestamp>id_/...`),
+   which serves the original bytes rather than Wayback's rewritten HTML;
+3. every candidate is verified live before pinning (HTTP 200/206 plus
+   `%PDF` magic), and the fetched bytes are hash-verified — each staged
+   PDF's sha256 lands in `data/bundle-manifest.json`, so a mirror that
+   silently serves different bytes is caught at the bundle stage.
+
+This is license-clean because US federal government works are public
+domain (17 U.S.C. §105) no matter who hosts the bytes: a mirror is a
+transport, not a licensor.
+
+**The SS1978 story** is the concrete example. CDC's *Principles of
+Epidemiology in Public Health Practice* (SS1978, 3rd ed) lived at
+`www.cdc.gov/csels/dsepd/ss1978/SS1978.pdf` — that official URL now
+**404s** (verified 2026-12-05). The manifest's first candidate is CDC's
+own archive host, `archive.cdc.gov`; the second is a timestamp-pinned
+Wayback capture of the removed original. Full downloads from both were
+compared and are **byte-identical** (sha256
+`30256d4fa0d56481e6b55ae91eb2b45452ccca0c035ebdecc6ede3b7c7d8ee8b`), so
+the mirror provably carries the original bytes.
+
+**Mirrors used in this build** (all pins live-verified 2026-12-05):
+
+| source | bytes fetched from | pinned fallback |
+| --- | --- | --- |
+| FDA Bad Bug Book 2e | official `fda.gov` URL (live) | Wayback pin `20251223221914` |
+| CDC Principles of Epidemiology (SS1978) | `archive.cdc.gov` (CDC's own archive) | Wayback pin `20230519060949` of the 404'd original |
+
+### Placeholders and coverage gaps (wave-1 additions)
+
+- **Hesperian** — written redistribution permission still pending;
+  drafted request email in §5.
+- **CDC Yellow Book** and **CDC Field Epidemiology Manual** — current
+  editions are **HTML-only**: no official or archived PDF of either
+  exists, and the print editions are commercially published (OUP /
+  Elsevier, not redistributable). Findings with verification dates are
+  in each source's `license_note` in `manifest.yaml`; both ship once a
+  non-PDF (HTML) content lane exists.
+- **MedlinePlus** — bulk redistribution is terms-clean (attribution
+  line required) but the bulk format is XML, not PDF; awaiting a wave-2
+  XML lane.
+- **DailyMed label coverage** — 159 of 650 drugs still unlabeled
+  (§6 has the breakdown and the db query).
+- **Spanish names** — 248 of 805 drug rows flagged `missing-es` (§6).
