@@ -23,6 +23,7 @@ from compendium.web.app import (
     TRAINED_WARNING_EN,
     TRAINED_WARNING_ES,
     create_app,
+    kiwix_search,
     zim_metadata_from_dir,
     zim_names_from_dir,
 )
@@ -1195,11 +1196,11 @@ def test_proxy_rejects_dot_segments_without_calling_upstream(recording_proxy):
     # path; decoded OR percent-encoded, it must 404 at the hub with the
     # upstream never called (scope escape: /content/../search would
     # normalize to kiwix's root /search). Literal ".." URLs are normalized
-    # client-side before they reach the app (still 404, no route); the
-    # percent-encoded forms are what actually exercise the hub's guard.
+    # client-side before they reach the app — since Task 4 that lands on
+    # the hub's own /search page (asserted below); the percent-encoded
+    # forms are what actually exercise the hub's guard.
     client, seen = recording_proxy
     for url in (
-        "/content/../search",
         "/content/%2E%2E/search",
         "/content/a/../../b",
         "/content/a/%2E%2E/%2E%2E/b",
@@ -1208,3 +1209,408 @@ def test_proxy_rejects_dot_segments_without_calling_upstream(recording_proxy):
         page = client.get(url)
         assert page.status_code == 404, url
     assert seen == []
+
+
+def test_literal_dot_segment_normalizes_to_the_hub_search_page(recording_proxy):
+    # The client resolves /content/../search to /search before the request
+    # leaves, so what arrives is an ordinary GET of the hub's unified
+    # search page — never a proxied call to kiwix's root /search.
+    client, seen = recording_proxy
+    page = client.get("/content/../search")
+    assert page.status_code == 200
+    assert 'action="/search"' in page.text  # hub search landing, not kiwix
+    assert seen == []
+
+
+# --- Unified search: formulary FTS5 + cross-ZIM fulltext (hub-ux Task 4) ---
+#
+# kiwix_search talks to kiwix's ROOT-level /search endpoint server-side
+# (never proxied through /content/); the upstream contract is pinned by the
+# recorded fixture tests/fixtures/web/kiwix_search_paracetamol.html, captured
+# live on 2026-12-06 from the shipped kiwix-tools 3.8.2 build (repeated
+# books.name params — the legacy `content` param only searches its first
+# occurrence, verified live; see the app module docstring).
+
+KIWIX_SEARCH_FIXTURE = (
+    Path(__file__).parent / "fixtures" / "web" / "kiwix_search_paracetamol.html"
+)
+SEARCH_BOOKS = ["mdwiki_en_all_maxi_2025-11", "medlineplus_en_2026-12"]
+SEARCH_ZIM_META = {
+    "mdwiki_en_all_maxi_2025-11": {
+        "title": "MDWiki Medical Encyclopedia",
+        "lang": "en",
+        "tiers": [2, 3],
+    },
+    "medlineplus_en_2026-12": {
+        "title": "MedlinePlus (English)",
+        "lang": "en",
+        "tiers": [0, 1],
+    },
+}
+
+
+def search_stub(seen: list | None = None):
+    """Stub kiwix-serve root-level /search with the recorded fixture."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if seen is not None:
+            seen.append(request)
+        if request.url.path == "/search":
+            return httpx.Response(
+                200,
+                content=KIWIX_SEARCH_FIXTURE.read_bytes(),
+                headers={"content-type": "text/html; charset=utf-8"},
+            )
+        return httpx.Response(404, content=b"kiwix: not found")
+
+    return handler
+
+
+def test_kiwix_search_parses_recorded_results():
+    transport = httpx.MockTransport(search_stub())
+    with httpx.Client(transport=transport) as client:
+        hits = kiwix_search(
+            client, "http://kiwix.internal:8080", SEARCH_BOOKS, "paracetamol"
+        )
+    assert len(hits) == 25  # one fixture page (kiwix pageLength default 25)
+    first = hits[0]
+    assert first["title"] == "Paracetamol"
+    assert first["url"] == "/content/mdwiki_en_all_maxi_2025-11/Paracetamol"
+    assert first["book"] == "mdwiki_en_all_maxi_2025-11"
+    assert "<b>Paracetamol</b>" in first["snippet"]
+    # Every result is a hub-servable /content/ path; the snippet is raw text
+    # plus <b> markers only (no other markup leaks out of the <cite>).
+    for hit in hits:
+        assert hit["url"].startswith("/content/")
+        assert "<cite>" not in hit["snippet"]
+        assert "<div" not in hit["snippet"]
+
+
+def test_kiwix_search_builds_repeated_books_name_params():
+    seen: list[httpx.Request] = []
+    transport = httpx.MockTransport(search_stub(seen))
+    with httpx.Client(transport=transport) as client:
+        kiwix_search(client, "http://kiwix.internal:8080", SEARCH_BOOKS, "fever")
+    assert len(seen) == 1  # same-language books share one request
+    request = seen[0]
+    # Root-level /search (NOT under /content/), pattern + one repeated
+    # books.name param per book. The legacy `content` param is single-ZIM
+    # only (kiwix silently searches just the first) and must not be used.
+    assert request.url.path == "/search"
+    assert request.url.params["pattern"] == "fever"
+    assert request.url.params.get_list("books.name") == SEARCH_BOOKS
+    assert "content" not in request.url.params
+    assert int(request.url.params["pageLength"]) > 0
+
+
+def test_kiwix_search_fans_out_one_request_per_language():
+    # kiwix rejects mixed-language multi-ZIM searches, so en and es books
+    # go in separate requests; a book whose language cannot be determined
+    # from its name (ted_mul_*) is searched alone.
+    seen: list[httpx.Request] = []
+    transport = httpx.MockTransport(search_stub(seen))
+    books = [
+        "mdwiki_en_all_maxi_2025-11",
+        "wikipedia_es_medicine_maxi_2026-10",
+        "statpearls_en_all_2026-12",
+        "ted_mul_medicine_2026-09",
+    ]
+    with httpx.Client(transport=transport) as client:
+        kiwix_search(client, "http://kiwix.internal:8080", books, "fever")
+    assert len(seen) == 3
+    groups = [request.url.params.get_list("books.name") for request in seen]
+    assert [
+        "mdwiki_en_all_maxi_2025-11",
+        "statpearls_en_all_2026-12",
+    ] in groups
+    assert ["wikipedia_es_medicine_maxi_2026-10"] in groups
+    assert ["ted_mul_medicine_2026-09"] in groups
+    for request in seen:
+        assert request.url.path == "/search"
+
+
+def test_kiwix_search_rejected_group_falls_back_to_per_book():
+    # A 400 for a multi-book group (bad language metadata, book missing
+    # from kiwix's library) degrades to single-book searches; a book kiwix
+    # still refuses is skipped, and kiwix_search does not raise.
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if len(request.url.params.get_list("books.name")) > 1:
+            return httpx.Response(400, content=b"<title>Invalid request</title>")
+        if "refused" in request.url.params["books.name"][0]:
+            return httpx.Response(400, content=b"<title>Invalid request</title>")
+        return httpx.Response(
+            200,
+            content=KIWIX_SEARCH_FIXTURE.read_bytes(),
+            headers={"content-type": "text/html; charset=utf-8"},
+        )
+
+    books = [
+        "mdwiki_en_all_maxi_2025-11",
+        "refused_en_book_2026-12",
+        "medlineplus_en_2026-12",
+    ]
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        hits = kiwix_search(client, "http://kiwix.internal:8080", books, "paracetamol")
+    # 1 group request + 3 per-book retries (the refused book skipped).
+    assert len(seen) == 4
+    assert hits  # results from the books kiwix did accept
+    assert all(hit["url"].startswith("/content/") for hit in hits)
+
+
+def test_kiwix_search_skips_books_kiwix_refuses():
+    # A single-book group that kiwix 400s (e.g. a ZIM with no fulltext
+    # index, like the ted_mul bundles) is skipped — it must not mark the
+    # whole library down.
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "ted_mul" in request.url.params["books.name"][0]:
+            return httpx.Response(400, content=b"<title>Invalid request</title>")
+        return httpx.Response(
+            200,
+            content=KIWIX_SEARCH_FIXTURE.read_bytes(),
+            headers={"content-type": "text/html; charset=utf-8"},
+        )
+
+    books = ["mdwiki_en_all_maxi_2025-11", "ted_mul_medicine_2026-09"]
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        hits = kiwix_search(client, "http://kiwix.internal:8080", books, "paracetamol")
+    assert hits
+    assert all(hit["url"].startswith("/content/") for hit in hits)
+
+
+def test_kiwix_search_limit_maps_to_page_length():
+    seen: list[httpx.Request] = []
+    transport = httpx.MockTransport(search_stub(seen))
+    with httpx.Client(transport=transport) as client:
+        kiwix_search(
+            client, "http://kiwix.internal:8080", SEARCH_BOOKS, "fever", limit=5
+        )
+    assert seen[0].url.params["pageLength"] == "5"
+
+
+def test_kiwix_search_strips_kiwix_origin_from_result_urls():
+    html = (
+        b'<html><body><div class="results"><ul><li>'
+        b'<a href="http://kiwix.internal:8080/content/book/Article">Article</a>'
+        b"<cite>some <b>text</b></cite>"
+        b'<div class="book-title">from Book</div>'
+        b"</li></ul></div></body></html>"
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=html, headers={"content-type": "text/html"})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        hits = kiwix_search(client, "http://kiwix.internal:8080", ["book"], "q")
+    assert hits[0]["url"] == "/content/book/Article"
+
+
+def test_kiwix_search_no_books_or_blank_query_makes_no_request():
+    seen: list[httpx.Request] = []
+    transport = httpx.MockTransport(search_stub(seen))
+    with httpx.Client(transport=transport) as client:
+        assert kiwix_search(client, "http://kiwix.internal:8080", [], "fever") == []
+        assert (
+            kiwix_search(client, "http://kiwix.internal:8080", SEARCH_BOOKS, "  ") == []
+        )
+    # A book-selector-less /search is a 400 upstream — never attempted.
+    assert seen == []
+
+
+def test_kiwix_search_upstream_error_raises_http_error():
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused")
+
+    with (
+        httpx.Client(transport=httpx.MockTransport(handler)) as client,
+        pytest.raises(httpx.HTTPError),
+    ):
+        kiwix_search(client, "http://kiwix.internal:8080", SEARCH_BOOKS, "fever")
+
+
+@pytest.fixture
+def unified_client(db_path):
+    app = create_app(
+        db_path,
+        kiwix_base_url="http://localhost:8080",
+        zim_names=SEARCH_BOOKS,
+        zim_meta=SEARCH_ZIM_META,
+        kiwix_transport=httpx.MockTransport(search_stub()),
+    )
+    return TestClient(app)
+
+
+def test_search_page_renders_formulary_and_library_sections(unified_client):
+    page = unified_client.get("/search", params={"q": "paracetamol", "lang": "en"})
+    assert page.status_code == 200
+    # Formulary FTS section: drug link + name hit.
+    assert f"/drug/{ACETAMINOPHEN_ID}" in page.text
+    assert "acetaminophen" in page.text
+    # Library section: hub-rewritten /content/ URLs, source title, lang badge.
+    assert "/content/mdwiki_en_all_maxi_2025-11/Paracetamol" in page.text
+    assert "MDWiki Medical Encyclopedia" in page.text
+    assert "<b>Paracetamol</b>" in page.text  # highlight markers survive
+    # Formulary hits render before library hits.
+    assert page.text.index("acetaminophen") < page.text.index(
+        "/content/mdwiki_en_all_maxi_2025-11/Paracetamol"
+    )
+
+
+def test_search_page_formulary_snippet_highlight_markers(unified_client):
+    # "liver damage" hits only the warnings section text; the section hit
+    # carries the highlighted snippet and its section link.
+    page = unified_client.get("/search", params={"q": "liver damage", "lang": "en"})
+    assert page.status_code == 200
+    assert "<b>liver</b>" in page.text
+    assert "Warnings" in page.text
+
+
+def test_search_page_is_bilingual(unified_client):
+    es = unified_client.get("/search", params={"q": "paracetamol", "lang": "es"})
+    assert es.status_code == 200
+    assert "paracetamol" in es.text
+    assert "Formulario" in es.text
+    assert "Biblioteca" in es.text
+    # Language toggle preserves the query.
+    match = re.search(r'href="(/search\?[^"]*)"', es.text)
+    assert match, "no language toggle link on the unified search page"
+    toggle = match.group(1).replace("&amp;", "&")
+    assert "lang=en" in toggle
+    assert "q=paracetamol" in toggle
+
+
+def test_search_page_empty_query_renders_landing_without_upstream_call(db_path):
+    seen: list[httpx.Request] = []
+    app = create_app(
+        db_path,
+        kiwix_base_url="http://localhost:8080",
+        zim_names=SEARCH_BOOKS,
+        zim_meta=SEARCH_ZIM_META,
+        kiwix_transport=httpx.MockTransport(search_stub(seen)),
+    )
+    client = TestClient(app)
+    for lang, tip in (("en", "Search medicines"), ("es", "Busque medicamentos")):
+        page = client.get("/search", params={"q": "", "lang": lang})
+        assert page.status_code == 200
+        assert 'action="/search"' in page.text
+        assert tip in page.text
+    assert seen == []  # landing page never touches the upstream
+
+
+def test_search_page_kiwix_down_renders_formulary_with_notice(db_path):
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused")
+
+    app = create_app(
+        db_path,
+        kiwix_base_url="http://localhost:8080",
+        zim_names=SEARCH_BOOKS,
+        zim_meta=SEARCH_ZIM_META,
+        kiwix_transport=httpx.MockTransport(handler),
+    )
+    client = TestClient(app)
+    page = client.get("/search", params={"q": "paracetamol", "lang": "en"})
+    assert page.status_code == 200
+    # Formulary section still renders; the library section degrades to a
+    # plain-language notice instead of an error page.
+    assert f"/drug/{ACETAMINOPHEN_ID}" in page.text
+    assert "library search is unavailable" in page.text
+    assert "/content/mdwiki" not in page.text
+
+    es = client.get("/search", params={"q": "paracetamol", "lang": "es"})
+    assert es.status_code == 200
+    assert "búsqueda en la biblioteca no está disponible" in es.text
+
+
+def test_search_page_kiwix_timeout_renders_formulary_with_notice(db_path):
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("timed out")
+
+    app = create_app(
+        db_path,
+        kiwix_base_url="http://localhost:8080",
+        zim_names=SEARCH_BOOKS,
+        kiwix_transport=httpx.MockTransport(handler),
+    )
+    page = TestClient(app).get("/search", params={"q": "paracetamol", "lang": "en"})
+    assert page.status_code == 200
+    assert f"/drug/{ACETAMINOPHEN_ID}" in page.text
+    assert "library search is unavailable" in page.text
+
+
+def test_search_page_bare_appliance_formulary_only_with_notice(db_path):
+    # Zero-ZIM catalog: no upstream exists to call; the page says so.
+    seen: list[httpx.Request] = []
+    app = create_app(
+        db_path,
+        kiwix_base_url="http://localhost:8080",
+        kiwix_transport=httpx.MockTransport(search_stub(seen)),
+    )
+    client = TestClient(app)
+    page = client.get("/search", params={"q": "paracetamol", "lang": "en"})
+    assert page.status_code == 200
+    assert f"/drug/{ACETAMINOPHEN_ID}" in page.text
+    assert "no offline library installed" in page.text
+    assert seen == []
+
+    es = client.get("/search", params={"q": "paracetamol", "lang": "es"})
+    assert "biblioteca sin conexión instalada" in es.text
+
+
+def test_search_page_hostile_queries_return_200(unified_client):
+    for q in (
+        'AND ( " NEAR',
+        "<script>alert(1)</script>",
+        "%27%20OR%201=1--",
+        "a" * 500,
+        "??? &&& |||",
+        "ñöé 中文",
+    ):
+        page = unified_client.get("/search", params={"q": q, "lang": "en"})
+        assert page.status_code == 200, q
+
+
+def test_search_page_escapes_html_in_formulary_section_text(tmp_path):
+    # Snippet safety (Task 2 review ruling): the FTS snippet is raw source
+    # text + <b> markers; the template must escape everything and restore
+    # only the markers — a <script> in label text must never render as HTML.
+    drugs = [
+        make_drug(
+            name_en="scripttest drug",
+            name_es=None,
+            translation_status="missing-es",
+        )
+    ]
+    labels = [
+        make_label(
+            drug_name="scripttest drug",
+            sections={
+                "warnings": "Severe <script>alert(1)</script> liver damage may occur."
+            },
+        )
+    ]
+    db = tmp_path / "formulary.db"
+    build_formulary_db(drugs, labels, db, SOURCE_VERSIONS)
+    app = create_app(
+        db,
+        kiwix_base_url="http://localhost:8080",
+        zim_names=SEARCH_BOOKS,
+        zim_meta=SEARCH_ZIM_META,
+        kiwix_transport=httpx.MockTransport(search_stub()),
+    )
+    page = TestClient(app).get("/search", params={"q": "liver damage", "lang": "en"})
+    assert page.status_code == 200
+    assert "<b>liver</b>" in page.text  # markers restored
+    assert "&lt;script&gt;" in page.text  # source text escaped
+    assert "<script>" not in page.text
+
+
+def test_search_page_no_external_urls(unified_client):
+    url_re = re.compile(r"https?://[^\s\"'<>]+")
+    for lang in ("en", "es"):
+        page = unified_client.get("/search", params={"q": "paracetamol", "lang": lang})
+        for url in url_re.findall(page.text):
+            host = re.sub(r"^https?://", "", url).split("/")[0].split(":")[0]
+            assert host in {"localhost", "127.0.0.1"}, f"external URL {url}"

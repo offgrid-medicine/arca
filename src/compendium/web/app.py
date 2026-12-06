@@ -9,20 +9,38 @@ is local, and encyclopedia content is served through the hub's own
 client-facing origin). All UI copy lives in :data:`STRINGS`; the medical
 disclaimer renders in both languages on every page, and drug/label pages
 additionally carry the trained-personnel warning.
+
+kiwix cross-ZIM fulltext search is queried server-side at kiwix's
+ROOT-level ``/search`` endpoint (never proxied through ``/content/``).
+Contract verified live against the shipped kiwix-tools 3.8.2 build on
+2026-12-06 (preview VM and a local kiwix-serve over ``data/zims``):
+``/search?pattern=<q>&books.name=<b1>&books.name=<b2>...`` — repeated
+``books.name`` per book, one request per LANGUAGE group (kiwix rejects
+mixed-language multi-ZIM requests; the legacy ``content`` param silently
+searches only the first book). Result markup: result items are
+``div.results > ul > li``, each carrying ``a[href]`` (title; href is
+``/content/<book>/<path>``, occasionally with the kiwix origin prefixed),
+``cite`` (snippet with ``<b>`` highlight markers), ``div.book-title``
+(``from <source title>``) and ``div.informations`` (word count). The
+selector used by :func:`kiwix_search` is ``div.results li``; a recorded
+page lives at ``tests/fixtures/web/kiwix_search_paracetamol.html``.
 """
 
 import json
 import re
 import sqlite3
 from contextlib import closing
+from itertools import zip_longest
 from pathlib import Path
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 
 import httpx
+from bs4 import BeautifulSoup, NavigableString
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from markupsafe import Markup, escape
 
 from compendium.curriculum import (
     Curriculum,
@@ -67,6 +85,10 @@ MAX_INJECT_BYTES = 10 * 1024 * 1024
 # kiwix-serve gets explicit connect/read bounds so a wedged upstream turns
 # into the hub's 502 page instead of a hung request.
 KIWIX_PROXY_TIMEOUT = httpx.Timeout(connect=10.0, read=10.0, write=10.0, pool=10.0)
+
+# The unified search page waits on kiwix inline, so its bound is tighter:
+# a slow upstream degrades to the formulary-only page within 5 seconds.
+KIWIX_SEARCH_TIMEOUT = httpx.Timeout(connect=5.0, read=5.0, write=5.0, pool=5.0)
 
 # Framing/encoding headers describe the upstream hop, not the (possibly
 # re-injected) body the hub sends to the client.
@@ -367,6 +389,52 @@ STRINGS: dict[str, dict[str, str]] = {
         "es": "La enciclopedia sin conexión no respondió. Puede que aún se "
         "esté iniciando; inténtelo de nuevo en un minuto.",
     },
+    "search_title": {"en": "Search", "es": "Buscar"},
+    "search_heading": {
+        "en": "Search the compendium",
+        "es": "Buscar en el compendio",
+    },
+    "unified_search_placeholder": {
+        "en": "Search medicines and the offline library…",
+        "es": "Busque medicamentos y en la biblioteca sin conexión…",
+    },
+    "search_tip_formulary": {
+        "en": "Search medicines by name (English or Spanish) or by symptom "
+        "to find doses and warnings in the formulary.",
+        "es": "Busque medicamentos por nombre (inglés o español) o por "
+        "síntoma para encontrar dosis y advertencias en el formulario.",
+    },
+    "search_tip_library": {
+        "en": "The same box searches the whole offline library — "
+        "encyclopedias, guidelines, and textbooks — full text.",
+        "es": "La misma caja busca en toda la biblioteca sin conexión — "
+        "enciclopedias, guías y libros de texto — en todo el texto.",
+    },
+    "search_formulary_heading": {
+        "en": "Formulary (medicines)",
+        "es": "Formulario (medicamentos)",
+    },
+    "library_results_heading": {
+        "en": "Offline library",
+        "es": "Biblioteca sin conexión",
+    },
+    "no_library_results": {
+        "en": "No matching library articles.",
+        "es": "No hay artículos coincidentes en la biblioteca.",
+    },
+    "library_search_down": {
+        "en": "The offline library search is unavailable right now — only "
+        "formulary results are shown. Try again in a minute.",
+        "es": "La búsqueda en la biblioteca no está disponible en este "
+        "momento; solo se muestran resultados del formulario. Inténtelo de "
+        "nuevo en un minuto.",
+    },
+    "no_library_notice": {
+        "en": "This appliance has no offline library installed — only "
+        "formulary results are shown.",
+        "es": "Este equipo no tiene una biblioteca sin conexión instalada; "
+        "solo se muestran resultados del formulario.",
+    },
 }
 
 
@@ -406,6 +474,31 @@ def _display_name(row: sqlite3.Row, lang: str) -> str:
     if lang == "es" and row["name_es"]:
         return row["name_es"]
     return row["name_en"]
+
+
+def _group_library_hits(
+    hits: list[dict], lang: str, zim_meta: dict[str, dict]
+) -> list[dict]:
+    """Group kiwix hits by source book, in first-appearance order.
+
+    Each group carries the catalog title plus language badge data; catalog
+    entries may be schema v2 (no type/kind) or absent entirely, so every
+    key is tolerated missing (slug as title, name-token language fallback).
+    """
+    groups: dict[str, dict] = {}
+    for hit in hits:
+        group = groups.get(hit["book"])
+        if group is None:
+            meta = zim_meta.get(hit["book"]) or {}
+            group = groups[hit["book"]] = {
+                "book": hit["book"],
+                "title": meta.get("title") or hit["book"],
+                "lang": _zim_language(hit["book"], zim_meta),
+                "marker": _zim_lang_marker(hit["book"], lang, zim_meta),
+                "hits": [],
+            }
+        group["hits"].append(hit)
+    return list(groups.values())
 
 
 def _fts_match_query(q: str) -> str:
@@ -491,13 +584,172 @@ def search_formulary(conn: sqlite3.Connection, q: str, lang: str) -> list[dict]:
     return _search_like(conn, q, lang)
 
 
+def _highlight_markers(node) -> str:
+    """Raw text of a kiwix ``<cite>`` keeping only ``<b>``/``</b>`` markers.
+
+    Produces the same contract as the FTS5 snippet(): raw source text plus
+    highlight markers, nothing else — any other tag kiwix (or a ZIM's
+    article text) puts in the snippet is dropped, its text kept.
+    """
+    parts = []
+    for child in node.children:
+        if isinstance(child, NavigableString):
+            parts.append(str(child))
+        elif getattr(child, "name", None) == "b":
+            parts.append(f"<b>{_highlight_markers(child)}</b>")
+        else:
+            parts.append(_highlight_markers(child))
+    return "".join(parts)
+
+
+def _result_url(href: str) -> str | None:
+    """Rewrite a kiwix result href to the hub's same-origin ``/content/`` path.
+
+    The upstream returns ``/content/<book>/<path>`` hrefs, sometimes with
+    its own origin prefixed; anything that does not resolve to a
+    ``/content/`` path cannot be served through the hub and is dropped.
+    """
+    parts = urlsplit(href)
+    if not parts.path.startswith("/content/"):
+        return None
+    return parts.path + (f"?{parts.query}" if parts.query else "")
+
+
+def _parse_kiwix_results(html: str, limit: int) -> list[dict]:
+    """Parse kiwix ``/search`` HTML (selector verified live — module docstring)."""
+    soup = BeautifulSoup(html, "html.parser")
+    results = []
+    for item in soup.select("div.results li"):
+        link = item.find("a", href=True)
+        if link is None:
+            continue
+        url = _result_url(link["href"])
+        if url is None:
+            continue
+        cite = item.find("cite")
+        results.append(
+            {
+                "title": " ".join(link.get_text().split()),
+                "url": url,
+                "snippet": _highlight_markers(cite) if cite is not None else None,
+                "book": url.split("/")[2],
+            }
+        )
+        if len(results) >= limit:
+            break
+    return results
+
+
+def _language_groups(books: list[str]) -> list[list[str]]:
+    """Group books for kiwix multi-ZIM search requests.
+
+    kiwix's ``/search`` requires every book in one request to share a
+    language, so books are grouped by language. Only the wave-1 name-token
+    convention is consulted here (no catalog access at this layer); books
+    whose language cannot be determined are each searched in their own
+    request, since two unknown-language books may still differ.
+    """
+    groups: dict[str, list[str]] = {}
+    unknown: list[str] = []
+    for book in books:
+        lang = _zim_language(book, {})
+        if lang is None:
+            unknown.append(book)
+        else:
+            groups.setdefault(lang, []).append(book)
+    return [*groups.values(), *([book] for book in unknown)]
+
+
+def _search_group(
+    client: httpx.Client, base_url: str, books: list[str], q: str, limit: int
+) -> list[dict]:
+    """One multi-ZIM ``/search`` request for a same-language book group.
+
+    A 400 for a multi-book group (language metadata wrong, or a book kiwix
+    does not have — kiwix rejects the whole request rather than searching
+    the rest) degrades to per-book searches: a single book can never
+    violate the same-language constraint, and a book kiwix refuses is
+    skipped rather than fatal.
+    """
+    params = (
+        [("pattern", q)]
+        + [("books.name", book) for book in books]
+        + [("pageLength", str(limit))]
+    )
+    response = client.get(f"{base_url}/search", params=params)
+    if response.status_code == 400 and len(books) > 1:
+        results = []
+        for book in books:
+            try:
+                results.extend(_search_group(client, base_url, [book], q, limit))
+            except httpx.HTTPStatusError:
+                continue
+        return results
+    response.raise_for_status()
+    return _parse_kiwix_results(response.text, limit)
+
+
+def kiwix_search(
+    client: httpx.Client, base_url: str, books: list[str], q: str, *, limit: int = 30
+) -> list[dict]:
+    """Cross-ZIM fulltext search via kiwix's root-level ``/search``.
+
+    Live-verified contract (kiwix-tools 3.8.2 / libkiwix 14.2.0, the
+    shipped appliance build): ``/search?pattern=<q>&books.name=<b1>&
+    books.name=<b2>...`` — repeated ``books.name`` per book. The legacy
+    ``content`` param is single-ZIM only (kiwix silently searches just the
+    FIRST one — the spike-pinned repeated-``content`` contract does not
+    actually fan in), no book selector at all is a 400, and every book in
+    one request must share a language, so books fan out as one request per
+    language group (``_language_groups``).
+
+    Results are parsed into ``{title, url, snippet, book}`` dicts with URLs
+    rewritten to hub-servable ``/content/...`` paths, then interleaved
+    round-robin across language groups (no relevance scores exist to merge
+    on, and neither language should dominate the first page) and capped at
+    ``limit``. An empty book set or blank query returns ``[]`` without a
+    request. Transport failures and 5xx propagate as ``httpx.HTTPError`` —
+    the route turns that into the ``kiwix_down`` degradation.
+    """
+    if not books or not q.strip():
+        return []
+    base_url = base_url.rstrip("/")
+    per_group = []
+    for group in _language_groups(books):
+        try:
+            per_group.append(_search_group(client, base_url, group, q, limit))
+        except httpx.HTTPStatusError as exc:
+            # A 400 means kiwix refused this book/group (e.g. no fulltext
+            # index in the ZIM) — skip it; the rest of the library still
+            # answers. Transport errors and 5xx mean kiwix itself is
+            # unhealthy and propagate to the route's kiwix_down posture.
+            if exc.response.status_code == 400:
+                continue
+            raise
+    merged: list[dict] = []
+    for interleaved in zip_longest(*per_group):
+        merged.extend(hit for hit in interleaved if hit is not None)
+    return merged[:limit]
+
+
+def _snippet_html(raw: str) -> Markup:
+    """Render a raw-text-plus-``<b>``-markers snippet as safe HTML.
+
+    Everything is HTML-escaped first, then only the two highlight marker
+    tags are restored — source text containing ``<script>`` (or any other
+    markup) can never reach the page as live HTML.
+    """
+    escaped = str(escape(raw))
+    return Markup(escaped.replace("&lt;b&gt;", "<b>").replace("&lt;/b&gt;", "</b>"))
+
+
 def create_app(
     db_path: Path,
     kiwix_base_url: str = "http://localhost:8080",
     zim_names: list[str] | None = None,
     zim_meta: dict[str, dict] | None = None,
     curriculum_path: Path | None = None,
-    kiwix_transport: httpx.AsyncBaseTransport | None = None,
+    kiwix_transport: httpx.AsyncBaseTransport | httpx.BaseTransport | None = None,
 ) -> FastAPI:
     app = FastAPI(title="compendium-hub")
     db_path = Path(db_path)
@@ -524,6 +776,9 @@ def create_app(
             validate_curriculum(curriculum, known_zims)
     package_dir = Path(__file__).parent
     templates = Jinja2Templates(directory=package_dir / "templates")
+    # Snippets (formulary FTS and kiwix) are raw text + <b> markers; the
+    # filter escapes everything and restores only the markers.
+    templates.env.filters["highlight"] = _snippet_html
     app.mount(
         "/static",
         StaticFiles(directory=package_dir / "static"),
@@ -702,6 +957,51 @@ def create_app(
             }
         )
         return templates.TemplateResponse(request, "search.html", context)
+
+    @app.get("/search", response_class=HTMLResponse)
+    def unified_search(request: Request, q: str = "", lang: str = "en"):
+        """Unified search: formulary FTS5 first, cross-ZIM library second.
+
+        Degradation posture: an empty q renders the search landing page;
+        an unreachable/timing-out kiwix (or a bare appliance with no ZIM
+        catalog) still renders the formulary section plus a plain-language
+        notice — never an error page.
+        """
+        lang = _clamp_lang(lang)
+        formulary_hits: list[dict] = []
+        library_groups: list[dict] = []
+        kiwix_down = False
+        with closing(connect()) as conn:
+            if q.strip():
+                formulary_hits = search_formulary(conn, q, lang)
+            context = base_context(conn, lang)
+        for hit in formulary_hits:
+            if hit["section"]:
+                hit["section_label"] = STRINGS.get(f"section_{hit['section']}", {}).get(
+                    lang, hit["section"].replace("_", " ")
+                )
+        if q.strip() and zim_names:
+            try:
+                with httpx.Client(
+                    timeout=KIWIX_SEARCH_TIMEOUT, transport=kiwix_transport
+                ) as client:
+                    hits = kiwix_search(client, kiwix_base_url, zim_names, q)
+            except httpx.HTTPError:
+                kiwix_down = True
+                hits = []
+            library_groups = _group_library_hits(hits, lang, zim_meta)
+        context.update(
+            {
+                "request": request,
+                "q": q,
+                "formulary_hits": formulary_hits,
+                "library_groups": library_groups,
+                "kiwix_down": kiwix_down,
+                "has_library": bool(zim_names),
+                "toggle_url": f"/search?lang={_other_lang(lang)}&q={quote(q, safe='')}",
+            }
+        )
+        return templates.TemplateResponse(request, "unified_search.html", context)
 
     @app.get("/api/drugs")
     def api_drugs(q: str = "", lang: str = "en"):

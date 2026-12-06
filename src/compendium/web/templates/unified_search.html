@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}{{ t('search_title') }} — {{ t('site_title') }}{% endblock %}
+{% block content %}
+<h2>{{ t('search_heading') }}</h2>
+<form method="get" action="/search" class="search-form">
+  <input type="hidden" name="lang" value="{{ lang }}">
+  <input type="search" name="q" value="{{ q }}" placeholder="{{ t('unified_search_placeholder') }}">
+  <button type="submit">{{ t('search_button') }}</button>
+</form>
+{% if not q.strip() %}
+<section class="search-tips">
+  <p>{{ t('search_tip_formulary') }}</p>
+  <p>{{ t('search_tip_library') }}</p>
+</section>
+{% else %}
+<section class="search-results-formulary">
+  <h3>{{ t('search_formulary_heading') }}</h3>
+  {% if formulary_hits %}
+  <ul class="drug-results">
+    {% for hit in formulary_hits %}
+    <li>
+      <a href="/drug/{{ hit.id }}?lang={{ lang }}">{{ hit.name }}</a>
+      <span class="badge badge-{{ hit.translation_status }}">
+        {{- t('badge_' + hit.translation_status | replace('-', '_')) -}}
+      </span>
+      {% if hit.section %}
+      <span class="section-name">{{ hit.section_label }}</span>
+      <p class="snippet">{{ hit.snippet | highlight }}</p>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="no-results">{{ t('no_results') }}</p>
+  {% endif %}
+</section>
+<section class="search-results-library">
+  <h3>{{ t('library_results_heading') }}</h3>
+  {% if not has_library %}
+  <p class="library-notice">{{ t('no_library_notice') }}</p>
+  {% elif kiwix_down %}
+  <p class="library-notice">{{ t('library_search_down') }}</p>
+  {% elif library_groups %}
+    {% for group in library_groups %}
+    <h4 class="library-source">
+      {{ group.title }}
+      {%- if group.lang %} <span class="badge badge-lang">{{ group.lang | upper }}</span>{% endif %}
+      {%- if group.marker %} <span class="lang-marker">{{ group.marker }}</span>{% endif %}
+    </h4>
+    <ul class="library-results">
+      {% for hit in group.hits %}
+      <li>
+        <a href="{{ hit.url }}{{ '&' if '?' in hit.url else '?' }}lang={{ lang }}">{{ hit.title }}</a>
+        {% if hit.snippet %}
+        <p class="snippet">{{ hit.snippet | highlight }}</p>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% endfor %}
+  {% else %}
+  <p class="no-results">{{ t('no_library_results') }}</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

@@ -209,3 +209,35 @@ a {
 .site-footer .disclaimer p {
   font-style: italic;
 }
+
+.library-results {
+  list-style: none;
+  padding: 0;
+}
+
+.library-results li {
+  padding: 0.4rem 0;
+  border-bottom: 1px solid #e0e0e0;
+}
+
+.snippet {
+  margin: 0.2rem 0 0.3rem;
+  font-size: 0.9rem;
+  color: #444;
+}
+
+.library-notice {
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  border-radius: 4px;
+  padding: 0.5rem 0.75rem;
+}
+
+.badge-lang {
+  background: #e2e3f0;
+  color: #334;
+}
+
+.search-tips p {
+  max-width: 40rem;
+}
