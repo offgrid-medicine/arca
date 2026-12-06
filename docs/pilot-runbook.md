@@ -136,7 +136,8 @@ The script downloads Raspberry Pi OS Lite (arm64, pinned, checksum-verified),
 cannot fit), installs the pinned kiwix-tools release (arm64, sha256-pinned)
 and the compendium wheel into a venv inside the image via qemu chroot, copies
 `formulary.db` + `zims/*.zim` into `/opt/compendium/`, builds the kiwix
-`library.xml`, and enables the `kiwix-serve` (:8080) and `compendium-hub`
+`library.xml`, and enables the `kiwix-serve` (:8080, localhost only —
+reached through the hub's `/content/` proxy) and `compendium-hub`
 (:80) systemd units. It refuses to ship Hesperian content (license gate) and
 verifies `kiwix-serve --version` inside the image before finishing.
 
@@ -156,23 +157,25 @@ image/smoke-test.sh compendium.local     # or the unit's IP
 ```
 
 Checks: hub home page (port 80), hub drug search API
-(`/api/drugs?q=paracetamol` must actually find paracetamol), kiwix home
-page (port 8080), the kiwix viewer page (`:8080/viewer` — the target of
-the hub's encyclopedia links), and one real Wikipedia article
+(`/api/drugs?q=paracetamol` must actually find paracetamol), and one real
+Wikipedia article fetched **through the hub's `/content/` proxy**
 (`/content/wikipedia_en_medicine_maxi_2026-10/Paracetamol` —
 namespace-less path; kiwix-serve 3.x / libzim 9 stores articles without
-the old `/A/` prefix). All five must pass before the unit ships.
+the old `/A/` prefix), including that the injected hub top bar is present
+in the response. kiwix-serve itself binds localhost on the appliance, so
+the proxy is the only reading path. All checks must pass before the unit
+ships.
 
 ## 4. Handing a unit to a clinic
 
 1. Run the smoke test against the unit on your bench LAN — all checks
    must pass.
-2. In a browser, open the hub and **click one hub→Wikipedia link** (any
-   tier card's "Open the medical encyclopedia"): it must land on a working
-   kiwix viewer. This exercises the `COMPENDIUM_HOST` base URL the way a
-   clinic user will; if it fails, set the host override (see
-   `image/README.md`: create `compendium-host.conf` on the SD card's boot
-   partition — no shell access needed).
+2. In a browser, open the hub and **click one hub→Wikipedia link**: it
+   must land on a working article inside the wrapped reading view (hub top
+   bar on top, relative assets loading). Library links are same-origin
+   `/content/…` URLs served by the hub's proxy to the localhost-bound
+   kiwix-serve, so they work from any client that can reach the hub — no
+   per-site host override exists anymore.
 3. Label the unit with its hostname (`compendium`) and the bundle build
    date (from `data/bundle-manifest.json` / the db `meta.built_at`).
 4. At the clinic: plug into power and the clinic LAN (or a standalone
@@ -470,11 +473,11 @@ Then, from the host:
 
 ```bash
 # browse the appliance
-#   hub:          http://localhost:8081
-#   kiwix direct: http://localhost:8080
+#   hub:          http://localhost:8081   (kiwix content at /content/…)
+#   (kiwix-serve binds the guest's loopback — debug it over ssh)
 
-# smoke test — the same five checks as §3, through the localhost forwards
-HUB_PORT=8081 KIWIX_PORT=8080 image/smoke-test.sh 127.0.0.1
+# smoke test — the same checks as §3, through the localhost forward
+HUB_PORT=8081 image/smoke-test.sh 127.0.0.1
 
 # shut the VM down
 image/build-vm.sh --stop
@@ -486,8 +489,11 @@ overlay at `data/vm/arca-vm.qcow2` (40 GiB — `VM_DISK_SIZE` — sized for
 the ~20 GiB of wave-2 ZIMs plus packages and logs; cloud-init grows the
 rootfs to fill it on first boot), generates an ed25519 ssh keypair at
 `data/vm/ssh_key`, renders a cloud-init seed, and boots headless with
-localhost-only forwards: `2222→22` (ssh), `8080→8080` (kiwix-serve),
-`8081→80` (hub). It prints the exact ssh command at the end
+localhost-only forwards: `2222→22` (ssh), `8081→80` (hub). kiwix-serve
+binds the guest's loopback (the hub's `/content/` proxy is the only
+reading path), so there is deliberately no 8080 forward — debug kiwix by
+ssh-ing in and curling `http://127.0.0.1:8080/` inside the guest. It
+prints the exact ssh command at the end
 (`arca@127.0.0.1 -p 2222` with the generated key). All artifacts live
 under `data/vm/` (gitignored).
 
@@ -502,7 +508,8 @@ image and kiwix tarball are cached, so only provisioning re-runs.
 **Re-provisioning is idempotent and fast.** `provision-vm.sh` gates on
 `cloud-init status --wait`, skips re-copying content the guest already
 has (the ~20 GiB of wave-2 ZIMs are compared by size), reinstalls the
-wheel, restarts both services, and health-checks them on 8080/8081.
+wheel, restarts both services, and health-checks the hub and its
+`/content/` proxy chain on 8081.
 Re-running it after a wheel rebuild or unit edit takes seconds (~8 s
 when nothing changed) — that is the iteration loop, no rebuild needed.
 
@@ -527,20 +534,17 @@ qemu-img convert -O qcow2 data/vm/arca-vm.qcow2 arca-appliance.qcow2
 Save as `run-vm.sh` next to the exported disk and run it:
 
 ```bash
-qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 4096 -display none -drive file=arca-appliance.qcow2,if=virtio,format=qcow2 -netdev user,id=net0,hostfwd=tcp::8081-:80,hostfwd=tcp::8080-:8080 -device virtio-net-pci,netdev=net0
+qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 4096 -display none -drive file=arca-appliance.qcow2,if=virtio,format=qcow2 -netdev user,id=net0,hostfwd=tcp::8081-:80 -device virtio-net-pci,netdev=net0
 ```
 
 - `-enable-kvm` is strongly recommended; it runs without KVM but very
   slowly (drop `-enable-kvm -cpu host` on a target with no KVM).
-- These forwards bind all interfaces, so other machines on the LAN
-  browse `http://<host-ip>:8081/`. When clients are remote, point the
-  hub's encyclopedia links at that address: edit
-  `/etc/systemd/system/compendium-hub.service.d/compendium-host.conf`
-  inside the guest (`COMPENDIUM_HOST=<host-ip>`) and
-  `sudo systemctl restart compendium-hub`. (Browsing from the same
-  machine needs no change — the guest drop-in already sets `localhost`.)
+- The forward binds all interfaces, so other machines on the LAN browse
+  `http://<host-ip>:8081/`. Library links are same-origin `/content/…`
+  URLs served by the hub's proxy, so remote clients need no extra
+  configuration.
 - Verify with the smoke test against the host's address:
-  `HUB_PORT=8081 KIWIX_PORT=8080 image/smoke-test.sh <host-ip>`.
+  `HUB_PORT=8081 image/smoke-test.sh <host-ip>`.
 
 ## 9. Wave-1 library: coverage, licenses, and preserved sources
 

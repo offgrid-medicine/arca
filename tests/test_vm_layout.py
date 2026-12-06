@@ -11,8 +11,12 @@ the VM layout:
 
 Host port forwards (user-mode networking, localhost only):
     127.0.0.1:2222 -> guest 22   (ssh)
-    127.0.0.1:8080 -> guest 8080 (kiwix-serve)
     127.0.0.1:8081 -> guest 80   (hub)
+
+kiwix-serve binds the guest's loopback (the hub's /content/ proxy is the
+only reading path), so there is deliberately NO 8080 forward — a slirp
+forward targets the guest's external address, which refuses; debug kiwix
+over ssh instead.
 """
 
 import os
@@ -100,13 +104,15 @@ def test_build_vm_pins_and_verifies_sha256():
     assert text.count("sha256sum -c") >= 2
 
 
-def test_build_vm_hostfwd_triple_and_boot_shape():
+def test_build_vm_hostfwd_and_boot_shape():
     text = BUILD_VM.read_text(encoding="utf-8")
 
-    # Localhost-only user-mode forwards: ssh, kiwix-serve, hub.
+    # Localhost-only user-mode forwards: ssh and the hub. kiwix-serve
+    # binds the guest's loopback, so no 8080 forward can work (slirp
+    # forwards to the guest's external address, which refuses).
     assert "hostfwd=tcp:127.0.0.1:2222-:22" in text
-    assert "hostfwd=tcp:127.0.0.1:8080-:8080" in text
     assert "hostfwd=tcp:127.0.0.1:8081-:80" in text
+    assert "hostfwd=tcp:127.0.0.1:8080-:8080" not in text
 
     # Headless, KVM-accelerated, 2 vCPU / 4 GiB.
     assert "-enable-kvm" in text or "accel=kvm" in text
@@ -194,16 +200,17 @@ def test_cloud_init_templates_create_arca_user():
     assert "local-hostname" in meta_data
 
 
-def test_smoke_test_honors_port_overrides_with_same_defaults():
+def test_smoke_test_honors_hub_port_override():
     text = SMOKE_TEST.read_text(encoding="utf-8")
 
-    # Overridable ports, defaulting to the on-appliance layout (hub 80,
-    # kiwix-serve 8080) so existing behavior is unchanged.
+    # Overridable hub port, defaulting to the on-appliance layout (hub 80)
+    # so existing behavior is unchanged.
     assert 'HUB_PORT="${HUB_PORT:-80}"' in text
-    assert 'KIWIX_PORT="${KIWIX_PORT:-8080}"' in text
-    # The override values are actually used to build the request URLs.
+    # The override value is actually used to build the request URLs.
     assert "${HUB_PORT}" in text.split('HUB_PORT="${HUB_PORT:-80}"', 1)[1]
-    assert "${KIWIX_PORT}" in text.split('KIWIX_PORT="${KIWIX_PORT:-8080}"', 1)[1]
+    # kiwix-serve is localhost-bound: no direct kiwix checks or port
+    # override survive — content is reached through the hub's proxy.
+    assert "KIWIX_PORT" not in text
 
 
 # --- Task 2: provisioning + guest installer ---------------------------------
@@ -378,22 +385,26 @@ def test_install_in_guest_layout_matches_units():
     assert "kiwix-manage" in norm and " add " in norm
 
 
-def test_unit_reconciliation_via_dropin_not_unit_edits():
-    # The Pi units stay untouched (test_image_layout.py pins them); the VM
-    # adapts them with a drop-in that overrides COMPENDIUM_HOST so the hub's
-    # kiwix links resolve from the operator's browser on the host.
-    text = INSTALL_IN_GUEST.read_text(encoding="utf-8")
-
+def test_unit_reconciliation_no_dropin_needed_with_loopback_proxy():
+    # The hub's library links are same-origin /content/ URLs served by its
+    # own proxy (the kiwix base URL is the loopback proxy target), so the
+    # VM needs NO COMPENDIUM_HOST drop-in: the Pi units install verbatim.
     hub_unit = HUB_UNIT.read_text(encoding="utf-8")
-    assert "Environment=COMPENDIUM_HOST=compendium.local" in hub_unit, (
-        "hub unit's Pi default must remain untouched"
+    assert "COMPENDIUM_HOST" not in hub_unit, (
+        "COMPENDIUM_HOST is dead: client-facing kiwix links are same-origin"
     )
-    # Optional Pi bootfs override must be '-'-prefixed (absent on Debian).
-    assert "EnvironmentFile=-/boot/firmware/" in hub_unit
 
-    # The drop-in: compendium-hub.service.d/*.conf setting localhost.
-    assert "compendium-hub.service.d" in text
-    assert "COMPENDIUM_HOST=localhost" in text
+    text = INSTALL_IN_GUEST.read_text(encoding="utf-8")
+    assert "Environment=COMPENDIUM_HOST" not in text
+    assert "cat >/etc/systemd/system/compendium-hub.service.d" not in text, (
+        "the guest installer must not write the COMPENDIUM_HOST drop-in"
+    )
+    # ...and re-provisioning converges: a drop-in left by an earlier
+    # provision is removed.
+    assert (
+        "rm -f /etc/systemd/system/compendium-hub.service.d/compendium-host.conf"
+        in text
+    )
 
     # Both units are installed, enabled, and (re)started.
     assert "/etc/systemd/system" in text
@@ -405,8 +416,10 @@ def test_unit_reconciliation_via_dropin_not_unit_edits():
 def test_provision_vm_final_health_check_on_forwarded_ports():
     text = PROVISION_VM.read_text(encoding="utf-8")
     # After the guest installer finishes, the host-side script confirms the
-    # services answer through the localhost forwards.
-    assert "8080" in text and "8081" in text
+    # hub answers through the localhost forward AND that the /content/
+    # proxy chain (hub -> loopback kiwix) serves a real article.
+    assert "8081" in text
+    assert "/content/" in text
     assert "curl" in text
 
 
@@ -514,9 +527,9 @@ def test_runbook_documents_vm_workflow():
     assert "8081" in text
     assert "--stop" in text
 
-    # The smoke test is run against the localhost forwards with port
-    # overrides, exactly as build-vm.sh prints it.
-    assert "HUB_PORT=8081 KIWIX_PORT=8080" in text
+    # The smoke test is run against the localhost forward with the hub
+    # port override, exactly as build-vm.sh prints it.
+    assert "HUB_PORT=8081" in text
 
     # The content dir contract: pipeline layout (formulary.db + zims/).
     assert "--content-dir" in text

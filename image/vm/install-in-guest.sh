@@ -23,9 +23,9 @@
 # Debian 12 ships Python 3.11 but the compendium wheel requires >=3.12, so
 # the venv uses a uv-managed CPython 3.12 under /opt/compendium/python (uv
 # verifies its own python downloads; the uv tarball itself is pinned below).
-# The Pi systemd units are installed verbatim; the VM-only difference
-# (COMPENDIUM_HOST=localhost, since the operator browses from the host
-# through the port forward) is a drop-in, not a unit edit.
+# The Pi systemd units are installed verbatim: the hub's kiwix links are
+# same-origin /content/ URLs proxied to the localhost-bound kiwix-serve, so
+# the VM needs no unit reconciliation at all.
 
 set -euo pipefail
 
@@ -281,7 +281,7 @@ EOF
 
 install_units() {
     local payload="$1"
-    log "installing systemd units (Pi units verbatim + VM drop-in)"
+    log "installing systemd units (Pi units verbatim)"
     install -m 0644 "${payload}/kiwix-serve.service" \
         "${payload}/compendium-hub.service" \
         "${payload}/arca-update.service" \
@@ -294,15 +294,12 @@ install_units() {
     install -m 0644 -D "${payload}/50-arca-update.rules" \
         /etc/polkit-1/rules.d/50-arca-update.rules
 
-    # VM reconciliation: the hub's kiwix links must resolve from the
-    # operator's browser on the HOST (via the 8080 forward), not from a LAN
-    # client — so COMPENDIUM_HOST=localhost here. Drop-in, not a unit edit:
-    # the Pi units keep their mDNS default for real appliances.
-    mkdir -p /etc/systemd/system/compendium-hub.service.d
-    cat >/etc/systemd/system/compendium-hub.service.d/compendium-host.conf <<'EOF'
-[Service]
-Environment=COMPENDIUM_HOST=localhost
-EOF
+    # Re-provisioning must converge units installed by earlier runs: drop
+    # the pre-proxy COMPENDIUM_HOST drop-in if a previous provision left
+    # one behind (the hub's kiwix links are same-origin /content/ now, so
+    # the override is dead configuration).
+    rm -f /etc/systemd/system/compendium-hub.service.d/compendium-host.conf
+    rmdir /etc/systemd/system/compendium-hub.service.d 2>/dev/null || true
 
     systemctl daemon-reload
     systemctl enable kiwix-serve.service compendium-hub.service arca-update.timer

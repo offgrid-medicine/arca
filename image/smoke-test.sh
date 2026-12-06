@@ -4,10 +4,13 @@
 # Usage: smoke-test.sh <host>
 #   <host>  appliance hostname or IP, e.g. compendium.local or 192.168.1.50
 #
-# Checks the hub (port 80) and kiwix-serve (port 8080), including one real
-# Wikipedia article. Exits non-zero if any check fails.
-# Set HUB_PORT / KIWIX_PORT to override the ports (e.g. for the x86 VM's
-# localhost forwards); the defaults match the on-appliance layout.
+# kiwix-serve binds localhost on the appliance; the hub's /content/ reverse
+# proxy is the only reading path, so every content check below goes THROUGH
+# the hub. Checks the hub home page, the drug search API, and one real
+# Wikipedia article through the proxy (including the injected hub top bar).
+# Exits non-zero if any check fails.
+# Set HUB_PORT to override the port (e.g. 8081 for the x86 VM's localhost
+# forward); the default matches the on-appliance layout.
 
 set -uo pipefail
 
@@ -17,25 +20,17 @@ if [[ -z "${HOST}" ]]; then
     exit 2
 fi
 
-# Optional port overrides: the x86 VM (image/build-vm.sh) forwards the hub
-# and kiwix-serve to different localhost ports (8081/8080). Defaults are the
-# on-appliance layout: hub on 80, kiwix-serve on 8080.
+# Optional port override: the x86 VM (image/build-vm.sh) forwards the hub
+# to 127.0.0.1:8081. The default is the on-appliance layout: hub on 80.
 HUB_PORT="${HUB_PORT:-80}"
-KIWIX_PORT="${KIWIX_PORT:-8080}"
 
 HUB_URL="http://${HOST}/"
-KIWIX_URL="http://${HOST}:8080/"
-KIWIX_VIEWER_URL="http://${HOST}:8080/viewer"
-ARTICLE_URL="http://${HOST}:8080/content/wikipedia_en_medicine_maxi_2026-10/Paracetamol"
 API_URL="http://${HOST}/api/drugs?q=paracetamol"
+ARTICLE_URL="http://${HOST}/content/wikipedia_en_medicine_maxi_2026-10/Paracetamol"
 if [[ "${HUB_PORT}" != "80" ]]; then
     HUB_URL="http://${HOST}:${HUB_PORT}/"
     API_URL="http://${HOST}:${HUB_PORT}/api/drugs?q=paracetamol"
-fi
-if [[ "${KIWIX_PORT}" != "8080" ]]; then
-    KIWIX_URL="http://${HOST}:${KIWIX_PORT}/"
-    KIWIX_VIEWER_URL="http://${HOST}:${KIWIX_PORT}/viewer"
-    ARTICLE_URL="http://${HOST}:${KIWIX_PORT}/content/wikipedia_en_medicine_maxi_2026-10/Paracetamol"
+    ARTICLE_URL="http://${HOST}:${HUB_PORT}/content/wikipedia_en_medicine_maxi_2026-10/Paracetamol"
 fi
 
 failures=0
@@ -51,17 +46,31 @@ check() {
 }
 
 check "hub home page (port ${HUB_PORT})" "${HUB_URL}"
-check "kiwix home page (port ${KIWIX_PORT})" "${KIWIX_URL}"
-# The hub's encyclopedia cards link to /viewer#<zimname>; prove the viewer
-# page itself exists (the fragment is resolved client-side).
-check "kiwix viewer page (hub link target)" "${KIWIX_VIEWER_URL}"
-check "wikipedia article (Paracetamol, en)" "${ARTICLE_URL}"
 
 # The drug search API must answer AND actually find paracetamol.
 if curl -fsS --max-time 20 "${API_URL}" | grep -qi paracetamol; then
     echo "ok    hub drug search API (paracetamol)"
 else
     echo "FAIL  hub drug search API (paracetamol)  (${API_URL})" >&2
+    failures=$((failures + 1))
+fi
+
+# One real Wikipedia article THROUGH the hub's /content/ proxy (kiwix-serve
+# itself is localhost-bound and not reachable from here). kiwix-serve 3.x
+# serves namespace-less paths: the article is "Paracetamol", not
+# "A/Paracetamol".
+if article="$(curl -fsS --max-time 20 "${ARTICLE_URL}")"; then
+    echo "ok    wikipedia article via /content/ proxy (Paracetamol, en)"
+    # The proxied page must carry the injected hub top bar — proof the
+    # appliance serves the wrapped reading view, not bare kiwix HTML.
+    if grep -q 'id="arca-topbar"' <<<"${article}"; then
+        echo "ok    hub top bar injected into the proxied article"
+    else
+        echo "FAIL  hub top bar injected into the proxied article  (${ARTICLE_URL})" >&2
+        failures=$((failures + 1))
+    fi
+else
+    echo "FAIL  wikipedia article via /content/ proxy (Paracetamol, en)  (${ARTICLE_URL})" >&2
     failures=$((failures + 1))
 fi
 

@@ -26,8 +26,10 @@
 # provisioning any earlier races it.
 #
 # After provisioning, on the host:
-#   kiwix-serve  http://127.0.0.1:8080
-#   hub          http://127.0.0.1:8081   (browse here)
+#   hub          http://127.0.0.1:8081   (browse here; kiwix content is
+#                                         served through its /content/ proxy)
+# kiwix-serve binds the guest's loopback; debug it over ssh
+# (curl http://127.0.0.1:8080/ inside the guest).
 
 set -euo pipefail
 
@@ -248,34 +250,37 @@ verify_services() {
         return
     fi
     # The installer restarts the units; give them a bounded window to bind,
-    # then prove both answer through the localhost forwards.
+    # then prove the hub answers through the localhost forward AND that the
+    # /content/ proxy chain (hub -> loopback kiwix) serves a real article.
     local max_attempts=30 attempt
     for attempt in $(seq 1 "${max_attempts}"); do
-        if curl -fsS -o /dev/null --max-time 5 "http://127.0.0.1:8080/" 2>/dev/null &&
-            curl -fsS -o /dev/null --max-time 5 "http://127.0.0.1:8081/" 2>/dev/null; then
-            log "kiwix-serve (8080) and hub (8081) both answer on 127.0.0.1"
+        if curl -fsS -o /dev/null --max-time 5 "http://127.0.0.1:8081/" 2>/dev/null &&
+            curl -fsS -o /dev/null --max-time 10 \
+                "http://127.0.0.1:8081/content/wikipedia_en_medicine_maxi_2026-10/Paracetamol" \
+                2>/dev/null; then
+            log "hub (8081) answers on 127.0.0.1 and serves kiwix via /content/"
             return
         fi
         sleep 2
     done
-    die "services did not answer on 127.0.0.1:8080/8081 — check: ssh -i ${SSH_KEY} -p ${SSH_PORT} ${SSH_TARGET} 'systemctl status kiwix-serve compendium-hub'"
+    die "hub did not answer on 127.0.0.1:8081 (or the /content/ proxy failed) — check: ssh -i ${SSH_KEY} -p ${SSH_PORT} ${SSH_TARGET} 'systemctl status kiwix-serve compendium-hub'"
 }
 
 verify_bare() {
     # Bare sanity instead of content smoke: kiwix-serve answers with its
-    # (empty) catalog, the hub unit is up, and the updater CLI — the
-    # appliance's way to fill itself — loads. The hub's pages need
-    # formulary.db, so they are NOT curled here; they come alive with the
-    # first `compendium.updates apply`.
+    # (empty) catalog on the guest's loopback, the hub unit is up, and the
+    # updater CLI — the appliance's way to fill itself — loads. The hub's
+    # pages need formulary.db, so they are NOT curled here; they come alive
+    # with the first `compendium.updates apply`.
     local max_attempts=30 attempt
     for attempt in $(seq 1 "${max_attempts}"); do
-        if curl -fsS -o /dev/null --max-time 5 "http://127.0.0.1:8080/" 2>/dev/null; then
+        if guest_ssh "curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:8080/" 2>/dev/null; then
             break
         fi
         sleep 2
     done
-    curl -fsS -o /dev/null --max-time 5 "http://127.0.0.1:8080/" ||
-        die "kiwix-serve did not answer on 127.0.0.1:8080 — check: ssh -i ${SSH_KEY} -p ${SSH_PORT} ${SSH_TARGET} 'systemctl status kiwix-serve'"
+    guest_ssh "curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:8080/" ||
+        die "kiwix-serve did not answer on the guest's loopback (8080) — check: ssh -i ${SSH_KEY} -p ${SSH_PORT} ${SSH_TARGET} 'systemctl status kiwix-serve'"
     guest_ssh "systemctl is-active --quiet kiwix-serve compendium-hub" ||
         die "kiwix-serve/compendium-hub not active in the guest"
     guest_ssh "/opt/compendium/venv/bin/python -m compendium.updates check --help" \
@@ -315,7 +320,7 @@ main() {
         log "done — fill the appliance: ssh in and 'sudo systemctl start arca-update.service'"
         log "(or let the daily arca-update.timer do it once the appliance is online)"
     else
-        log "done — full check: HUB_PORT=8081 KIWIX_PORT=8080 ${SCRIPT_DIR}/smoke-test.sh 127.0.0.1"
+        log "done — full check: HUB_PORT=8081 ${SCRIPT_DIR}/smoke-test.sh 127.0.0.1"
         log "browse the appliance: http://127.0.0.1:8081"
     fi
 }

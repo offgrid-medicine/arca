@@ -7,19 +7,11 @@ Wants=kiwix-serve.service
 Type=simple
 User=compendium
 Group=compendium
-# The hub links to kiwix-serve; those links are opened in LAN CLIENTS'
-# browsers, so the base URL must resolve from the clients, not from the Pi
-# (localhost would point at the client machine). Default: the appliance's
-# mDNS name, set by build-image.sh.
-Environment=COMPENDIUM_HOST=compendium.local
-# If mDNS does not work on your LAN, override the host WITHOUT shell
-# access: put the SD card in any computer and create the file
-# compendium-host.conf on its boot partition (the FAT "bootfs" volume):
-#   COMPENDIUM_HOST=192.168.1.50
-# The file is optional (the '-' prefix); values here override the default
-# above. Use a DHCP reservation or static IP so the address doesn't change.
-EnvironmentFile=-/boot/firmware/compendium-host.conf
-ExecStart=/opt/compendium/venv/bin/python -m compendium.web --db /opt/compendium/formulary.db --port 80 --host 0.0.0.0 --kiwix-base-url http://${COMPENDIUM_HOST}:8080 --zims-dir /opt/compendium/zims --curriculum /opt/compendium/curriculum.yaml
+# The hub reverse-proxies kiwix-serve at /content/ — that proxy is the only
+# reading path (kiwix-serve binds localhost), so the base URL is the
+# server-side loopback target, identical on Pi and VM. Client-facing links
+# are same-origin /content/ URLs; no per-site host override is needed.
+ExecStart=/opt/compendium/venv/bin/python -m compendium.web --db /opt/compendium/formulary.db --port 80 --host 0.0.0.0 --kiwix-base-url http://127.0.0.1:8080 --zims-dir /opt/compendium/zims --curriculum /opt/compendium/curriculum.yaml
 Restart=on-failure
 # Bind port 80 without running as root.
 AmbientCapabilities=CAP_NET_BIND_SERVICE

@@ -5,11 +5,13 @@ import sqlite3
 import sys
 from pathlib import Path
 
+import httpx
 import pytest
 import uvicorn
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+import compendium.web.app as web_app_module
 from compendium.dailymed import LabelDoc
 from compendium.db import build_formulary_db
 from compendium.eml import FormularyDrug
@@ -131,10 +133,10 @@ def test_hub_lists_five_audience_tiers(client):
     assert "Público y primeros auxilios" in es.text
     assert "lang=en" in es.text
 
-    # cards link into kiwix (via the configurable base URL) and the formulary
-    assert "http://localhost:8080/viewer#" in en.text
+    # cards link into the wrapped reading view (/content/) and the formulary
+    assert "/content/wikipedia_en_medicine_maxi_2026-10/" in en.text
     assert "/formulary?lang=en" in en.text
-    assert "http://localhost:8080/viewer#" in es.text
+    assert "/content/wikipedia_es_medicine_maxi_2026-10/" in es.text
     assert "/formulary?lang=es" in es.text
 
 
@@ -146,7 +148,7 @@ def test_hub_links_only_provided_zims(db_path):
     )
     page = TestClient(app).get("/", params={"lang": "en"})
     assert page.status_code == 200
-    assert "http://localhost:8080/viewer#who_guidelines_en_2026-12" in page.text
+    assert 'href="/content/who_guidelines_en_2026-12/"' in page.text
     assert "wikipedia_en_medicine" not in page.text
 
 
@@ -154,7 +156,7 @@ def test_hub_without_zims_renders_no_kiwix_links(db_path):
     app = create_app(db_path, kiwix_base_url="http://localhost:8080")
     page = TestClient(app).get("/", params={"lang": "en"})
     assert page.status_code == 200
-    assert "/viewer#" not in page.text
+    assert "/content/" not in page.text
     # the formulary link is always there
     assert "/formulary?lang=en" in page.text
 
@@ -714,9 +716,9 @@ def test_school_page_renders_modules_in_sequence_with_checklist_and_links(
     assert "Competency checklist" in page.text
     assert "supervisor" in page.text.lower()
     assert "Performs the task under direct supervision." in page.text
-    # Items link into kiwix and the formulary.
-    assert "http://localhost:8080/viewer#who_training_en_2026-12" in page.text
-    assert "http://localhost:8080/viewer#who_training_es_2026-12" in page.text
+    # Items link into the wrapped reading view and the formulary.
+    assert 'href="/content/who_training_en_2026-12/"' in page.text
+    assert 'href="/content/who_training_es_2026-12/"' in page.text
     assert "/formulary?lang=en" in page.text
     # Standard disclaimers render on the page.
     assert DISCLAIMER_EN in page.text
@@ -814,9 +816,10 @@ def test_dev_factory_builds_app_from_env(
 
     page = client.get("/", params={"lang": "en"})
     assert page.status_code == 200
-    # kiwix links come from ARCA_KIWIX_URL, ZIM set from ARCA_ZIMS_DIR.
-    assert "http://127.0.0.1:9999/viewer#who_training_en_2026-12" in page.text
-    assert "http://127.0.0.1:9999/viewer#who_training_es_2026-12" in page.text
+    # ZIM links point into the wrapped reading view; the ZIM set comes from
+    # ARCA_ZIMS_DIR (ARCA_KIWIX_URL is the server-side proxy target).
+    assert 'href="/content/who_training_en_2026-12/"' in page.text
+    assert 'href="/content/who_training_es_2026-12/"' in page.text
     # ARCA_DB's formulary answers searches.
     hits = client.get("/api/drugs", params={"q": "paracetamol", "lang": "en"}).json()
     assert hits[0]["id"] == ACETAMINOPHEN_ID
@@ -826,7 +829,11 @@ def test_dev_factory_builds_app_from_env(
     assert "clinical school" in schools.text
 
 
-def test_dev_factory_kiwix_url_defaults_to_localhost(monkeypatch, db_path, tmp_path):
+def test_dev_factory_without_kiwix_url_still_serves_content_links(
+    monkeypatch, db_path, tmp_path
+):
+    # ARCA_KIWIX_URL only retargets the server-side proxy; hub links are
+    # same-origin /content/ URLs either way.
     zims_dir = tmp_path / "zims"
     zims_dir.mkdir()
     (zims_dir / "some_bundle_en_2026-12.zim").write_bytes(b"z")
@@ -835,7 +842,7 @@ def test_dev_factory_kiwix_url_defaults_to_localhost(monkeypatch, db_path, tmp_p
     )
     page = TestClient(dev.app).get("/", params={"lang": "en"})
     assert page.status_code == 200
-    assert "http://localhost:8080/viewer#some_bundle_en_2026-12" in page.text
+    assert 'href="/content/some_bundle_en_2026-12/"' in page.text
 
 
 def run_main(monkeypatch, argv, clear_env=True):
@@ -959,3 +966,175 @@ def test_without_reload_behavior_is_unchanged(monkeypatch, db_path, tmp_path):
     assert "reload_dirs" not in calls
     for var in DEV_ENV_VARS:
         assert var not in os.environ
+
+
+# --- Kiwix proxy + wrapped reading view (hub-ux Task 3) --------------------
+#
+# kiwix-serve binds localhost on the appliance; the hub's /content/ proxy is
+# the only reading path. Upstream is stubbed with httpx.MockTransport (the
+# suite's socket kill-switch forbids real connections).
+
+PNG_BYTES = b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 4
+
+ARTICLE_PATH = "/content/wikipedia_en_medicine_maxi_2026-10/Paracetamol"
+ARTICLE_BODY_TAG = '<body class="article mw-body" dir="ltr">'
+ARTICLE_HTML = (
+    b"<!DOCTYPE html><html><head><title>Paracetamol</title></head>"
+    + ARTICLE_BODY_TAG.encode()
+    + b"<h1>Paracetamol</h1><p>Article body text.</p></body></html>"
+)
+
+
+def kiwix_stub(request: httpx.Request) -> httpx.Response:
+    """Stand-in for kiwix-serve behind the hub's /content/ proxy."""
+    path = request.url.path
+    if path == ARTICLE_PATH:
+        return httpx.Response(
+            200,
+            content=ARTICLE_HTML,
+            headers={"content-type": "text/html; charset=utf-8"},
+        )
+    if path == "/content/book/figure.png":
+        return httpx.Response(
+            200, content=PNG_BYTES, headers={"content-type": "image/png"}
+        )
+    if path == "/content/book/no-body-tag":
+        return httpx.Response(
+            200,
+            content=b"<html><p>fragment without a body tag</p></html>",
+            headers={"content-type": "text/html"},
+        )
+    if path == "/content/book/big-page":
+        return httpx.Response(
+            200,
+            content=b"<html><body>" + b"x" * 4096 + b"</body></html>",
+            headers={"content-type": "text/html"},
+        )
+    if path == "/content/book/old-style":
+        # kiwix 302s retired paths (e.g. /A/<title>) at its own origin; the
+        # proxy must keep the redirect on the hub.
+        return httpx.Response(
+            302, headers={"location": "http://localhost:8080/content/book/Target"}
+        )
+    if path == "/content/book/echo-query":
+        return httpx.Response(
+            200,
+            content=request.url.query,
+            headers={"content-type": "text/plain"},
+        )
+    if path == "/content/down":
+        raise httpx.ConnectError("connection refused")
+    return httpx.Response(
+        404,
+        content=b"<html><body><p>kiwix: not found</p></body></html>",
+        headers={"content-type": "text/html"},
+    )
+
+
+@pytest.fixture
+def proxy_client(db_path):
+    app = create_app(
+        db_path,
+        kiwix_base_url="http://localhost:8080",
+        zim_names=WIKIPEDIA_ZIMS,
+        kiwix_transport=httpx.MockTransport(kiwix_stub),
+    )
+    return TestClient(app)
+
+
+def topbar_of(page_text: str) -> str:
+    start = page_text.index('<div id="arca-topbar">')
+    return page_text[start : page_text.index("</div>", start)]
+
+
+def test_proxy_injects_topbar_once_right_after_body(proxy_client):
+    page = proxy_client.get(ARTICLE_PATH)
+    assert page.status_code == 200
+    assert page.headers["content-type"].startswith("text/html")
+    assert page.text.count('id="arca-topbar"') == 1
+    body_end = page.text.index(ARTICLE_BODY_TAG) + len(ARTICLE_BODY_TAG)
+    assert page.text[body_end:].startswith('<div id="arca-topbar">')
+    # Article content survives the injection.
+    assert "<h1>Paracetamol</h1>" in page.text
+
+    bar = topbar_of(page.text)
+    # Site title links home; nav covers the hub sections.
+    assert 'href="/?lang=en"' in bar
+    for href in (
+        "/search?lang=en",
+        "/schools?lang=en",
+        "/library?lang=en",
+        "/formulary?lang=en",
+    ):
+        assert f'href="{href}"' in bar
+    # Offline rule: the injected bar references no external host.
+    assert "http://" not in bar
+    assert "https://" not in bar
+
+
+def test_proxy_topbar_is_bilingual_and_toggle_preserves_path(proxy_client):
+    es = proxy_client.get(ARTICLE_PATH, params={"lang": "es"})
+    assert es.status_code == 200
+    bar = topbar_of(es.text)
+    assert "Escuelas" in bar
+    assert "Biblioteca" in bar
+    # The toggle swaps the language on the SAME content path.
+    assert f'href="{ARTICLE_PATH}?lang=en"' in bar
+
+    en = proxy_client.get(ARTICLE_PATH)
+    bar_en = topbar_of(en.text)
+    assert "Schools" in bar_en
+    assert "Library" in bar_en
+    assert f'href="{ARTICLE_PATH}?lang=es"' in bar_en
+
+
+def test_proxy_html_without_body_served_unmodified(proxy_client):
+    page = proxy_client.get("/content/book/no-body-tag")
+    assert page.status_code == 200
+    assert page.content == b"<html><p>fragment without a body tag</p></html>"
+
+
+def test_proxy_binary_streams_byte_identical(proxy_client):
+    page = proxy_client.get("/content/book/figure.png")
+    assert page.status_code == 200
+    assert page.content == PNG_BYTES
+    assert page.headers["content-type"] == "image/png"
+    assert b"arca-topbar" not in page.content
+
+
+def test_proxy_passes_upstream_404_through(proxy_client):
+    page = proxy_client.get("/content/book/missing")
+    assert page.status_code == 404
+    assert "kiwix: not found" in page.text
+
+
+def test_proxy_redirects_stay_under_the_hub(proxy_client):
+    page = proxy_client.get("/content/book/old-style", follow_redirects=False)
+    assert page.status_code == 302
+    assert page.headers["location"] == "/content/book/Target"
+
+
+def test_proxy_forwards_the_query_string(proxy_client):
+    page = proxy_client.get(
+        "/content/book/echo-query", params={"pattern": "fever", "content": "book"}
+    )
+    assert page.status_code == 200
+    assert "pattern=fever" in page.text
+    assert "content=book" in page.text
+
+
+def test_proxy_oversized_html_streams_unmodified(proxy_client, monkeypatch):
+    # Pages over the injection cap are streamed through untouched instead of
+    # being buffered whole in memory.
+    monkeypatch.setattr(web_app_module, "MAX_INJECT_BYTES", 128)
+    page = proxy_client.get("/content/book/big-page")
+    assert page.status_code == 200
+    assert page.content == b"<html><body>" + b"x" * 4096 + b"</body></html>"
+
+
+def test_proxy_upstream_down_is_a_bilingual_502(proxy_client):
+    page = proxy_client.get("/content/down")
+    assert page.status_code == 502
+    assert "library server is not responding" in page.text
+    assert "servidor de la biblioteca no responde" in page.text
+    assert 'href="/"' in page.text  # link home

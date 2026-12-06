@@ -9,7 +9,8 @@ other and with the on-appliance layout:
     /opt/compendium/library.xml
     /opt/compendium/venv/bin/python -m compendium.web
 
-kiwix-serve listens on 8080, the hub on 80.
+kiwix-serve listens on 8080 (localhost only — the hub's /content/ proxy
+is the only reading path), the hub on 80.
 """
 
 import os
@@ -179,6 +180,9 @@ def test_units_reference_existing_scripts_and_paths():
     assert "/usr/local/bin/kiwix-serve" in kiwix_exec
     assert "--port 8080" in kiwix_exec
     assert f"--library {APP_DIR}/library.xml" in kiwix_exec
+    # kiwix-serve binds localhost: the hub's /content/ proxy is the only
+    # reading path (8080 stays on loopback for on-appliance debugging).
+    assert "--address 127.0.0.1" in kiwix_exec
 
     hub = HUB_UNIT.read_text(encoding="utf-8")
     hub_exec = unit_exec_start(hub)
@@ -186,15 +190,11 @@ def test_units_reference_existing_scripts_and_paths():
     assert f"--db {APP_DIR}/formulary.db" in hub_exec
     assert "--port 80" in hub_exec
 
-    # The kiwix base URL must resolve for LAN clients, not just localhost.
-    assert "--kiwix-base-url" in hub_exec
-    assert "localhost" not in hub_exec and "127.0.0.1" not in hub_exec
-    assert "COMPENDIUM_HOST" in hub
-
-    # COMPENDIUM_HOST is overridable from a file on the boot partition, so
-    # operators with no shell access can edit it from any computer.
-    assert "COMPENDIUM_HOST=compendium.local" in hub
-    assert "EnvironmentFile=-/boot/firmware/compendium-host.conf" in hub
+    # The kiwix base URL is now the server-side proxy target: loopback,
+    # never a LAN-resolvable name. Client-facing links are same-origin
+    # /content/ URLs, so the COMPENDIUM_HOST override mechanism is gone.
+    assert "--kiwix-base-url http://127.0.0.1:8080" in hub_exec
+    assert "COMPENDIUM_HOST" not in hub
 
     # Both services run unprivileged as the appliance user.
     for unit in (kiwix, hub):
@@ -327,11 +327,13 @@ def test_smoke_test_script_is_executable_and_checks_all_services():
     # Hub on port 80: home page and the drug search API.
     assert re.search(r"http://\$\{?HOST\}?/", text)
     assert "/api/drugs?q=paracetamol" in text
-    # kiwix-serve on 8080: home page, the viewer page the hub's
-    # /viewer#<zimname> links target, and one Wikipedia article.
-    assert ":8080/" in text
-    assert ":8080/viewer" in text
+    # kiwix-serve is localhost-bound, so the Wikipedia article is checked
+    # THROUGH the hub's /content/ proxy — and the response must carry the
+    # injected top bar, proving the proxy wrapped it.
     assert "/content/wikipedia_en_medicine_maxi_2026-10/" in text
+    assert "arca-topbar" in text
+    # No check may hit kiwix directly: it is unreachable off-loopback.
+    assert ":8080" not in text
     # kiwix-serve 3.x (libzim 8+) serves namespace-less paths: the article
     # is stored at "Paracetamol", not "A/Paracetamol".
     assert "/A/" not in text
@@ -348,11 +350,9 @@ def test_readme_explains_flash_first_boot_and_smoke_test():
         "first boot",
         "smoke",
         "compendium.local",
-        "compendium_host",
-        # The host override is a file on the SD card's boot partition, so
-        # it can be edited from any computer (no shell access needed).
-        "compendium-host.conf",
-        "boot partition",
+        # kiwix-serve binds localhost; the hub's /content/ proxy is the
+        # only reading path (no client-side host override exists anymore).
+        "/content/",
     ):
         assert topic in text, f"image/README.md does not mention {topic}"
 

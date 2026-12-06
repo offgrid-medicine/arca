@@ -1,12 +1,15 @@
 [Unit]
-Description=kiwix-serve: offline Wikipedia medicine ZIMs (port 8080)
+Description=kiwix-serve: offline Wikipedia medicine ZIMs (localhost:8080, reached through the hub's /content/ proxy)
 After=network.target
 
 [Service]
 Type=simple
 User=compendium
 Group=compendium
-ExecStart=/usr/local/bin/kiwix-serve --port 8080 --library /opt/compendium/library.xml
+# Localhost-only: the hub's /content/ reverse proxy is the only reading
+# path, so readers can never be stranded outside the product's chrome.
+# (kiwix-tools 3.8.2: -i/--address <ip>; default is "all".)
+ExecStart=/usr/local/bin/kiwix-serve --port 8080 --address 127.0.0.1 --library /opt/compendium/library.xml
 Restart=on-failure
 NoNewPrivileges=true
 

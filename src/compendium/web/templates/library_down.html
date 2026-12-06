@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+{#- Bilingual 502 page for the /content/ proxy: kiwix-serve did not answer.
+    Standalone (no base.html) so it renders even when nothing else works;
+    both languages on one page, like the footer disclaimers. t_en/t_es look
+    up STRINGS in each language. -#}
+<html lang="{{ lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ t_en('library_down_heading') }}</title>
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; background: #fdfdfd; color: #1a1a1a; }
+    main { max-width: 36rem; margin: 3rem auto; padding: 0 1rem; }
+    h1 { font-size: 1.3rem; color: #0b5394; }
+    a { color: #0b5394; }
+  </style>
+</head>
+<body>
+  <main>
+    <section lang="en">
+      <h1>{{ t_en('library_down_heading') }}</h1>
+      <p>{{ t_en('library_down_body') }}</p>
+      <p><a href="/">{{ t_en('back_to_hub') }}</a></p>
+    </section>
+    <section lang="es">
+      <h1>{{ t_es('library_down_heading') }}</h1>
+      <p>{{ t_es('library_down_body') }}</p>
+      <p><a href="/?lang=es">{{ t_es('back_to_hub') }}</a></p>
+    </section>
+  </main>
+</body>
+</html>

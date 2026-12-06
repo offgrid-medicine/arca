@@ -5,8 +5,9 @@ medical compendium on a local network — **no internet connection needed at
 the clinic or site**. Once flashed and booted, any computer or phone on the
 same network can open:
 
-- `http://compendium.local/` — the compendium hub (formulary search, EN/ES)
-- `http://compendium.local:8080/` — the offline Wikipedia medicine library
+- `http://compendium.local/` — the compendium hub (formulary search, EN/ES);
+  the offline Wikipedia medicine library is reached through it at
+  `http://compendium.local/content/…`
 
 No Pi hardware, or evaluating on a laptop / hospital mini-PC? The same
 appliance also runs as an x86 VM — see "The appliance as an x86 VM" below.
@@ -15,8 +16,8 @@ appliance also runs as an x86 VM — see "The appliance as an x86 VM" below.
 
 | Service | Port | What it serves |
 |---|---|---|
-| `compendium-hub.service` | 80 | Hub web app (formulary search + links into the library) |
-| `kiwix-serve.service` | 8080 | Wikipedia EN/ES medicine ZIMs via kiwix-serve |
+| `compendium-hub.service` | 80 | Hub web app (formulary search + the library at `/content/`) |
+| `kiwix-serve.service` | 8080 (localhost only) | Wikipedia EN/ES medicine ZIMs, proxied by the hub |
 
 Content lives under `/opt/compendium/`: `formulary.db`, `zims/`, and
 `library.xml` (the kiwix catalog). Both services run as the unprivileged
@@ -74,31 +75,19 @@ From any computer on the network:
 image/smoke-test.sh compendium.local      # or the appliance IP
 ```
 
-It checks the hub home page, the drug search API (`paracetamol`), the kiwix
-home page, the kiwix viewer page (the target of the hub's encyclopedia
-links), and one real Wikipedia article, and exits non-zero if anything
+It checks the hub home page, the drug search API (`paracetamol`), and one
+real Wikipedia article **through the hub's `/content/` proxy** — including
+that the injected hub top bar is present — and exits non-zero if anything
 fails. Run it after first boot and after any reboot or network change.
 
-## If the encyclopedia links don't work from client machines
+## How the library is served
 
-The hub builds library links from `COMPENDIUM_HOST` (default
-`compendium.local`). If your network doesn't resolve `.local` names, point
-it at the appliance's IP — no shell access needed:
-
-1. Power off the Pi and put the SD card in any computer.
-2. On the card's **boot partition** (the FAT volume, labelled `bootfs`),
-   create a file named `compendium-host.conf` containing one line:
-
-   ```
-   COMPENDIUM_HOST=192.168.1.50
-   ```
-
-3. Put the card back and boot. The hub reads the file at startup
-   (`EnvironmentFile=-/boot/firmware/compendium-host.conf` in
-   `compendium-hub.service`) and the override wins over the built-in
-   default. Delete the file to return to `compendium.local`.
-
-Use a DHCP reservation or static IP so the address doesn't change.
+kiwix-serve binds **localhost only** on the appliance; the hub's `/content/`
+reverse proxy is the only reading path, and it wraps every article in the
+hub's top bar so readers always have a way back. Because all library links
+are same-origin `/content/…` URLs, they work from any client that can reach
+the hub — no per-site host override is needed (mDNS trouble only affects
+reaching the hub itself; use the appliance's IP as above).
 
 ## The appliance as an x86 VM
 
@@ -112,8 +101,9 @@ image/build-vm.sh             # build (idempotent) and boot
 image/provision-vm.sh         # provision over ssh (content dir: data/)
 ```
 
-Browse `http://localhost:8081/` (kiwix direct on `:8080`), verify with
-`HUB_PORT=8081 KIWIX_PORT=8080 image/smoke-test.sh 127.0.0.1`, and stop
+Browse `http://localhost:8081/` (kiwix itself binds the guest's loopback —
+debug it over ssh), verify with
+`HUB_PORT=8081 image/smoke-test.sh 127.0.0.1`, and stop
 with `image/build-vm.sh --stop`. The guest needs outbound internet only
 during provisioning; the running appliance is fully offline, same as the
 Pi. Full workflow, resource requirements, and the export-a-qcow2

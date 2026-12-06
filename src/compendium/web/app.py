@@ -3,20 +3,24 @@
 Serves the landing hub (five audience tier cards L0–L4, links into the
 kiwix-served ZIMs and the formulary) and the formulary search UI. Built
 for an offline LAN appliance: nothing references an external host — CSS
-is local, and encyclopedia links are built from the configurable
-``kiwix_base_url``. All UI copy lives in :data:`STRINGS`; the medical
+is local, and encyclopedia content is served through the hub's own
+``/content/`` reverse proxy to the localhost-bound kiwix-serve
+(``kiwix_base_url`` is the server-side proxy target, never a
+client-facing origin). All UI copy lives in :data:`STRINGS`; the medical
 disclaimer renders in both languages on every page, and drug/label pages
 additionally carry the trained-personnel warning.
 """
 
 import json
+import re
 import sqlite3
 from contextlib import closing
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
+import httpx
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -55,6 +59,56 @@ TRAINED_WARNING_ES = (
 LANGS = ("en", "es")
 
 TIER_IDS = ("L0", "L1", "L2", "L3", "L4")
+
+# Cap on HTML buffered for top-bar injection: larger pages stream through
+# unmodified rather than sitting whole in appliance memory.
+MAX_INJECT_BYTES = 10 * 1024 * 1024
+
+# kiwix-serve gets explicit connect/read bounds so a wedged upstream turns
+# into the hub's 502 page instead of a hung request.
+KIWIX_PROXY_TIMEOUT = httpx.Timeout(connect=10.0, read=10.0, write=10.0, pool=10.0)
+
+# Framing/encoding headers describe the upstream hop, not the (possibly
+# re-injected) body the hub sends to the client.
+_HOP_BY_HOP_HEADERS = frozenset(
+    {
+        "connection",
+        "keep-alive",
+        "transfer-encoding",
+        "te",
+        "trailer",
+        "upgrade",
+        "content-encoding",
+        "content-length",
+    }
+)
+
+_BODY_TAG_RE = re.compile(rb"<body[^>]*>", re.IGNORECASE)
+
+
+def _inject_topbar(html: bytes, bar_html: str) -> bytes:
+    """Insert ``bar_html`` right after the first ``<body...>`` tag.
+
+    Pages without a ``<body>`` tag are served unmodified — a page the
+    injection cannot place is better served bare than mangled.
+    """
+    match = _BODY_TAG_RE.search(html)
+    if match is None:
+        return html
+    return html[: match.end()] + bar_html.encode("utf-8") + html[match.end() :]
+
+
+def _rewrite_location(location: str, kiwix_base_url: str) -> str:
+    """Keep upstream redirects on the hub.
+
+    kiwix 302s retired paths (e.g. ``/A/<title>``) at its own origin;
+    stripping the kiwix origin turns an absolute Location back into the
+    same-origin ``/content/...`` path the hub serves.
+    """
+    prefix = kiwix_base_url.rstrip("/")
+    if location.startswith(prefix + "/"):
+        return location[len(prefix) :]
+    return location
 
 
 def _tiers_for_zim(name: str, zim_meta: dict[str, dict]) -> set[str]:
@@ -300,6 +354,19 @@ STRINGS: dict[str, dict[str, str]] = {
         "es": "Escuela no encontrada.",
     },
     "item_kind_formulary": {"en": "Formulary", "es": "Formulario"},
+    "nav_search": {"en": "Search", "es": "Buscar"},
+    "nav_library": {"en": "Library", "es": "Biblioteca"},
+    "nav_formulary": {"en": "Formulary", "es": "Formulario"},
+    "library_down_heading": {
+        "en": "The library server is not responding",
+        "es": "El servidor de la biblioteca no responde",
+    },
+    "library_down_body": {
+        "en": "The offline encyclopedia did not answer. It may still be "
+        "starting up — try again in a minute.",
+        "es": "La enciclopedia sin conexión no respondió. Puede que aún se "
+        "esté iniciando; inténtelo de nuevo en un minuto.",
+    },
 }
 
 
@@ -430,9 +497,15 @@ def create_app(
     zim_names: list[str] | None = None,
     zim_meta: dict[str, dict] | None = None,
     curriculum_path: Path | None = None,
+    kiwix_transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
     app = FastAPI(title="compendium-hub")
     db_path = Path(db_path)
+    # kiwix_base_url is the SERVER-SIDE target of the /content/ proxy
+    # (loopback on the appliance); clients only ever see same-origin
+    # /content/ URLs. kiwix_transport exists so tests can stub the
+    # upstream with httpx.MockTransport (no network in tests).
+    kiwix_base_url = kiwix_base_url.rstrip("/")
     # Hub cards link only to ZIMs actually present; with no set provided
     # (e.g. --zims-dir not given) no kiwix links are rendered at all.
     zim_names = list(zim_names or [])
@@ -495,7 +568,7 @@ def create_app(
                 {
                     "name": name,
                     "title": zim_meta.get(name, {}).get("title") or name,
-                    "url": f"{kiwix_base_url}/viewer#{name}",
+                    "url": f"/content/{name}/",
                     "marker": _zim_lang_marker(name, lang, zim_meta),
                 }
                 for name in names
@@ -555,7 +628,7 @@ def create_app(
                         {
                             "title": zim_meta.get(item.ref, {}).get("title")
                             or item.ref,
-                            "url": f"{kiwix_base_url}/viewer#{item.ref}",
+                            "url": f"/content/{item.ref}/",
                             "note": item.note[lang],
                             "marker": _zim_lang_marker(item.ref, lang, zim_meta),
                         }
@@ -691,5 +764,115 @@ def create_app(
             }
         )
         return templates.TemplateResponse(request, "drug.html", context)
+
+    def topbar_toggle_url(request: Request, lang: str) -> str:
+        params = [
+            (key, value)
+            for key, value in request.query_params.multi_items()
+            if key != "lang"
+        ]
+        params.append(("lang", _other_lang(lang)))
+        return f"{request.url.path}?{urlencode(params)}"
+
+    def injection_payload(request: Request, lang: str) -> str:
+        # Everything the proxy inserts after <body>. Task 3 injects the top
+        # bar; Task 8's design-token content.css payload lands here too.
+        return templates.get_template("_topbar.html").render(
+            lang=lang,
+            t=lambda key: STRINGS[key][lang],
+            toggle_url=topbar_toggle_url(request, lang),
+        )
+
+    @app.get("/content/{path:path}")
+    async def kiwix_content(request: Request, path: str):
+        """Reverse proxy to the localhost-bound kiwix-serve.
+
+        text/html responses get the hub top bar injected after <body>
+        (buffered up to MAX_INJECT_BYTES; larger pages stream untouched);
+        everything else streams through with the upstream content-type.
+        Upstream errors pass through with their status; an unreachable
+        upstream is the bilingual 502 page. Redirects are NOT followed —
+        they pass through with the kiwix origin stripped from Location so
+        they resolve back onto the hub.
+        """
+        lang = _clamp_lang(request.query_params.get("lang", "en"))
+        client = httpx.AsyncClient(
+            base_url=kiwix_base_url,
+            timeout=KIWIX_PROXY_TIMEOUT,
+            transport=kiwix_transport,
+        )
+        try:
+            upstream = await client.send(
+                client.build_request(
+                    "GET",
+                    f"/content/{path}",
+                    params=request.query_params.multi_items(),
+                ),
+                stream=True,
+            )
+        except httpx.RequestError:
+            await client.aclose()
+            return templates.TemplateResponse(
+                request,
+                "library_down.html",
+                {
+                    "lang": lang,
+                    "t_en": lambda key: STRINGS[key]["en"],
+                    "t_es": lambda key: STRINGS[key]["es"],
+                },
+                status_code=502,
+            )
+
+        headers = {
+            key.lower(): value
+            for key, value in upstream.headers.items()
+            if key.lower() not in _HOP_BY_HOP_HEADERS
+        }
+        if "location" in headers:
+            headers["location"] = _rewrite_location(headers["location"], kiwix_base_url)
+
+        async def close_upstream() -> None:
+            await upstream.aclose()
+            await client.aclose()
+
+        media_type = upstream.headers.get("content-type", "")
+        if media_type.split(";")[0].strip().lower() == "text/html":
+            buffered = bytearray()
+            oversized = False
+            chunks = upstream.aiter_bytes()
+            async for chunk in chunks:
+                buffered.extend(chunk)
+                if len(buffered) > MAX_INJECT_BYTES:
+                    oversized = True
+                    break
+            if oversized:
+
+                async def stream_buffered():
+                    try:
+                        yield bytes(buffered)
+                        async for chunk in chunks:
+                            yield chunk
+                    finally:
+                        await close_upstream()
+
+                return StreamingResponse(
+                    stream_buffered(),
+                    status_code=upstream.status_code,
+                    headers=headers,
+                )
+            body = _inject_topbar(bytes(buffered), injection_payload(request, lang))
+            await close_upstream()
+            return Response(body, status_code=upstream.status_code, headers=headers)
+
+        async def stream_upstream():
+            try:
+                async for chunk in upstream.aiter_bytes():
+                    yield chunk
+            finally:
+                await close_upstream()
+
+        return StreamingResponse(
+            stream_upstream(), status_code=upstream.status_code, headers=headers
+        )
 
     return app
