@@ -690,3 +690,118 @@ def test_medlineplus_skip_fetch_with_missing_staged_xml_fails(
     err = capsys.readouterr().err
     assert "zims" in err
     assert STAGED_FILENAME in err
+
+
+# --- Wave 2, Task 4: CDC HTML scrape lane (one source -> one ZIM) ------------
+
+CDC_HTML_SOURCE_YAML = """\
+
+  - name: cdc-yellow-book
+    title: "CDC Yellow Book 2026"
+    payload: html
+    license: public-domain-us-gov
+    url: https://www.cdc.gov/yellow-book/hcp/contents/index.html
+    link_regex: '^/yellow-book/hcp/[^/]+/(?!index\\.html$)[^/]+\\.html$'
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+"""
+
+CDC_HTML_FOOTER = (
+    "Source: CDC Yellow Book 2026, cdc.gov, fetched "
+    "2026-12-06 — US government work, public domain"
+)
+
+
+@pytest.fixture
+def cdc_html_content_dir(content_dir):
+    from compendium.htmlscrape import stage_pages
+    from compendium.medlineplus import HtmlPage
+
+    content, manifest_path = content_dir
+    manifest_path.write_text(manifest_path.read_text() + CDC_HTML_SOURCE_YAML)
+    # The manual is already scraped and staged (a previous run fetched it),
+    # so the zims stage works from the staged pages under --skip-fetch.
+    pages = [
+        HtmlPage(
+            path="alpha/chapter-one.html",
+            title="Chapter One",
+            html=(
+                '<!DOCTYPE html>\n<html lang="en">\n<head>\n'
+                '<meta charset="utf-8">\n<title>Chapter One</title>\n'
+                "</head>\n<body>\n<h1>Chapter One</h1>\n"
+                "<p>Purpose text for chapter one.</p>\n"
+                f"<footer><p>{CDC_HTML_FOOTER}</p></footer>\n"
+                "</body>\n</html>\n"
+            ),
+        ),
+        HtmlPage(
+            path="beta/chapter-three.html",
+            title="Chapter Three",
+            html=(
+                '<!DOCTYPE html>\n<html lang="en">\n<head>\n'
+                '<meta charset="utf-8">\n<title>Chapter Three</title>\n'
+                "</head>\n<body>\n<h1>Chapter Three</h1>\n"
+                "<p>Chapter three text.</p>\n"
+                f"<footer><p>{CDC_HTML_FOOTER}</p></footer>\n"
+                "</body>\n</html>\n"
+            ),
+        ),
+    ]
+    stage_pages(pages, content / "staging" / "cdc-yellow-book")
+    return content, manifest_path
+
+
+def test_zims_stage_builds_cdc_html_zim(cdc_html_content_dir, capsys):
+    content, manifest_path = cdc_html_content_dir
+    assert run_without_skip_zim(content, manifest_path) == 0
+    capsys.readouterr()
+
+    zim = content / "zims" / "publichealth_cdc_yellow_book_en_2026-12.zim"
+    assert zim.is_file()
+
+    # One zims.json entry (schema v2), manifest title winning over the slug.
+    catalog = json.loads((content / "zims" / "zims.json").read_text())
+    by_name = {entry["name"]: entry for entry in catalog}
+    assert by_name["publichealth_cdc_yellow_book_en_2026-12"] == {
+        "name": "publichealth_cdc_yellow_book_en_2026-12",
+        "title": "CDC Yellow Book 2026",
+        "lang": "en",
+        "tiers": [2, 3],
+        "source": "cdc-yellow-book",
+        "license_name": "Public domain (US government work)",
+    }
+
+    # Spot-check: the ZIM serves a staged chapter page, offline-clean.
+    from libzim.reader import Archive
+
+    archive = Archive(zim)
+    html = bytes(
+        archive.get_entry_by_path("alpha/chapter-one.html").get_item().content
+    ).decode()
+    assert "<h1>Chapter One</h1>" in html
+    assert 'href="http' not in html
+    assert CDC_HTML_FOOTER in html
+
+    # The bundle manifest records the built ZIM with provenance.
+    bundle = json.loads((content / "bundle-manifest.json").read_text())
+    entries = [a for a in bundle["artifacts"] if "cdc_yellow_book" in a["path"]]
+    assert len(entries) == 1
+    assert len(entries[0]["sha256"]) == 64
+    assert "cdc-yellow-book" in entries[0]["provenance"]
+
+
+def test_cdc_html_skip_fetch_with_missing_staged_pages_fails(
+    cdc_html_content_dir, capsys
+):
+    # Offline mode is strict for the html lane too: missing staged pages
+    # are a loud stage failure, never a download, never a silent skip.
+    content, manifest_path = cdc_html_content_dir
+    shutil.rmtree(content / "staging" / "cdc-yellow-book")
+
+    assert run_without_skip_zim(content, manifest_path) == 1
+    err = capsys.readouterr().err
+    assert "zims" in err
+    assert "cdc-yellow-book" in err

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Contents | CDC Yellow Book</title>
+</head>
+<body>
+<header>
+  <nav><a href="/yellow-book/index.html">Yellow Book home</a></nav>
+</header>
+<div class="cdc-page-title"><h1>Contents</h1></div>
+<div id="content" class="cdc-page-content cdc-page-offset syndicate container">
+  <ul>
+    <li><a href="/yellow-book/hcp/alpha/chapter-one.html">Chapter One</a></li>
+    <li><a href="/yellow-book/hcp/alpha/chapter-two.html">Chapter Two</a></li>
+    <!-- absolute form of the same host: must resolve and dedupe like the rest -->
+    <li><a href="https://www.cdc.gov/yellow-book/hcp/beta/chapter-three.html">Chapter Three</a></li>
+    <!-- section landing page: excluded by the link_regex (index.html basename) -->
+    <li><a href="/yellow-book/hcp/alpha/index.html">Alpha section landing</a></li>
+    <!-- the contents index itself, linked absolutely: never a chapter -->
+    <li><a href="https://www.cdc.gov/yellow-book/hcp/contents/index.html">Contents</a></li>
+  </ul>
+</div>
+<script src="/templatepackage/5.0/js/app.js"></script>
+</body>
+</html>

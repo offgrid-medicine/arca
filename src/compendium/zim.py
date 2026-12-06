@@ -220,6 +220,13 @@ def build_html_zim(
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / f"{name}.zim"
 
+    # openZIM caps Description at 80 graphemes; long creator names (the
+    # CDC's full agency name) overflow it, and the Creator metadata field
+    # already carries the attribution.
+    description = f"{title} — offline HTML bundle from {creator}"
+    if len(description) > 80:
+        description = f"{title} — offline HTML bundle"
+
     with Creator(out_path, main_path="index.html").config_metadata(
         StandardMetadataList(
             Name=NameMetadata(name),
@@ -229,9 +236,7 @@ def build_html_zim(
             Publisher=PublisherMetadata(publisher),
             Date=DateMetadata(datetime.now(UTC).date()),
             Illustration_48x48_at_1=DefaultIllustrationMetadata(_favicon_png()),
-            Description=DescriptionMetadata(
-                f"{title} — offline HTML bundle from {creator}"
-            ),
+            Description=DescriptionMetadata(description),
             License=LicenseMetadata(license_name),
         )
     ) as zim:

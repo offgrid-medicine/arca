@@ -47,8 +47,9 @@ def stage_pdf_source(
 ) -> list[Path]:
     """Fetch all PDFs declared by ``source`` into ``dest_dir``.
 
-    Returns the staged paths in manifest order. Placeholder sources are
-    skipped (empty list, no network).
+    Returns the staged paths in manifest order. Placeholder sources and
+    sources belonging to the zim/xml/html lanes are skipped (empty list,
+    no network).
     """
     return [
         result.path
@@ -68,7 +69,10 @@ def stage_pdf_source_results(
     mirror); on a cache hit it reports the first candidate (documented
     approximation — no provenance is persisted for cached files).
     """
-    if source.placeholder:
+    if source.placeholder or source.payload in ("zim", "xml", "html"):
+        # Placeholders are skipped (ruling R7); sources belonging to the
+        # other build lanes (zim downloads, the MedlinePlus XML lane, the
+        # CDC HTML scrape lane) must never be staged through the pdf path.
         return []
     results = []
     for target, candidates in _group_candidates(source).items():

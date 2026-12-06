@@ -389,10 +389,13 @@ sources:
 
 def test_payload_fetch_method_consistency(tmp_path):
     # Consistency ruling: only the known pairs are constrained —
-    # payload zim requires fetch_method zim-download, payload pdf and
-    # payload xml require fetch_method http. payload api + fetch_method
+    # payload zim requires fetch_method zim-download, payload pdf, xml,
+    # and html require fetch_method http. payload api + fetch_method
     # http stays valid.
     def manifest_with(payload, fetch_method):
+        link_regex = (
+            "\n    link_regex: '^/manual/[^/]+\\.html$'" if payload == "html" else ""
+        )
         return f"""\
 sources:
   - name: inconsistent-source
@@ -402,13 +405,14 @@ sources:
     tiers: [2]
     fetch_method: {fetch_method}
     redistributable: true
-    payload: {payload}
+    payload: {payload}{link_regex}
 """
 
     for payload, fetch_method in (
         ("zim", "http"),
         ("pdf", "zim-download"),
         ("xml", "zim-download"),
+        ("html", "zim-download"),
     ):
         manifest_path, licenses_path = write_files(
             tmp_path, manifest_with(payload, fetch_method)
@@ -420,6 +424,7 @@ sources:
         ("zim", "zim-download"),
         ("pdf", "http"),
         ("xml", "http"),
+        ("html", "http"),
         ("api", "http"),
     ):
         manifest_path, licenses_path = write_files(
@@ -428,6 +433,47 @@ sources:
         (source,) = load_manifest(manifest_path, licenses_path)
         assert source.payload == payload
         assert source.fetch_method == fetch_method
+
+
+def test_html_payload_link_regex_rules(tmp_path):
+    # payload html requires a link_regex (the pattern that enumerates a
+    # manual's chapter links on its index page), and the pattern must
+    # compile at manifest load — not fail mid-scrape.
+    def manifest_with(extra):
+        return f"""\
+sources:
+  - name: html-source
+    license: cc-by-sa-4.0
+    url: https://example.com/manual/index.html
+    languages: [en]
+    tiers: [2]
+    fetch_method: http
+    redistributable: true
+    payload: html
+{extra}"""
+
+    manifest_path, licenses_path = write_files(tmp_path, manifest_with(""))
+    with pytest.raises(ManifestError, match="link_regex"):
+        load_manifest(manifest_path, licenses_path)
+
+    manifest_path, licenses_path = write_files(
+        tmp_path, manifest_with("    link_regex: '([unclosed'\n")
+    )
+    with pytest.raises(ManifestError, match="link_regex"):
+        load_manifest(manifest_path, licenses_path)
+
+    manifest_path, licenses_path = write_files(
+        tmp_path, manifest_with("    link_regex: '^/manual/[^/]+\\.html$'\n")
+    )
+    (source,) = load_manifest(manifest_path, licenses_path)
+    assert source.link_regex == r"^/manual/[^/]+\.html$"
+
+    # non-html payloads default to no link_regex
+    manifest_path, licenses_path = write_files(
+        tmp_path, manifest_with("").replace("payload: html", "payload: api")
+    )
+    (source,) = load_manifest(manifest_path, licenses_path)
+    assert source.link_regex is None
 
 
 HEX_A = "a" * 64
@@ -610,11 +656,15 @@ def test_wave2_nd_sources_declare_verbatim_shipping():
 def test_repo_manifest_payloads_set_on_every_entry():
     sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
     by_name = {source.name: source for source in sources}
-    assert all(source.payload in {"pdf", "zim", "api", "xml"} for source in sources)
+    assert all(
+        source.payload in {"pdf", "zim", "api", "xml", "html"} for source in sources
+    )
     assert by_name["wikipedia-en-medicine"].payload == "zim"
     assert by_name["dailymed-labels"].payload == "api"
     assert by_name["hesperian-guides"].payload == "pdf"
     assert by_name["nih-medlineplus-topics"].payload == "xml"
+    assert by_name["cdc-yellow-book"].payload == "html"
+    assert by_name["cdc-field-epi-manual"].payload == "html"
     for name in (
         "openstax-anatomy-physiology",
         "openstax-microbiology",

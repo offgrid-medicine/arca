@@ -8,8 +8,11 @@
 #   zim — a ready-made ZIM download (fetch_method: zim-download)
 #   xml — a structured XML dataset (MedlinePlus topics) parsed, rendered to
 #         offline HTML, and built into per-language ZIMs by the zims stage
+#   html — an HTML-only manual (CDC Yellow Book, Field Epidemiology Manual)
+#          scraped from its index page via `link_regex` and built into one
+#          ZIM per manual by the zims stage
 #   api — a bespoke lane the generic staging does not consume (REST/SPARQL
-#         APIs, the eEML web page, and placeholders awaiting an HTML lane)
+#         APIs, the eEML web page)
 #
 # `sha256` pins integrity PER STAGED FILE (staged filename -> digest), so a
 # multi-file source pins each of its files. fetch_source verifies the pin on
@@ -239,12 +242,12 @@ sources:
   # publichealth_fda_emergency_reference_en_2026-12.zim — rather than a
   # grouped bundle, so each mirror-sourced artifact keeps its own
   # provenance line and sha256 in the bundle manifest.
-  # Vetting rejected/deferred (see each placeholder's license_note for the
+  # Vetting rejected/deferred (see each source's license_note for the
   # full findings): CDC Yellow Book and CDC Field Epidemiology Manual are
-  # HTML-only today (no official PDF of a current edition exists); NIH
-  # MedlinePlus bulk redistribution is terms-clean but XML-only. The two
-  # CDC entries stay placeholder: true pending an HTML content lane; the
-  # MedlinePlus entry shipped in wave 2 via the XML lane below.
+  # HTML-only (no official PDF of a current edition exists) — both shipped
+  # in wave 2 via the HTML scrape lane below; NIH MedlinePlus bulk
+  # redistribution is terms-clean but XML-only — shipped in wave 2 via
+  # the XML lane below.
 
   # Chosen as the FDA public-domain reference: the Bad Bug Book is the
   # standard outbreak-response reference for foodborne pathogens.
@@ -308,63 +311,83 @@ sources:
       Wayback pin 20230519060949 are byte-identical (sha256
       30256d4fa0d56481e6b55ae91eb2b45452ccca0c035ebdecc6ede3b7c7d8ee8b).
 
-  # PLACEHOLDER (findings 2026-12-05): the current CDC Yellow Book is
-  # HTML-only. wwwnc.cdc.gov/travel/page/yellowbook-home now redirects to
-  # www.cdc.gov/yellow-book/index.html (200, verified 2026-12-05) with no
-  # PDF download anywhere on the site; the 2024 edition's Wayback HTML
-  # snapshot is pinned at
-  # https://web.archive.org/web/20250115025147/https://wwwnc.cdc.gov/travel/yellowbook/2024.
-  # CDC Stacks holds full-book PDFs only for 1996-97 through 2001-2002
-  # (e.g. https://stacks.cdc.gov/view/cdc/46406, explicit public-domain
-  # statement) — too stale to ship as travel-health guidance. Modern print
-  # editions (OUP 2014-2018, Elsevier 2020-2024) also mix non-federal
-  # contributing authors, so a scanned/compiled PDF would not be cleanly
-  # public-domain-us-gov. Ship once a non-PDF (HTML) content lane exists.
+  # --- Wave 2, Task 4: CDC HTML manuals via the scrape lane ---
+  # Both manuals are HTML-only on cdc.gov (no official PDF of any current
+  # edition — wave-1 findings preserved in each license_note), so they
+  # ship via the wave-2 HTML scrape lane: the pipeline fetches the
+  # manual's index page, enumerates chapter links whose URL path matches
+  # `link_regex` (section index.html landing pages are excluded), extracts
+  # each chapter's div#content, and builds one ZIM per manual. There is NO
+  # Wayback fallback for multi-page scrapes (a byte-identical preservation
+  # transport cannot replay a scrape): an unreachable index is a loud
+  # stage failure. Rendered pages are staged under data/staging/<source>/
+  # so --skip-fetch rebuilds offline. EN only (no ES editions exist).
+  # "CDC Yellow Book™" is a trademark — never the ZIM's brand; the titles
+  # below are plain descriptive names (kept within the 30-grapheme ZIM
+  # Title metadata limit that zimscraperlib enforces), and in-content
+  # third-party figure credits are preserved as text (attribution, not
+  # links).
+
   - name: cdc-yellow-book
-    payload: api
+    title: "CDC Yellow Book 2026"
+    payload: html
     license: public-domain-us-gov
-    url: https://www.cdc.gov/yellow-book/index.html
+    url: https://www.cdc.gov/yellow-book/hcp/contents/index.html
+    link_regex: '^/yellow-book/hcp/[^/]+/(?!index\.html$)[^/]+\.html$'
     languages: [en]
     tiers: [2, 3]
     fetch_method: http
     expected_sha256: null
     redistributable: true
-    placeholder: true
     license_note: >-
-      Placeholder, vetted 2026-12-05: no official PDF of any current
-      Yellow Book edition exists (site is HTML-only; verified live); CDC
-      Stacks PDFs stop at the 2001-2002 edition; modern compiled editions
-      have mixed federal/non-federal authorship. US-gov-authored web
-      content remains public domain, so an HTML-ingest lane can ship this
-      without new licensing work.
+      US federal government work. CDC "Use of Agency Materials"
+      (https://www.cdc.gov/other/agencymaterials.html, verified
+      2026-12-06): "Most of the information on the CDC and ATSDR websites
+      is not subject to copyright, is in the public domain, and may be
+      freely used or reproduced without obtaining copyright permission";
+      the same page requires attribution to the agency, which every
+      rendered page footer carries ("Source: CDC Yellow Book 2026,
+      cdc.gov, fetched <date> — US government work, public domain"). Wave-1 findings (vetted 2026-12-05): the current Yellow
+      Book is HTML-only — wwwnc.cdc.gov/travel/page/yellowbook-home
+      redirects to www.cdc.gov/yellow-book/index.html with no PDF download
+      anywhere on the site; CDC Stacks holds full-book PDFs only for
+      1996-97 through 2001-2002 (too stale to ship as travel-health
+      guidance); modern print editions (OUP 2014-2018, Elsevier 2020-2024)
+      mix non-federal contributing authors, so a scanned/compiled PDF
+      would not be cleanly public-domain-us-gov. Lane verification
+      2026-12-06: the TOC index (HTTP 200) links exactly 105 content
+      pages under /yellow-book/hcp/<section>/<chapter>.html (17 section
+      index.html landing pages excluded by link_regex); chapters use CDC
+      TemplatePackage 5.0 with a single div#content container.
 
-  # PLACEHOLDER (findings 2026-12-05): The CDC Field Epidemiology Manual
-  # is published as HTML chapters at
-  # https://www.cdc.gov/field-epi-manual/php/chapters/index.html (200,
-  # verified 2026-12-05; no PDF links anywhere on the chapter index); the
-  # print edition is Oxford University Press (© OUP, not redistributable).
-  # No PDF capture exists in the Wayback Machine under
-  # cdc.gov/eis/field-epi-manual* (CDX query 2026-12-05). Pinned HTML
-  # snapshot:
-  # https://web.archive.org/web/20261122170749/https://www.cdc.gov/field-epi-manual/php/about/index.html.
-  # The PDF-shaped gap is partially covered by cdc-principles-epidemiology
-  # (SS1978) above; ship the manual itself once an HTML lane exists.
   - name: cdc-field-epi-manual
-    payload: api
+    title: "CDC Field Epidemiology Manual"
+    payload: html
     license: public-domain-us-gov
-    url: https://www.cdc.gov/field-epi-manual/php/about/index.html
+    url: https://www.cdc.gov/field-epi-manual/php/chapters/index.html
+    link_regex: '^/field-epi-manual/php/chapters/(?!index\.html$)[^/]+\.html$'
     languages: [en]
     tiers: [3, 4]
     fetch_method: http
     expected_sha256: null
     redistributable: true
-    placeholder: true
     license_note: >-
-      Placeholder, vetted 2026-12-05: manual chapters are HTML-only on
-      cdc.gov (verified live); no official or archived PDF exists; print
-      edition is © Oxford University Press. The CDC-authored web content
-      is a US federal work, so an HTML-ingest lane can ship it under
-      public-domain-us-gov.
+      US federal government work. CDC "Use of Agency Materials"
+      (https://www.cdc.gov/other/agencymaterials.html, verified
+      2026-12-06): "Most of the information on the CDC and ATSDR websites
+      is not subject to copyright, is in the public domain, and may be
+      freely used or reproduced without obtaining copyright permission";
+      the same page requires attribution to the agency, which every
+      rendered page footer carries. Wave-1 findings (vetted 2026-12-05):
+      the manual is published as HTML chapters only; the print edition is
+      Oxford University Press (© OUP, not redistributable); no PDF capture
+      exists in the Wayback Machine under cdc.gov/eis/field-epi-manual*
+      (CDX query 2026-12-05). The PDF-shaped gap was partially covered by
+      cdc-principles-epidemiology (SS1978) above. Lane verification
+      2026-12-06: the chapter index (HTTP 200) links exactly 25 flat
+      chapter pages /field-epi-manual/php/chapters/<slug>.html (the
+      chapters index.html itself excluded by link_regex); chapters use
+      CDC TemplatePackage 5.0 with a single div#content container.
 
   # Wave 2, Task 3: MedlinePlus shipped via the XML lane (was a wave-1
   # placeholder — bulk redistribution is terms-clean but XML-only, so no

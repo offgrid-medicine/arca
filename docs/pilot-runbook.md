@@ -53,6 +53,19 @@ and logs each one; any stage failure exits non-zero naming the stage:
    offline HTML (no external hyperlinks; EN↔ES pages cross-link), and
    built into TWO ZIMs — `medlineplus_en_2026-12.zim` and
    `medlineplus_es_2026-12.zim` — via `zimscraperlib` (no zimwriterfs).
+   The two `payload: html` sources (`cdc-yellow-book`,
+   `cdc-field-epi-manual`, wave 2) go through the HTML scrape lane: each
+   manual's index page is fetched, chapter links matching the manifest's
+   `link_regex` are scraped sequentially (≥0.5 s politeness delay), each
+   chapter's `div#content` is rendered offline (no external hyperlinks;
+   same-manual links rewritten local; attribution footer on every page),
+   and the pages are staged to `data/staging/<source>/` (so
+   `--skip-fetch` rebuilds offline) and built into one ZIM per manual —
+   `publichealth_cdc_yellow_book_en_2026-12.zim` and
+   `publichealth_cdc_field_epi_manual_en_2026-12.zim` — via
+   `zimscraperlib`. Scrape failures are loud (missing `div#content`,
+   zero pages, unreachable index): never a partial or empty ZIM, and no
+   Wayback fallback for multi-page scrapes.
 8. **db-build** — writes `data/formulary.db` (drugs, label sections,
    source versions including every ZIM's sha256, failed-label list in
    `meta`).
@@ -223,13 +236,13 @@ rebuild the image. Also remove the license-gate refusal in
   parenthetical qualifiers (e.g. "paracetamol (acetaminophen)") often
   miss the exact Wikidata match.
 - **Hesperian** excluded until permission (§5).
-- **Wave-1 placeholders (HTML-only, no PDF to redistribute).** The
-  CDC Yellow Book and the CDC Field Epidemiology Manual publish current
-  editions as HTML-only — no official or archived PDF exists. Both
-  stay `placeholder: true` in `manifest.yaml` pending an HTML content
-  lane; the full vetting findings (with live-verification dates) are in
-  each source's `license_note`. See §9. (The third wave-1 placeholder,
-  MedlinePlus, shipped in wave 2 via the XML lane — §7 step 7.)
+- **CDC HTML manuals** — the CDC Yellow Book and the CDC Field
+  Epidemiology Manual publish current editions as HTML-only (no official
+  or archived PDF exists), so they ship via the wave-2 HTML scrape lane
+  (§7 step 7): the pipeline scrapes each manual's index page and builds
+  one ZIM per manual. No Wayback fallback for multi-page scrapes — an
+  unreachable index is a loud stage failure. (The third wave-1
+  placeholder, MedlinePlus, shipped in wave 2 via the XML lane.)
 - **Label sections** cover indications, dosage, warnings,
   contraindications, pregnancy, pediatric/geriatric use only; labels
   whose SPL is image-only store no section rows.
@@ -484,12 +497,12 @@ the mirror provably carries the original bytes.
 
 - **Hesperian** — written redistribution permission still pending;
   drafted request email in §5.
-- **CDC Yellow Book** and **CDC Field Epidemiology Manual** — current
-  editions are **HTML-only**: no official or archived PDF of either
-  exists, and the print editions are commercially published (OUP /
-  Elsevier, not redistributable). Findings with verification dates are
-  in each source's `license_note` in `manifest.yaml`; both ship once a
-  non-PDF (HTML) content lane exists.
+- **CDC Yellow Book** and **CDC Field Epidemiology Manual** — SHIPPED in
+  wave 2 via the HTML scrape lane (§7 step 7): both are real `payload:
+  html` sources building `publichealth_cdc_yellow_book_en_2026-12.zim`
+  (105 chapters) and `publichealth_cdc_field_epi_manual_en_2026-12.zim`
+  (25 chapters), with US-government-work attribution in every page
+  footer and ZIM index.
 - **MedlinePlus** — SHIPPED in wave 2 via the XML lane (§7 step 7):
   `nih-medlineplus-topics` is a real `payload: xml` source building
   `medlineplus_en_2026-12.zim` and `medlineplus_es_2026-12.zim` with the

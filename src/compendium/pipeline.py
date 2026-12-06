@@ -8,7 +8,9 @@ runs the whole content build in stage order:
     labels (INN->USAN aliasing, ruling R5) -> zims stage (manifest-driven:
     every non-placeholder http source with ``payload: pdf`` is staged into
     its own subdirectory and built into a ZIM, ``payload: xml`` sources go
-    through the MedlinePlus lane — one source, one ZIM per language;
+    through the MedlinePlus lane — one source, one ZIM per language,
+    ``payload: html`` sources go through the CDC HTML scrape lane — one
+    manual index, one ZIM;
     placeholder sources are logged-skipped, ruling R7) -> formulary db
     build -> bundle manifest printout with per-file sha256 + provenance
     and a 64 GB budget check.
@@ -30,6 +32,7 @@ import json
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -330,7 +333,8 @@ def _build_source_zims(
 ) -> list[dict]:
     """Manifest-driven zims stage: stage pdf-payload http sources and build
     one ZIM per source into ``zims_dir``; xml-payload sources go through
-    the MedlinePlus lane (one source -> one ZIM per language).
+    the MedlinePlus lane (one source -> one ZIM per language); html-payload
+    sources go through the CDC HTML scrape lane (one manual -> one ZIM).
 
     Each staged source gets its OWN subdirectory of ``staging_root`` (the
     fetch cache keys on filename within a directory, so a shared dir would
@@ -342,7 +346,11 @@ def _build_source_zims(
     built = []
     license_map = load_licenses(licenses_path)
     for source in sources:
-        if source.fetch_method != "http" or source.payload not in ("pdf", "xml"):
+        if source.fetch_method != "http" or source.payload not in (
+            "pdf",
+            "xml",
+            "html",
+        ):
             continue
         if source.placeholder:
             _log(
@@ -356,6 +364,18 @@ def _build_source_zims(
         if source.payload == "xml":
             built.extend(
                 _build_xml_source_zims(
+                    source,
+                    staging_root=staging_root,
+                    zims_dir=zims_dir,
+                    license_map=license_map,
+                    skip_fetch=skip_fetch,
+                    transport=transport,
+                )
+            )
+            continue
+        if source.payload == "html":
+            built.append(
+                _build_html_source_zims(
                     source,
                     staging_root=staging_root,
                     zims_dir=zims_dir,
@@ -554,6 +574,84 @@ def _build_xml_source_zims(
             }
         )
     return records
+
+
+def _build_html_source_zims(
+    source: Source,
+    *,
+    staging_root: Path,
+    zims_dir: Path,
+    license_map: dict[str, dict],
+    skip_fetch: bool,
+    transport=None,
+) -> dict:
+    """HTML scrape lane: one manual index page -> one ZIM of chapters.
+
+    A live run scrapes the manual (index -> chapter links matching the
+    manifest's ``link_regex`` -> one offline page per chapter, politeness
+    delay, loud failures — never a partial or empty ZIM) and stages the
+    rendered pages under ``staging/<source>/``; ``--skip-fetch`` rebuilds
+    from those staged pages and fails loudly when they are missing. There
+    is no Wayback fallback for multi-page scrapes: an unreachable index
+    is a loud stage failure. Returns one record (same shape as the pdf
+    lane's), so the zims.json catalog and bundle manifest pick it up
+    unchanged.
+    """
+    from compendium.htmlscrape import (
+        load_staged_pages,
+        scrape_manual,
+        stage_pages,
+    )
+    from compendium.zim import build_html_zim
+
+    staged_dir = staging_root / source.name
+    title = _source_title(source)
+    if skip_fetch:
+        pages = load_staged_pages(staged_dir)
+        _log(
+            "zims",
+            f"{source.name}: {len(pages)} staged pages (cached, --skip-fetch)",
+        )
+    else:
+        host = urlsplit(source.url).hostname or ""
+        source_label = f"{title}, {host.removeprefix('www.')}"
+        pages = scrape_manual(
+            source.url,
+            source.link_regex,
+            source_label=source_label,
+            transport=transport,
+        )
+        stage_pages(pages, staged_dir)
+        _log(
+            "zims",
+            f"{source.name}: scraped {len(pages)} pages -> {staged_dir}",
+        )
+    license_name = _license_name(source, license_map)
+    out_path = build_html_zim(
+        name=zim_filename(source).removesuffix(".zim"),
+        title=title,
+        lang=source.languages[0],
+        pages=pages,
+        attribution=_zim_attribution(source, license_map),
+        license_name=license_name,
+        out_dir=zims_dir,
+        creator=_zim_creator(source.name),
+    )
+    _log(
+        "zims",
+        f"{source.name}: built {out_path.name} "
+        f"({len(pages)} pages, {_human(out_path.stat().st_size)})",
+    )
+    return {
+        "path": out_path,
+        "source": source.name,
+        "title": title,
+        "tiers": source.tiers,
+        "license_name": license_name,
+        "sha256": _sha256_file(out_path),
+        "lang": source.languages[0],
+        "inputs": [],
+    }
 
 
 def _sha256_file(path: Path) -> str:

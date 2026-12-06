@@ -194,7 +194,10 @@ def test_multi_file_source_per_file_pins(tmp_path):
 # --- Wave 1, Task 3: public health via preservation mirrors ---
 
 TASK3_REAL = {"fda-emergency-reference", "cdc-principles-epidemiology"}
-TASK3_PLACEHOLDERS = {
+# Wave 2, Task 4: the two wave-1 HTML-only placeholders shipped via the
+# HTML scrape lane (no Wayback fallback — a scrape has no byte-identical
+# preservation transport; index failure is a loud stage failure).
+TASK4_HTML = {
     "cdc-yellow-book",
     "cdc-field-epi-manual",
 }
@@ -207,11 +210,9 @@ def load_real_sources():
 
 def test_task3_public_health_entries_present():
     by_name = load_real_sources()
-    assert TASK3_REAL | TASK3_PLACEHOLDERS <= set(by_name)
-    for name in TASK3_REAL:
+    assert TASK3_REAL | TASK4_HTML <= set(by_name)
+    for name in TASK3_REAL | TASK4_HTML:
         assert by_name[name].placeholder is False, name
-    for name in TASK3_PLACEHOLDERS:
-        assert by_name[name].placeholder is True, name
 
 
 def test_medlineplus_flipped_from_placeholder_to_real_xml_source():
@@ -222,6 +223,23 @@ def test_medlineplus_flipped_from_placeholder_to_real_xml_source():
     assert source.payload == "xml"
     assert source.fetch_method == "http"
     assert source.languages == ["en", "es"]
+
+
+def test_task4_cdc_entries_flipped_to_html_scrape_sources():
+    # Wave 2, Task 4: both CDC HTML-only placeholders are real payload:
+    # html sources — official index URL plus the link_regex that
+    # enumerates the manual's chapter pages, EN only.
+    by_name = load_real_sources()
+    for name in TASK4_HTML:
+        source = by_name[name]
+        assert source.payload == "html", name
+        assert source.fetch_method == "http", name
+        assert source.languages == ["en"], name
+        assert source.link_regex and "index" in source.link_regex, name
+        # No Wayback fallback for multi-page scrapes (documented
+        # decision): a single official cdc.gov URL, never an archive pin.
+        assert len(source.urls) == 1, name
+        assert httpx.URL(source.urls[0]).host == "www.cdc.gov", name
 
 
 def test_task3_real_sources_official_first_then_pinned_wayback():
@@ -244,7 +262,7 @@ def test_no_unpinned_wayback_links_anywhere_in_manifest():
 
 def test_task3_entries_record_vetting_evidence():
     by_name = load_real_sources()
-    for name in TASK3_REAL | TASK3_PLACEHOLDERS:
+    for name in TASK3_REAL | TASK4_HTML:
         note = by_name[name].license_note
         assert note and "2026-12-05" in note, name
 
@@ -266,9 +284,11 @@ def test_repo_sources_pin_every_stageable_file():
             )
 
 
-def test_task3_placeholders_stage_nothing_without_network(tmp_path):
+def test_task4_html_sources_stage_nothing_via_pdf_staging(tmp_path):
+    # payload: html sources are consumed by the html scrape lane, never by
+    # the pdf staging path — stage_pdf_source must return nothing for them.
     by_name = load_real_sources()
-    for name in TASK3_PLACEHOLDERS:
+    for name in TASK4_HTML:
         assert (
             stage_pdf_source(
                 by_name[name], tmp_path / name, transport=exploding_transport

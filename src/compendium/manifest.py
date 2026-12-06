@@ -16,7 +16,7 @@ _SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 
 FETCH_METHODS = {"http", "zim-download"}
 
-PAYLOADS = {"pdf", "zim", "api", "xml"}
+PAYLOADS = {"pdf", "zim", "api", "xml", "html"}
 
 SOURCE_KEYS = {
     "name",
@@ -33,6 +33,7 @@ SOURCE_KEYS = {
     "placeholder",
     "license_note",
     "payload",
+    "link_regex",
 }
 
 
@@ -65,10 +66,14 @@ class Source:
     # What the pipeline stages from this source: "pdf" (staged files, built
     # into a ZIM), "zim" (a ready-made ZIM download), "xml" (a structured
     # XML dataset parsed and rendered into HTML pages built into ZIMs —
-    # the MedlinePlus lane), or "api" (a bespoke lane: REST/SPARQL APIs,
-    # web pages — anything the generic pdf/zim/xml staging does not
-    # consume).
+    # the MedlinePlus lane), "html" (a multi-page HTML manual scraped from
+    # its index page and built into a ZIM — the CDC manuals lane), or
+    # "api" (a bespoke lane: REST/SPARQL APIs, web pages — anything the
+    # generic pdf/zim/xml/html staging does not consume).
     payload: str = "api"
+    # For payload "html": the regex (matched against URL paths) that
+    # enumerates the manual's chapter links on its index page.
+    link_regex: str | None = None
     # Per-file integrity pins: staged filename -> expected sha256 hex digest.
     # ``fetch_source`` verifies the pin on download AND on cache reuse; a
     # mismatch is a hard FetchError. Files fetched while unpinned are
@@ -213,6 +218,18 @@ def _parse_source(entry: object, allowed: set[str]) -> Source:
         raise fail("'payload: pdf' requires 'fetch_method: http'")
     if payload == "xml" and fetch_method != "http":
         raise fail("'payload: xml' requires 'fetch_method: http'")
+    link_regex = entry.get("link_regex")
+    if link_regex is not None and not isinstance(link_regex, str):
+        raise fail("'link_regex' must be a string or null")
+    if payload == "html":
+        if fetch_method != "http":
+            raise fail("'payload: html' requires 'fetch_method: http'")
+        if not link_regex:
+            raise fail("'payload: html' requires a 'link_regex' pattern")
+        try:
+            re.compile(link_regex)
+        except re.error as exc:
+            raise fail(f"'link_regex' is not a valid regex: {exc}") from None
 
     return Source(
         name=name,
@@ -228,6 +245,7 @@ def _parse_source(entry: object, allowed: set[str]) -> Source:
         urls=urls,
         license_note=license_note,
         payload=payload,
+        link_regex=link_regex,
         sha256=sha256,
     )
 
