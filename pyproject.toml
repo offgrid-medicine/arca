@@ -23,6 +23,10 @@ compendium = "compendium:main"
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+# Keep multi-GB pipeline output (data/, dist/) out of the sdist.
+[tool.hatch.build.targets.sdist]
+exclude = ["data", "dist", ".worktrees", "image/.build"]
+
 [dependency-groups]
 dev = [
     "httpx>=0.29.0",
