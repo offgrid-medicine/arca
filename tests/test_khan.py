@@ -294,6 +294,79 @@ def test_load_channel_missing_db_fails_loudly(tmp_path):
         load_channel(tmp_path / "absent.sqlite3")
 
 
+def build_db_with_file(path: Path, checksum: str, extension: str) -> Path:
+    """Minimal channel db: root topic, one CC video, one file row."""
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        """
+        CREATE TABLE content_contentnode (
+            id char(32) NOT NULL PRIMARY KEY,
+            license_name varchar(50),
+            title varchar(200) NOT NULL,
+            description text,
+            kind varchar(200) NOT NULL,
+            parent_id char(32),
+            tree_id integer NOT NULL,
+            lft integer NOT NULL,
+            rght integer NOT NULL,
+            level integer NOT NULL
+        );
+        CREATE TABLE content_file (
+            id char(32) NOT NULL PRIMARY KEY,
+            checksum varchar(400) NOT NULL,
+            extension varchar(40) NOT NULL,
+            file_size integer,
+            preset varchar(150) NOT NULL,
+            contentnode_id char(32) NOT NULL,
+            lang_id varchar(14)
+        );
+        """
+    )
+    conn.execute(
+        "INSERT INTO content_contentnode VALUES"
+        " ('root', '', 'Root', NULL, 'topic', NULL, 1, 1, 4, 0)"
+    )
+    conn.execute(
+        "INSERT INTO content_contentnode VALUES"
+        " ('vid-x', 'CC BY-NC-SA', 'Victim video', '', 'video', 'root', 1, 2, 3, 1)"
+    )
+    conn.execute(
+        "INSERT INTO content_file VALUES"
+        f" ('f1', '{checksum}', '{extension}', 10, 'video_subtitle', 'vid-x', 'en')"
+    )
+    conn.commit()
+    conn.close()
+    return path
+
+
+def test_load_channel_rejects_traversal_checksum(tmp_path):
+    # Checksums/extensions are db-controlled strings that flow into
+    # filesystem paths on BOTH the download and the render read path;
+    # validation happens once, at load time, naming the offending node.
+    from compendium.khan import KhanError, load_channel
+
+    db = build_db_with_file(tmp_path / "c.sqlite3", "../../etc/passwd", "vtt")
+    with pytest.raises(KhanError, match="vid-x"):
+        load_channel(db)
+
+
+def test_load_channel_rejects_short_checksum(tmp_path):
+    from compendium.khan import KhanError, load_channel
+
+    for bad in ("abc", ""):
+        db = build_db_with_file(tmp_path / f"c{len(bad)}.sqlite3", bad, "vtt")
+        with pytest.raises(KhanError, match="vid-x"):
+            load_channel(db)  # KhanError, never a bare IndexError
+
+
+def test_load_channel_rejects_bad_extension(tmp_path):
+    from compendium.khan import KhanError, load_channel
+
+    db = build_db_with_file(tmp_path / "c.sqlite3", "a" * 32, "ssh/id_rsa")
+    with pytest.raises(KhanError, match="vid-x"):
+        load_channel(db)
+
+
 # --- select_topics ------------------------------------------------------------
 
 

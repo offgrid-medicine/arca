@@ -155,6 +155,13 @@ def load_channel(db_path: Path) -> list[ChannelNode]:
         if node is None or (node_id, checksum) in seen:
             continue
         seen.add((node_id, checksum))
+        # Validate ONCE, at load time: checksum/extension are db-controlled
+        # strings that flow into filesystem paths on every downstream use
+        # (download staging AND the render-side transcript read), so a
+        # hostile/malformed row must never become a ChannelFile.
+        _require_plain_storage_name(
+            checksum, extension, where=f"node {node_id} ({node.title!r})"
+        )
         node.files.append(
             ChannelFile(
                 checksum=checksum,
@@ -381,7 +388,11 @@ def download_files(
                 if file.checksum in seen:
                     continue
                 seen.add(file.checksum)
-                _require_plain_checksum(file)
+                # Defense in depth for hand-constructed nodes; rows from
+                # load_channel were already validated at load time.
+                _require_plain_storage_name(
+                    file.checksum, file.extension, where=f"node {node.node_id}"
+                )
                 dest = dest_dir / f"{file.checksum}.{file.extension}"
                 if dest.is_file() and _digest_matches(dest, file.checksum):
                     staged.append(dest)
@@ -429,20 +440,21 @@ def download_files(
     return staged
 
 
-def _require_plain_checksum(file: ChannelFile) -> None:
+def _require_plain_storage_name(checksum: str, extension: str, *, where: str) -> None:
     """Reject checksums/extensions that are not plain storage names.
 
     Checksum and extension flow into filesystem paths under
-    ``media_dir/khan/``; anything but lowercase hex + an alphanumeric
-    extension would let a malformed channel database write outside the
-    staging directory.
+    ``media_dir/khan/`` (download staging and the render-side transcript
+    read) and into storage URLs; anything but lowercase hex + an
+    alphanumeric extension would let a malformed channel database read or
+    write outside the staging directory.
     """
-    if not _CHECKSUM_RE.fullmatch(file.checksum) or not _EXTENSION_RE.fullmatch(
-        file.extension
+    if not _CHECKSUM_RE.fullmatch(checksum or "") or not _EXTENSION_RE.fullmatch(
+        extension or ""
     ):
         raise KhanError(
-            f"khan: file entry checksum={file.checksum!r} "
-            f"extension={file.extension!r} is not a plain storage name — "
+            f"khan: {where}: file entry checksum={checksum!r} "
+            f"extension={extension!r} is not a plain storage name — "
             "refusing to let it escape the staging directory"
         )
 
