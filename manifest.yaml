@@ -537,11 +537,23 @@ sources:
     sha256:
       mdwiki_en_all_maxi_2025-11.zim: ee51df7860dbcab8c628aad32cf9972726ab708d784cdaf3e217d596920edf80
     license_note: >-
-      MDWiki (mdwiki.org), a curated medical encyclopedia, is licensed CC
-      BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/); license
-      recorded in the Kiwix OPDS catalog entry for
-      mdwiki_en_all_maxi_2025-11, verified 2026-12-05. URL verified live
-      2026-12-05: 206 on range request, 2302838768 bytes.
+      MDWiki (mdwiki.org), a curated medical encyclopedia. First-party
+      license evidence (mdwiki.org's own copyright page
+      https://mdwiki.org/wiki/WikiProjectMed:Copyright, fetched live
+      2026-12-06 with a browser User-Agent — the site sits behind a
+      Cloudflare bot gate that intermittently 403s non-browser clients):
+      the page is titled "Creative Commons Attribution-ShareAlike 3.0 and
+      4.0 International Public License" and carries the CC BY-SA 4.0 deed
+      ("By exercising the Licensed Rights ... You accept and agree to be
+      bound by the terms and conditions of this Creative Commons
+      Attribution-ShareAlike 4.0 International Public License"). The
+      shipped ZIM's own page footers (mdwiki.org-authored, e.g.
+      Main_Page) state: "The text is available under Creative Commons
+      Attribution-ShareAlike License unless otherwise noted. Additional
+      terms may apply for the media files." Secondary evidence: the Kiwix
+      OPDS catalog entry for mdwiki_en_all_maxi_2025-11 records CC BY-SA
+      4.0 (verified 2026-12-05). URL verified live 2026-12-05: 206 on
+      range request, 2302838768 bytes.
 
   - name: wikibooks-en
     title: "Wikibooks (English)"

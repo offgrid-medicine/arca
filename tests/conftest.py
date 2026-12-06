@@ -37,14 +37,13 @@ def _is_loopback(host) -> bool:
 def _check_address(address) -> None:
     # AF_INET/AF_INET6 addresses are (host, port, ...) tuples; anything
     # else (e.g. AF_UNIX paths) is local by construction and allowed.
-    if isinstance(address, tuple) and address:
-        if not _is_loopback(address[0]):
-            raise NetworkDisabledError(
-                f"test attempted an outbound network connection to {address!r}; "
-                "tests must use MockTransport/fixtures (ruling W2-R10) — if a "
-                "real connection is genuinely required, request the "
-                "allow_network fixture explicitly"
-            )
+    if isinstance(address, tuple) and address and not _is_loopback(address[0]):
+        raise NetworkDisabledError(
+            f"test attempted an outbound network connection to {address!r}; "
+            "tests must use MockTransport/fixtures (ruling W2-R10) — if a "
+            "real connection is genuinely required, request the "
+            "allow_network fixture explicitly"
+        )
 
 
 _real_connect = socket.socket.connect
