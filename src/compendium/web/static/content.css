@@ -96,3 +96,11 @@ a {
   margin-left: auto;
   border: 1px solid rgba(255, 255, 255, 0.6);
 }
+
+/* Reading pages never load style.css, so their print rule lives here:
+   the injected hub bar must not appear on a printed article. */
+@media print {
+  #arca-topbar {
+    display: none;
+  }
+}

@@ -2298,3 +2298,111 @@ def test_proxy_payload_is_offline_and_language_independent(proxy_client):
         return text[start : text.index("</style>", start)]
 
     assert payload_of(en.text) == payload_of(es.text)
+
+
+# --- Final-review fix wave --------------------------------------------------
+#
+# Whole-branch review findings: per-book fallback must not swallow 5xx
+# (merge gate), a missing formulary db must never 500 the hub, kiwix result
+# URLs keep their #fragment, and reading pages hide the top bar in print.
+
+
+def test_kiwix_search_fallback_reraises_non_400():
+    # Finding 1: inside the per-book fallback, a book that 500s means kiwix
+    # is unhealthy — that must propagate (route -> kiwix_down), not be
+    # silently skipped into "no matching library articles".
+    def handler(request: httpx.Request) -> httpx.Response:
+        books = request.url.params.get_list("books.name")
+        if len(books) > 1:
+            return httpx.Response(400, content=b"<title>Invalid request</title>")
+        if "sick" in books[0]:
+            return httpx.Response(500, content=b"boom")
+        return httpx.Response(
+            200,
+            content=KIWIX_SEARCH_FIXTURE.read_bytes(),
+            headers={"content-type": "text/html; charset=utf-8"},
+        )
+
+    books = ["mdwiki_en_all_maxi_2025-11", "sick_en_book_2026-12"]
+    with (
+        httpx.Client(transport=httpx.MockTransport(handler)) as client,
+        pytest.raises(httpx.HTTPError),
+    ):
+        kiwix_search(client, "http://kiwix.internal:8080", books, "paracetamol")
+
+
+def test_search_page_kiwix_500_in_fallback_shows_down_notice(db_path):
+    # Finding 1, route level: group 400s, then a book 500s -> the page shows
+    # the kiwix-down notice, never a silent empty-results library section.
+    def handler(request: httpx.Request) -> httpx.Response:
+        if len(request.url.params.get_list("books.name")) > 1:
+            return httpx.Response(400, content=b"<title>Invalid request</title>")
+        return httpx.Response(500, content=b"boom")
+
+    app = create_app(
+        db_path,
+        kiwix_base_url="http://localhost:8080",
+        zim_names=SEARCH_BOOKS,
+        zim_meta=SEARCH_ZIM_META,
+        kiwix_transport=httpx.MockTransport(handler),
+    )
+    page = TestClient(app).get("/search", params={"q": "paracetamol", "lang": "en"})
+    assert page.status_code == 200
+    assert "library search is unavailable" in page.text
+    assert f"/drug/{ACETAMINOPHEN_ID}" in page.text  # formulary still renders
+    assert "No matching library articles" not in page.text
+
+
+def test_pages_render_without_a_formulary_db(tmp_path):
+    # Finding 2: bare-appliance provisioning window — no db file yet. Every
+    # hub page renders with empty sources/results instead of a 500.
+    app = create_app(
+        tmp_path / "missing.db",
+        kiwix_base_url="http://localhost:8080",
+        zim_names=SEARCH_BOOKS,
+        zim_meta=SEARCH_ZIM_META,
+        kiwix_transport=httpx.MockTransport(search_stub()),
+    )
+    client = TestClient(app)
+    for route in ("/", "/search", "/library", "/schools", "/formulary"):
+        page = client.get(route, params={"lang": "en"})
+        assert page.status_code == 200, route
+    # Searching works too: library hits render, formulary section is empty.
+    page = client.get("/search", params={"q": "paracetamol", "lang": "en"})
+    assert page.status_code == 200
+    assert "/content/mdwiki_en_all_maxi_2025-11/Paracetamol" in page.text
+    # The footer's build metadata falls back instead of crashing.
+    assert "unknown" in page.text
+    # The API answers with an empty JSON list.
+    api = client.get("/api/drugs", params={"q": "paracetamol", "lang": "en"})
+    assert api.status_code == 200
+    assert api.json() == []
+    # A drug page is a plain not-found, not a crash.
+    detail = client.get("/drug/1", params={"lang": "en"})
+    assert detail.status_code == 404
+
+
+def test_kiwix_search_result_urls_keep_fragments():
+    # Finding 4: deep-section hits must land on their #anchor, not page top.
+    html = (
+        b'<html><body><div class="results"><ul><li>'
+        b'<a href="/content/book/Article#History">Article</a>'
+        b"<cite>some <b>text</b></cite>"
+        b"</li></ul></div></body></html>"
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=html, headers={"content-type": "text/html"})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        hits = kiwix_search(client, "http://kiwix.internal:8080", ["book_en"], "q")
+    assert hits[0]["url"] == "/content/book/Article#History"
+
+
+def test_content_css_hides_topbar_when_printing():
+    # Finding 5: reading pages never load style.css, so their print rule
+    # must live in content.css (the #arca-topbar guard exemption covers it).
+    css = read_static("content.css")
+    assert re.search(
+        r"@media print\s*\{\s*#arca-topbar\s*\{\s*display:\s*none;?\s*\}\s*\}", css
+    )

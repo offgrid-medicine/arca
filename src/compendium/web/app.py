@@ -251,53 +251,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "en": "Hide other languages",
         "es": "Ocultar otros idiomas",
     },
-    "tier_l0_title": {
-        "en": "L0 — Public & first aid",
-        "es": "L0 — Público y primeros auxilios",
-    },
-    "tier_l0_desc": {
-        "en": "Recognize emergencies, basic first aid, hygiene, water and food safety.",
-        "es": "Reconocer emergencias, primeros auxilios básicos, higiene, "
-        "seguridad del agua y de los alimentos.",
-    },
-    "tier_l1_title": {
-        "en": "L1 — Community health worker",
-        "es": "L1 — Agente comunitario de salud",
-    },
-    "tier_l1_desc": {
-        "en": "Primary care, maternal and child health, common illness management.",
-        "es": "Atención primaria, salud maternoinfantil, manejo de "
-        "enfermedades comunes.",
-    },
-    "tier_l2_title": {
-        "en": "L2 — Nurse / technician",
-        "es": "L2 — Enfermería / técnico",
-    },
-    "tier_l2_desc": {
-        "en": "Clinical procedures, medication administration, lab and "
-        "imaging technique, ward operations.",
-        "es": "Procedimientos clínicos, administración de medicamentos, "
-        "técnica de laboratorio e imagen, operación de salas.",
-    },
-    "tier_l3_title": {
-        "en": "L3 — Physician / pharmacist",
-        "es": "L3 — Médico / farmacéutico",
-    },
-    "tier_l3_desc": {
-        "en": "Clinical references, formularies, compounding, diagnostics.",
-        "es": "Referencias clínicas, formularios, preparación de "
-        "medicamentos, diagnóstico.",
-    },
-    "tier_l4_title": {
-        "en": "L4 — Administration / operations",
-        "es": "L4 — Administración / operaciones",
-    },
-    "tier_l4_desc": {
-        "en": "Hospital operations, supply chain, staffing and training, "
-        "emergency operations planning.",
-        "es": "Operación hospitalaria, cadena de suministro, personal y "
-        "capacitación, planificación de emergencias.",
-    },
     "card_formulary_link": {
         "en": "Search the formulary",
         "es": "Buscar en el formulario",
@@ -707,7 +660,9 @@ def search_formulary(conn: sqlite3.Connection, q: str, lang: str) -> list[dict]:
 
     Results are ranked name hits first, then section hits by FTS rank,
     capped at 50. Databases built before ``formulary_fts`` existed (and
-    any FTS failure) fall back to the old LIKE-over-names query.
+    any FTS failure) fall back to the old LIKE-over-names query. A
+    missing/empty database (bare appliance before provisioning) yields
+    no hits instead of an error.
     """
     match = _fts_match_query(q)
     if match:
@@ -715,7 +670,10 @@ def search_formulary(conn: sqlite3.Connection, q: str, lang: str) -> list[dict]:
             return _search_fts(conn, match, lang)
         except sqlite3.OperationalError:
             pass  # pre-FTS database or any FTS failure: LIKE fallback
-    return _search_like(conn, q, lang)
+    try:
+        return _search_like(conn, q, lang)
+    except sqlite3.OperationalError:
+        return []  # no drugs table at all: empty/missing database
 
 
 def _highlight_markers(node) -> str:
@@ -746,7 +704,12 @@ def _result_url(href: str) -> str | None:
     parts = urlsplit(href)
     if not parts.path.startswith("/content/"):
         return None
-    return parts.path + (f"?{parts.query}" if parts.query else "")
+    url = parts.path
+    if parts.query:
+        url += f"?{parts.query}"
+    if parts.fragment:
+        url += f"#{parts.fragment}"
+    return url
 
 
 def _parse_kiwix_results(html: str, limit: int) -> list[dict]:
@@ -802,8 +765,11 @@ def _search_group(
     A 400 for a multi-book group (language metadata wrong, or a book kiwix
     does not have — kiwix rejects the whole request rather than searching
     the rest) degrades to per-book searches: a single book can never
-    violate the same-language constraint, and a book kiwix refuses is
-    skipped rather than fatal.
+    violate the same-language constraint, and a book kiwix refuses (400)
+    is skipped rather than fatal. Any OTHER status means kiwix itself is
+    unhealthy and propagates, exactly as in :func:`kiwix_search`'s outer
+    handler — a 500ing upstream must surface as ``kiwix_down``, never as
+    a silent empty-results page.
     """
     params = (
         [("pattern", q)]
@@ -816,7 +782,9 @@ def _search_group(
         for book in books:
             try:
                 results.extend(_search_group(client, base_url, [book], q, limit))
-            except httpx.HTTPStatusError:
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code != 400:
+                    raise
                 continue
         return results
     response.raise_for_status()
@@ -956,7 +924,12 @@ def create_app(
         lang: str,
         active_section: str | None = None,
     ) -> dict:
-        meta = dict(conn.execute("SELECT key, value FROM meta"))
+        try:
+            meta = dict(conn.execute("SELECT key, value FROM meta"))
+        except sqlite3.OperationalError:
+            # Missing/empty database (bare appliance before provisioning):
+            # pages render with empty sources and "unknown" build metadata.
+            meta = {}
         sources = [
             {"name": key.split(":", 1)[1], "version": value}
             for key, value in sorted(meta.items())
@@ -1226,9 +1199,12 @@ def create_app(
         lang = _clamp_lang(lang)
         with closing(connect()) as conn:
             context = base_context(request, conn, lang, active_section="formulary")
-            row = conn.execute(
-                "SELECT * FROM drugs WHERE id = ?", (drug_id,)
-            ).fetchone()
+            try:
+                row = conn.execute(
+                    "SELECT * FROM drugs WHERE id = ?", (drug_id,)
+                ).fetchone()
+            except sqlite3.OperationalError:
+                row = None  # missing/empty database: nothing to find
             if row is None:
                 context.update(
                     {
@@ -1239,10 +1215,13 @@ def create_app(
                 return templates.TemplateResponse(
                     request, "drug.html", context, status_code=404
                 )
-            label_rows = conn.execute(
-                "SELECT section, text_en FROM label_sections WHERE drug_id = ?",
-                (drug_id,),
-            ).fetchall()
+            try:
+                label_rows = conn.execute(
+                    "SELECT section, text_en FROM label_sections WHERE drug_id = ?",
+                    (drug_id,),
+                ).fetchall()
+            except sqlite3.OperationalError:
+                label_rows = []  # partial database without label_sections
         order = {key: i for i, key in enumerate(LABEL_SECTION_KEYS)}
         label_rows = sorted(label_rows, key=lambda r: order.get(r["section"], 99))
         sections = [
