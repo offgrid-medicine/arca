@@ -164,6 +164,94 @@ sources:
         load_manifest(manifest_path, licenses_path)
 
 
+def test_single_url_normalizes_to_one_element_urls(tmp_path):
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: single-url-source
+    license: cc-by-sa-4.0
+    url: https://example.com/data.zip
+    languages: [en]
+    tiers: [3]
+    fetch_method: http
+    redistributable: true
+""",
+    )
+    (source,) = load_manifest(manifest_path, licenses_path)
+    assert source.url == "https://example.com/data.zip"
+    assert source.urls == ["https://example.com/data.zip"]
+    assert source.license_note is None
+
+
+def test_urls_list_parsing(tmp_path):
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: mirrored-source
+    license: public-domain-us-gov
+    urls:
+      - https://official.example.gov/data.pdf
+      - https://web.archive.org/web/20260101000000/https://official.example.gov/data.pdf
+    languages: [en]
+    tiers: [3]
+    fetch_method: http
+    redistributable: true
+    license_note: "US government work; mirror preserves the official file"
+""",
+    )
+    (source,) = load_manifest(manifest_path, licenses_path)
+    assert source.urls == [
+        "https://official.example.gov/data.pdf",
+        "https://web.archive.org/web/20260101000000/https://official.example.gov/data.pdf",
+    ]
+    # The official host stays the primary URL for filename derivation etc.
+    assert source.url == "https://official.example.gov/data.pdf"
+    assert source.license_note == (
+        "US government work; mirror preserves the official file"
+    )
+
+
+def test_url_and_urls_conflict_raises(tmp_path):
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: conflicted-source
+    license: cc-by-sa-4.0
+    url: https://example.com/data.zip
+    urls:
+      - https://example.com/data.zip
+      - https://mirror.example.com/data.zip
+    languages: [en]
+    tiers: [3]
+    fetch_method: http
+    redistributable: true
+""",
+    )
+    with pytest.raises(ManifestError, match="conflicted-source"):
+        load_manifest(manifest_path, licenses_path)
+
+
+def test_urls_must_be_nonempty_string_list(tmp_path):
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: empty-urls-source
+    license: cc-by-sa-4.0
+    urls: []
+    languages: [en]
+    tiers: [3]
+    fetch_method: http
+    redistributable: true
+""",
+    )
+    with pytest.raises(ManifestError, match="empty-urls-source"):
+        load_manifest(manifest_path, licenses_path)
+
+
 def test_repo_manifest_loads():
     # The repo's real manifest.yaml must pass the license gate in
     # licenses.yaml with all expected pilot sources present.
@@ -181,3 +269,201 @@ def test_repo_manifest_loads():
     assert all(source.redistributable for source in sources)
     # Hesperian stays a placeholder until redistribution permission (R7).
     assert by_name["hesperian-guides"].placeholder is True
+
+
+def test_who_guidelines_tagged_cc_by_nc_sa_3_0_igo():
+    # The WHO guideline PDFs' copyright pages carry CC BY-NC-SA 3.0 IGO —
+    # NOT the generic who-free-use key (final review finding).
+    from compendium.manifest import load_licenses
+
+    licenses = load_licenses(REPO_ROOT / "licenses.yaml")
+    entry = licenses["cc-by-nc-sa-3.0-igo"]
+    assert entry["redistribution"] is True
+    assert entry["spdx_or_url"].startswith("https://creativecommons.org/")
+
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    assert by_name["who-guidelines-en"].license == "cc-by-nc-sa-3.0-igo"
+    assert by_name["who-guidelines-es"].license == "cc-by-nc-sa-3.0-igo"
+
+
+def test_payload_key_parsing_and_validation(tmp_path):
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: pdf-source
+    license: cc-by-sa-4.0
+    url: https://example.com/doc.pdf
+    languages: [en]
+    tiers: [2]
+    fetch_method: http
+    redistributable: true
+    payload: pdf
+  - name: zim-source
+    license: cc-by-sa-4.0
+    url: https://example.com/encyclopedia.zim
+    languages: [en]
+    tiers: [0]
+    fetch_method: zim-download
+    redistributable: true
+    payload: zim
+  - name: api-source
+    license: public-domain-us-gov
+    url: https://example.gov/api/v2/
+    languages: [en]
+    tiers: [3]
+    fetch_method: http
+    redistributable: true
+    payload: api
+""",
+    )
+    sources = load_manifest(manifest_path, licenses_path)
+    assert [s.payload for s in sources] == ["pdf", "zim", "api"]
+
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: bad-payload-source
+    license: cc-by-sa-4.0
+    url: https://example.com/doc.pdf
+    languages: [en]
+    tiers: [2]
+    fetch_method: http
+    redistributable: true
+    payload: epub
+""",
+    )
+    with pytest.raises(ManifestError, match="bad-payload-source"):
+        load_manifest(manifest_path, licenses_path)
+
+
+HEX_A = "a" * 64
+HEX_B = "b" * 64
+
+
+def test_sha256_map_parsing(tmp_path):
+    # Per-file integrity pins: staged filename -> expected sha256 digest.
+    # A multi-file source pins each staged file individually.
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        f"""\
+sources:
+  - name: who-guidelines-en
+    license: cc-by-sa-4.0
+    urls:
+      - "https://iris.example.org/a/content#who-ipc-en.pdf"
+      - "https://iris.example.org/b/content#who-bec-en.pdf"
+    languages: [en]
+    tiers: [2]
+    fetch_method: http
+    redistributable: true
+    payload: pdf
+    sha256:
+      who-ipc-en.pdf: {HEX_A}
+      who-bec-en.pdf: {HEX_B}
+""",
+    )
+    (source,) = load_manifest(manifest_path, licenses_path)
+    assert source.sha256 == {"who-ipc-en.pdf": HEX_A, "who-bec-en.pdf": HEX_B}
+
+
+def test_sha256_map_absent_defaults_to_none(tmp_path):
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: unpinned-source
+    license: cc-by-sa-4.0
+    url: https://example.com/doc.pdf
+    languages: [en]
+    tiers: [2]
+    fetch_method: http
+    redistributable: true
+""",
+    )
+    (source,) = load_manifest(manifest_path, licenses_path)
+    assert source.sha256 is None
+
+
+@pytest.mark.parametrize(
+    "bad_map",
+    [
+        "'not-a-mapping'",
+        "{who-ipc-en.pdf: 'not-hex'}",
+        "{who-ipc-en.pdf: 'abc'}",
+        "{who-ipc-en.pdf: 123}",
+        "['who-ipc-en.pdf']",
+    ],
+)
+def test_sha256_map_validation(tmp_path, bad_map):
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        f"""\
+sources:
+  - name: bad-pin-source
+    license: cc-by-sa-4.0
+    url: https://example.com/doc.pdf
+    languages: [en]
+    tiers: [2]
+    fetch_method: http
+    redistributable: true
+    sha256: {bad_map}
+""",
+    )
+    with pytest.raises(ManifestError, match="bad-pin-source"):
+        load_manifest(manifest_path, licenses_path)
+
+
+def test_payload_inferred_when_absent(tmp_path):
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: zim-download-source
+    license: cc-by-sa-4.0
+    url: https://download.kiwix.org/zim/wikipedia/wikipedia_en_medicine_maxi_2026-10.zim
+    languages: [en]
+    tiers: [0]
+    fetch_method: zim-download
+    redistributable: true
+  - name: pdf-url-source
+    license: cc-by-sa-4.0
+    url: "https://iris.who.int/server/api/core/bitstreams/abc/content#who-doc-en.pdf"
+    languages: [en]
+    tiers: [2]
+    fetch_method: http
+    redistributable: true
+  - name: plain-http-source
+    license: public-domain-us-gov
+    url: https://dailymed.nlm.nih.gov/dailymed/services/v2/
+    languages: [en]
+    tiers: [3]
+    fetch_method: http
+    redistributable: true
+""",
+    )
+    by_name = {s.name: s for s in load_manifest(manifest_path, licenses_path)}
+    assert by_name["zim-download-source"].payload == "zim"
+    assert by_name["pdf-url-source"].payload == "pdf"
+    assert by_name["plain-http-source"].payload == "api"
+
+
+def test_repo_manifest_payloads_set_on_every_entry():
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    assert all(source.payload in {"pdf", "zim", "api"} for source in sources)
+    assert by_name["wikipedia-en-medicine"].payload == "zim"
+    assert by_name["dailymed-labels"].payload == "api"
+    assert by_name["hesperian-guides"].payload == "pdf"
+    for name in (
+        "openstax-anatomy-physiology",
+        "openstax-microbiology",
+        "openstax-biology-2e",
+        "who-guidelines-en",
+        "who-guidelines-es",
+        "fda-emergency-reference",
+        "cdc-principles-epidemiology",
+    ):
+        assert by_name[name].payload == "pdf", name

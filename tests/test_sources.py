@@ -1,0 +1,304 @@
+import re
+from dataclasses import replace
+from pathlib import Path
+
+import httpx
+import pytest
+
+from compendium.fetch import FetchError
+from compendium.manifest import Source, load_manifest
+from compendium.sources import stage_pdf_source, stage_pdf_source_results
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+WAYBACK_PINNED = re.compile(r"^https://web\.archive\.org/web/\d{14}id_/")
+
+PDF_A = b"%PDF-1.7\nalpha\n%%EOF\n"
+PDF_B = b"%PDF-1.7\nbeta\n%%EOF\n"
+PDF_C = b"%PDF-1.7\ngamma\n%%EOF\n"
+HTML = b"<html><body>error page</body></html>"
+
+IRIS = "https://iris.who.int/server/api/core/bitstreams"
+
+
+def make_source(**overrides):
+    defaults = {
+        "name": "openstax-anatomy-physiology",
+        "license": "cc-by-nc-sa-4.0",
+        "url": "https://assets.example.org/anatomy-and-physiology-2e_-_WEB.pdf",
+        "languages": ["en"],
+        "tiers": [2, 3],
+        "fetch_method": "http",
+        "expected_sha256": None,
+        "redistributable": True,
+    }
+    defaults.update(overrides)
+    return Source(**defaults)
+
+
+def exploding_transport(request):
+    raise AssertionError(f"unexpected network hit: {request.url}")
+
+
+def test_single_url_stages_one_pdf(tmp_path):
+    source = make_source()
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, content=PDF_A))
+
+    paths = stage_pdf_source(source, tmp_path, transport=transport)
+
+    assert paths == [tmp_path / "anatomy-and-physiology-2e_-_WEB.pdf"]
+    assert paths[0].read_bytes() == PDF_A
+
+
+def test_url_fragment_names_the_staged_file(tmp_path):
+    source = make_source(
+        url="https://assets.example.org/anatomy_-_WEB.pdf#openstax-ap-2e.pdf"
+    )
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, content=PDF_A))
+
+    paths = stage_pdf_source(source, tmp_path, transport=transport)
+
+    assert paths == [tmp_path / "openstax-ap-2e.pdf"]
+    assert paths[0].read_bytes() == PDF_A
+
+
+def test_multi_url_bundle_stages_each_pdf(tmp_path):
+    source = make_source(
+        name="who-guidelines-en",
+        license="who-free-use",
+        url=None,
+        urls=[
+            f"{IRIS}/uuid-1/content#who-ipc-en.pdf",
+            f"{IRIS}/uuid-2/content#who-bec-en.pdf",
+        ],
+    )
+
+    def transport(request):
+        # The #fragment names the staged file; it must never reach the wire.
+        assert b"#" not in request.url.raw_path
+        if "uuid-1" in str(request.url):
+            return httpx.Response(200, content=PDF_A)
+        return httpx.Response(200, content=PDF_B)
+
+    paths = stage_pdf_source(source, tmp_path, transport=httpx.MockTransport(transport))
+
+    assert paths == [tmp_path / "who-ipc-en.pdf", tmp_path / "who-bec-en.pdf"]
+    assert paths[0].read_bytes() == PDF_A
+    assert paths[1].read_bytes() == PDF_B
+
+
+def test_same_basename_urls_are_fallback_candidates(tmp_path):
+    source = make_source(
+        name="cdc-guideline",
+        license="public-domain-us-gov",
+        url=None,
+        urls=[
+            "https://official.example.gov/guide.pdf",
+            "https://web.archive.org/web/20260101000000id_/https://official.example.gov/guide.pdf",
+        ],
+    )
+
+    def transport(request):
+        if "web.archive.org" not in str(request.url):
+            return httpx.Response(404, content=b"gone")
+        return httpx.Response(200, content=PDF_C)
+
+    paths = stage_pdf_source(source, tmp_path, transport=httpx.MockTransport(transport))
+
+    assert paths == [tmp_path / "guide.pdf"]
+    assert paths[0].read_bytes() == PDF_C
+
+
+def test_non_pdf_basename_falls_back_to_derived_name(tmp_path):
+    source = make_source(
+        name="who-guidelines-es",
+        license="who-free-use",
+        url=None,
+        urls=[f"{IRIS}/uuid-9/content"],
+    )
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, content=PDF_A))
+
+    paths = stage_pdf_source(source, tmp_path, transport=transport)
+
+    assert paths == [tmp_path / "who-guidelines-es-01.pdf"]
+
+
+def test_placeholder_source_is_skipped_without_network(tmp_path):
+    source = make_source(placeholder=True)
+    assert stage_pdf_source(source, tmp_path, transport=exploding_transport) == []
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_html_response_fails_pdf_sniff(tmp_path):
+    source = make_source()
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, content=HTML))
+    with pytest.raises(FetchError):
+        stage_pdf_source(source, tmp_path, transport=transport)
+
+
+def test_second_staging_uses_cache(tmp_path):
+    source = make_source()
+    ok = httpx.MockTransport(lambda request: httpx.Response(200, content=PDF_A))
+    first = stage_pdf_source(source, tmp_path, transport=ok)
+    second = stage_pdf_source(source, tmp_path, transport=exploding_transport)
+    assert second == first
+    assert second[0].read_bytes() == PDF_A
+
+
+def test_multi_file_source_per_file_pins(tmp_path):
+    import hashlib
+
+    pin_a = hashlib.sha256(PDF_A).hexdigest()
+    pin_b = hashlib.sha256(PDF_B).hexdigest()
+    source = make_source(
+        name="who-guidelines-en",
+        license="who-free-use",
+        url=None,
+        urls=[
+            f"{IRIS}/uuid-1/content#who-ipc-en.pdf",
+            f"{IRIS}/uuid-2/content#who-bec-en.pdf",
+        ],
+        sha256={"who-ipc-en.pdf": pin_a, "who-bec-en.pdf": pin_b},
+    )
+
+    def transport(request):
+        if "uuid-1" in str(request.url):
+            return httpx.Response(200, content=PDF_A)
+        return httpx.Response(200, content=PDF_B)
+
+    results = stage_pdf_source_results(
+        source, tmp_path, transport=httpx.MockTransport(transport)
+    )
+    assert [r.sha256 for r in results] == [pin_a, pin_b]
+
+    # A wrong pin on ONE file of the bundle hard-fails naming that file.
+    bad = make_source(
+        name="who-guidelines-en",
+        license="who-free-use",
+        url=None,
+        urls=[
+            f"{IRIS}/uuid-1/content#who-ipc-en.pdf",
+            f"{IRIS}/uuid-2/content#who-bec-en.pdf",
+        ],
+        sha256={"who-ipc-en.pdf": pin_a, "who-bec-en.pdf": "f" * 64},
+    )
+    with pytest.raises(FetchError) as excinfo:
+        stage_pdf_source_results(
+            bad, tmp_path / "bad", transport=httpx.MockTransport(transport)
+        )
+    message = str(excinfo.value)
+    assert "who-bec-en.pdf" in message
+    assert "f" * 64 in message
+    assert f"{IRIS}/uuid-2/content" in message  # serving candidate
+
+
+# --- Wave 1, Task 3: public health via preservation mirrors ---
+
+TASK3_REAL = {"fda-emergency-reference", "cdc-principles-epidemiology"}
+TASK3_PLACEHOLDERS = {
+    "cdc-yellow-book",
+    "cdc-field-epi-manual",
+    "nih-medlineplus-topics",
+}
+
+
+def load_real_sources():
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    return {source.name: source for source in sources}
+
+
+def test_task3_public_health_entries_present():
+    by_name = load_real_sources()
+    assert TASK3_REAL | TASK3_PLACEHOLDERS <= set(by_name)
+    for name in TASK3_REAL:
+        assert by_name[name].placeholder is False, name
+    for name in TASK3_PLACEHOLDERS:
+        assert by_name[name].placeholder is True, name
+
+
+def test_task3_real_sources_official_first_then_pinned_wayback():
+    by_name = load_real_sources()
+    for name in TASK3_REAL:
+        urls = by_name[name].urls
+        assert len(urls) >= 2, name
+        official_host = httpx.URL(urls[0]).host
+        assert official_host.endswith(".gov"), (name, urls[0])
+        assert "web.archive.org" not in official_host, name
+        assert WAYBACK_PINNED.match(urls[1]), (name, urls[1])
+
+
+def test_no_unpinned_wayback_links_anywhere_in_manifest():
+    for source in load_real_sources().values():
+        for url in source.urls:
+            if "web.archive.org" in url:
+                assert WAYBACK_PINNED.match(url), (source.name, url)
+
+
+def test_task3_entries_record_vetting_evidence():
+    by_name = load_real_sources()
+    for name in TASK3_REAL | TASK3_PLACEHOLDERS:
+        note = by_name[name].license_note
+        assert note and "2026-12-05" in note, name
+
+
+def test_repo_sources_pin_every_stageable_file():
+    from compendium.sources import expected_staged_filenames
+
+    for source in load_real_sources().values():
+        if source.placeholder or source.payload not in {"pdf", "zim"}:
+            continue
+        pins = source.sha256 or {}
+        if source.payload == "zim":
+            expected = [source.url.rsplit("/", 1)[-1]]
+        else:
+            expected = expected_staged_filenames(source)
+        for filename in expected:
+            assert filename in pins, (
+                f"{source.name}: no sha256 pin for staged file {filename}"
+            )
+
+
+def test_task3_placeholders_stage_nothing_without_network(tmp_path):
+    by_name = load_real_sources()
+    for name in TASK3_PLACEHOLDERS:
+        assert (
+            stage_pdf_source(
+                by_name[name], tmp_path / name, transport=exploding_transport
+            )
+            == []
+        )
+        assert not (tmp_path / name).exists()
+
+
+def test_task3_official_candidate_serves_first(tmp_path):
+    # Pin stripped: this exercises fallback transport with fake bytes, not
+    # integrity verification (covered by the pin tests above).
+    source = replace(load_real_sources()["fda-emergency-reference"], sha256=None)
+
+    def transport(request):
+        assert "web.archive.org" not in str(request.url)
+        return httpx.Response(200, content=PDF_A)
+
+    results = stage_pdf_source_results(
+        source, tmp_path, transport=httpx.MockTransport(transport)
+    )
+
+    assert [r.served_url for r in results] == [source.urls[0]]
+    assert [r.path.name for r in results] == ["fda-bad-bug-book-2e.pdf"]
+    assert results[0].path.read_bytes() == PDF_A
+
+
+def test_task3_wayback_fallback_serves_and_provenance_recorded(tmp_path):
+    source = replace(load_real_sources()["fda-emergency-reference"], sha256=None)
+
+    def transport(request):
+        if "web.archive.org" not in str(request.url):
+            return httpx.Response(404, content=b"gone")
+        return httpx.Response(200, content=PDF_B)
+
+    results = stage_pdf_source_results(
+        source, tmp_path, transport=httpx.MockTransport(transport)
+    )
+
+    assert [r.served_url for r in results] == [source.urls[1]]
+    assert results[0].path.name == "fda-bad-bug-book-2e.pdf"
+    assert results[0].path.read_bytes() == PDF_B

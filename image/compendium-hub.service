@@ -19,7 +19,7 @@ Environment=COMPENDIUM_HOST=compendium.local
 # The file is optional (the '-' prefix); values here override the default
 # above. Use a DHCP reservation or static IP so the address doesn't change.
 EnvironmentFile=-/boot/firmware/compendium-host.conf
-ExecStart=/opt/compendium/venv/bin/python -m compendium.web --db /opt/compendium/formulary.db --port 80 --host 0.0.0.0 --kiwix-base-url http://${COMPENDIUM_HOST}:8080
+ExecStart=/opt/compendium/venv/bin/python -m compendium.web --db /opt/compendium/formulary.db --port 80 --host 0.0.0.0 --kiwix-base-url http://${COMPENDIUM_HOST}:8080 --zims-dir /opt/compendium/zims
 Restart=on-failure
 # Bind port 80 without running as root.
 AmbientCapabilities=CAP_NET_BIND_SERVICE

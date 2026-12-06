@@ -126,16 +126,33 @@ def test_build_script_expects_the_pipeline_content_layout():
     # that layout (the runbook says `image/build-image.sh data/ ...`).
     text = BUILD_SCRIPT.read_text(encoding="utf-8")
 
-    # Every ZIM reference (preflight globs AND install_content) is under
-    # the zims/ subdirectory.
-    assert text.count("zims/wikipedia_en_medicine_*.zim") >= 2
-    assert text.count("zims/wikipedia_es_medicine_*.zim") >= 2
+    # Preflight requires the two Wikipedia ZIMs as the minimum payload;
+    # everything else in zims/ is optional wave content.
+    preflight = text.split("preflight()", 1)[1].split("download_base_image()", 1)[0]
+    assert "zims/wikipedia_en_medicine_*.zim" in preflight
+    assert "zims/wikipedia_es_medicine_*.zim" in preflight
     assert not re.search(r"\$\{CONTENT_DIR\}/wikipedia_", text), (
         "flat content-dir ZIM paths are the old, wrong layout"
     )
     assert re.search(r'"\$\{CONTENT_DIR\}/formulary\.db"', text)
     # The Hesperian license gate scans the zims/ subdirectory too.
     assert re.search(r'"\$\{CONTENT_DIR\}"/zims/\*\.zim', text)
+
+
+def test_install_content_copies_every_zim_not_just_wikipedia():
+    # Wave 1: the bundle ships OpenStax, WHO, and public-health ZIMs beside
+    # Wikipedia. install_content must copy every zims/*.zim — the same glob
+    # preflight and the Hesperian gate already use — or Pi images silently
+    # drop the wave-1 content the VM path already ships.
+    text = BUILD_SCRIPT.read_text(encoding="utf-8")
+    body = text.split("install_content()", 1)[1].split("\n}", 1)[0]
+    assert '"${CONTENT_DIR}"/zims/*.zim' in body, (
+        "install_content must copy the whole zims/*.zim glob"
+    )
+    assert "wikipedia" not in body, (
+        "install_content must not filter ZIMs by name; preflight already "
+        "guarantees the Wikipedia pair exists"
+    )
 
 
 def test_build_script_replaces_resolv_conf_symlink_safely():

@@ -2,8 +2,22 @@
 # Every source must pass the license gate: its `license` key must appear in
 # licenses.yaml with redistribution permitted, and the source must declare
 # `redistributable: true`. Anything else fails the build with ManifestError.
+#
+# `payload` declares what the pipeline stages from a source:
+#   pdf — PDF files staged per source and built into a ZIM by the zims stage
+#   zim — a ready-made ZIM download (fetch_method: zim-download)
+#   api — a bespoke lane the generic staging does not consume (REST/SPARQL
+#         APIs, the eEML web page, and placeholders awaiting an HTML/XML lane)
+#
+# `sha256` pins integrity PER STAGED FILE (staged filename -> digest), so a
+# multi-file source pins each of its files. fetch_source verifies the pin on
+# fresh download AND on cache reuse; a mismatch is a hard FetchError naming
+# the file, expected/got digests, and serving candidate. A file fetched
+# while unpinned is recorded (stage log + bundle manifest) and backfilled
+# here from data/bundle-manifest.json.
 sources:
   - name: who-eml-en
+    payload: api
     license: who-free-use
     url: https://www.who.int/publications/i/item/WHO-MHP-HPS-EML-2023.02
     languages: [en]
@@ -16,6 +30,7 @@ sources:
   # names come from one Wikidata SPARQL query (exact en-label match),
   # cached on disk. Unmatched drugs are flagged missing-es, never dropped.
   - name: wikidata-inn-es
+    payload: api
     license: cc0-1.0
     url: https://query.wikidata.org/sparql
     languages: [es]
@@ -25,6 +40,7 @@ sources:
     redistributable: true
 
   - name: dailymed-labels
+    payload: api
     license: public-domain-us-gov
     url: https://dailymed.nlm.nih.gov/dailymed/services/v2/
     languages: [en]
@@ -34,6 +50,7 @@ sources:
     redistributable: true
 
   - name: wikipedia-en-medicine
+    payload: zim
     license: cc-by-sa-4.0
     url: https://download.kiwix.org/zim/wikipedia/wikipedia_en_medicine_maxi_2026-10.zim
     languages: [en]
@@ -41,8 +58,11 @@ sources:
     fetch_method: zim-download
     expected_sha256: null
     redistributable: true
+    sha256:
+      wikipedia_en_medicine_maxi_2026-10.zim: 9a1570f2f346aa18694ee520e0483f19b7447f69e0970e2f727c53ccf0dcc7d6
 
   - name: wikipedia-es-medicine
+    payload: zim
     license: cc-by-sa-4.0
     url: https://download.kiwix.org/zim/wikipedia/wikipedia_es_medicine_maxi_2026-10.zim
     languages: [es]
@@ -50,12 +70,15 @@ sources:
     fetch_method: zim-download
     expected_sha256: null
     redistributable: true
+    sha256:
+      wikipedia_es_medicine_maxi_2026-10.zim: 692e606f9173798e1193707e5de50f278fbeed415e187426b6522eab002835d7
 
   # EXCLUDED from shipped pilot bundles (ruling R7): Hesperian's Open
   # Copyright Policy requires written permission for digital redistribution,
   # which has not been obtained. placeholder: true keeps this entry out of
   # built bundles until permission arrives from permissions@hesperian.org.
   - name: hesperian-guides
+    payload: pdf
     license: hesperian-free-distribution
     url: https://hesperian.org/free-downloads/
     languages: [en, es]
@@ -64,3 +87,306 @@ sources:
     expected_sha256: null
     redistributable: true
     placeholder: true
+
+  # --- Wave 1, Task 2: clinical depth (OpenStax + WHO guidelines) ---
+  # OpenStax license vetting (2026-12-05): the CURRENT editions are CC
+  # BY-NC-SA 4.0, not the CC BY 4.0 older editions carried (the plan's
+  # assumption). Verified from the copyright page of each fetched PDF.
+  # Non-commercial + share-alike is compatible with this non-commercial
+  # offline compendium; license key cc-by-nc-sa-4.0 is allowlisted.
+  # `#name.pdf` fragments name the staged file (never sent to the server).
+  - name: openstax-anatomy-physiology
+    payload: pdf
+    license: cc-by-nc-sa-4.0
+    url: "https://assets.openstax.org/oscms-prodcms/media/documents/anatomy-and-physiology-2e_-_WEB.pdf#openstax-anatomy-and-physiology-2e.pdf"
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      openstax-anatomy-and-physiology-2e.pdf: aa2e577b2083c343f4d57b38f00dd935dd2d98befdb38c0f368d72d636d0ff46
+    license_note: >-
+      Copyright page of the served PDF (©2026 Rice University), verified
+      2026-12-05: "Textbook content produced by OpenStax is licensed under
+      a Creative Commons Attribution Non-Commercial ShareAlike 4.0
+      International License (CC BY-NC-SA 4.0) ... share, remix, and build
+      upon the content for noncommercial purposes only." Terms:
+      https://openstax.org/license (defers to the per-book statement).
+      Book page: https://openstax.org/details/books/anatomy-and-physiology-2e.
+      PDF verified live 2026-12-05: %PDF-1.7 magic, 476335014 bytes.
+
+  - name: openstax-microbiology
+    payload: pdf
+    license: cc-by-nc-sa-4.0
+    url: "https://assets.openstax.org/oscms-prodcms/media/documents/microbiology_-_WEB.pdf#openstax-microbiology.pdf"
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      openstax-microbiology.pdf: e3dd075104421429b41493171eb9380312610b68843bff07c3cdf6e9ecfc1751
+    license_note: >-
+      Copyright page of the served PDF (©2026 Rice University), verified
+      2026-12-05: "Textbook content produced by OpenStax is licensed under
+      a Creative Commons Attribution Non-Commercial ShareAlike 4.0
+      International License (CC BY-NC-SA 4.0) ... share, remix, and build
+      upon the content for noncommercial purposes only." Terms:
+      https://openstax.org/license (defers to the per-book statement).
+      Book page: https://openstax.org/details/books/microbiology.
+      PDF verified live 2026-12-05: %PDF-1.7 magic, 332873038 bytes.
+
+  - name: openstax-biology-2e
+    payload: pdf
+    license: cc-by-nc-sa-4.0
+    url: "https://assets.openstax.org/oscms-prodcms/media/documents/Biology-2e_-_WEB.pdf#openstax-biology-2e.pdf"
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      openstax-biology-2e.pdf: 4d1f413fd779f114838cdaeab7859dcb2922ca7529230d3bfd7d36a77b4e27b6
+    license_note: >-
+      Copyright page of the served PDF (©2026 Rice University), verified
+      2026-12-05: "Textbook content produced by OpenStax is licensed under
+      a Creative Commons Attribution Non-Commercial ShareAlike 4.0
+      International License (CC BY-NC-SA 4.0) ... share, remix, and build
+      upon the content for noncommercial purposes only." Terms:
+      https://openstax.org/license (defers to the per-book statement).
+      Book page: https://openstax.org/details/books/biology-2e.
+      PDF verified live 2026-12-05: %PDF-1.7 magic, 401298122 bytes.
+
+  # WHO guidelines bundles, one source per language so Task 4 emits
+  # who_guidelines_<lang>_2026-12.zim (the brief's single
+  # "who-guidelines-bundle" was split by language to match that naming).
+  # iris.who.int serves PDFs from opaque bitstream /content endpoints, so
+  # each URL carries a #name.pdf fragment for the staged filename.
+  # Vetting rejected these candidate titles as "All rights reserved"
+  # (pre-open-access, permission required): Pocket book of hospital care
+  # for children 2e (2013), WHO guidelines on hand hygiene in health care
+  # (2009), WHO guidelines for safe surgery (2009), surgical safety
+  # checklist manual EN+ES (2009), WHO safe childbirth checklist guide
+  # EN+ES (2015), Pregnancy childbirth postpartum and newborn care (2015).
+  - name: who-guidelines-en
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.who.int/server/api/core/bitstreams/d811a2ad-3c7f-48a2-b88b-4935da71a87b/content#who-ipc-core-components-en.pdf"
+      - "https://iris.who.int/server/api/core/bitstreams/63432b9f-8808-44c5-9692-cea717c0cbda/content#who-basic-emergency-care-en.pdf"
+      - "https://iris.who.int/server/api/core/bitstreams/3bda1306-da5d-487d-b2ad-aff995112a7a/content#who-managing-complications-pregnancy-childbirth-2e-en.pdf"
+      - "https://iris.who.int/server/api/core/bitstreams/61517f8b-3a34-413c-ae36-67a059ebe485/content#who-aware-antibiotic-book-en.pdf"
+    languages: [en]
+    tiers: [2, 3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      who-ipc-core-components-en.pdf: 2d6fb222e2efc95e715171535c6588683c430f6afb107c3013209568dceba9c2
+      who-basic-emergency-care-en.pdf: 51e5000a8f268d67f28a8206e7b8a35ba7877bec0b45e28084970b074e00043e
+      who-managing-complications-pregnancy-childbirth-2e-en.pdf: f472f20b1dd63f0fe5cddb20f43819d498184b58fe1d633474ab0818229a6b09
+      who-aware-antibiotic-book-en.pdf: 4960ecc4fa5bab8281feda656a0da3176dafa1fd21971d87e3b2092d7dac562f
+    license_note: >-
+      Every PDF's copyright page (checked 2026-12-05 on the fetched files)
+      carries CC BY-NC-SA 3.0 IGO: "you may copy, redistribute and adapt
+      the work for non-commercial purposes, provided the work is
+      appropriately cited"; WHO policy:
+      https://www.who.int/about/policies/publishing/copyright. Titles
+      (iris.who.int, all verified live with %PDF magic): Guidelines on core
+      components of infection prevention and control programmes (2016,
+      2000652 B); Basic emergency care: approach to the acutely ill and
+      injured (2018, WHO/ICRC, 4257552 B); Managing complications in
+      pregnancy and childbirth, 2nd ed (2017, 5110597 B); The WHO AWaRe
+      antibiotic book (2022, 10323301 B).
+
+  - name: who-guidelines-es
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.who.int/server/api/core/bitstreams/177e3565-337f-41e3-b4c2-a6e3abe1f066/content#who-ipc-core-components-es.pdf"
+      - "https://iris.who.int/server/api/core/bitstreams/f34df79f-c036-4255-9f7f-86df9dad9985/content#who-basic-emergency-care-es.pdf"
+    languages: [es]
+    tiers: [2, 3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      who-ipc-core-components-es.pdf: 0d505e451bf5b814972e31bde940320fc439e7011550df04b858dd1c674df89d
+      who-basic-emergency-care-es.pdf: fcaaf68708729d417b2cdd27cdff78a13cebfef08ebcf15792e5f616b4b1025f
+    license_note: >-
+      Spanish editions of two of the EN bundle titles (ES editions of the
+      other two were not found on iris.who.int). Both copyright pages
+      (checked 2026-12-05 on the fetched files) carry CC BY-NC-SA 3.0 IGO:
+      "se permite copiar, redistribuir y adaptar la obra para fines no
+      comerciales"; policy:
+      https://www.who.int/about/policies/publishing/copyright. Titles
+      (iris.who.int, verified live with %PDF magic): Directrices sobre
+      componentes básicos para los programas de prevención y control de
+      infecciones (OPS 2017, 751395 B); Atención básica de emergencia:
+      abordaje de lesionados y enfermos agudos (OMS/CICR 2020, 3983929 B).
+
+  # --- Wave 1, Task 3: public health via preservation mirrors ---
+  # US federal government works are public domain (17 U.S.C. 105) no
+  # matter who hosts the bytes, so preservation mirrors are license-clean
+  # transports for this lane; every fallback below is a timestamp-pinned
+  # Wayback `id_` URL (serves original bytes), live-verified 2026-12-05
+  # (HTTP 200/206 + %PDF magic via range requests).
+  # ZIM naming (Task 4 consumes): one ZIM per real source,
+  # publichealth_<slug>_en_2026-12.zim — e.g.
+  # publichealth_fda_emergency_reference_en_2026-12.zim — rather than a
+  # grouped bundle, so each mirror-sourced artifact keeps its own
+  # provenance line and sha256 in the bundle manifest.
+  # Vetting rejected/deferred (see each placeholder's license_note for the
+  # full findings): CDC Yellow Book and CDC Field Epidemiology Manual are
+  # HTML-only today (no official PDF of a current edition exists); NIH
+  # MedlinePlus bulk redistribution is terms-clean but XML-only. All three
+  # are placeholder: true pending a non-PDF content lane.
+
+  # Chosen as the FDA public-domain reference: the Bad Bug Book is the
+  # standard outbreak-response reference for foodborne pathogens.
+  - name: fda-emergency-reference
+    payload: pdf
+    license: public-domain-us-gov
+    urls:
+      - "https://www.fda.gov/media/83271/download#fda-bad-bug-book-2e.pdf"
+      - "https://web.archive.org/web/20251223221914id_/https://www.fda.gov/media/83271/download#fda-bad-bug-book-2e.pdf"
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      fda-bad-bug-book-2e.pdf: b76d65edc9cce029a8e864f51eee8f7ae124157d55532019c6ea9de529ff21d7
+    license_note: >-
+      FDA Bad Bug Book, 2nd ed. (foodborne pathogenic microorganisms and
+      natural toxins). FDA website policies
+      (https://www.fda.gov/about-fda/about-website/website-policies,
+      checked 2026-12-05): "Unless otherwise noted, the contents of the
+      FDA website (www.fda.gov) — both text and graphics — are not
+      copyrighted. They are in the public domain and may be republished,
+      reprinted and otherwise used freely by anyone without the need to
+      obtain permission from FDA." Official URL verified live 2026-12-05:
+      206 on range request, application/pdf, %PDF magic, 5252559 bytes.
+      Wayback pin 20251223221914 verified live 2026-12-05: 206,
+      application/pdf, %PDF magic.
+
+  # Substitution for the brief's cdc-field-epi-manual PDF: the Field
+  # Epidemiology Manual itself has no PDF form (see its placeholder below),
+  # so this entry carries CDC's core field-epidemiology training manual
+  # instead. The original official URL
+  # (https://www.cdc.gov/csels/dsepd/ss1978/SS1978.pdf) is GONE — 404 as of
+  # 2026-12-05 — which is exactly this lane's scenario: the first candidate
+  # is CDC's own archive host (archive.cdc.gov), the second a timestamp-
+  # pinned Wayback capture of the removed original.
+  - name: cdc-principles-epidemiology
+    payload: pdf
+    license: public-domain-us-gov
+    urls:
+      - "https://archive.cdc.gov/www_cdc_gov/csels/dsepd/ss1978/SS1978.pdf#cdc-principles-of-epidemiology-ss1978.pdf"
+      - "https://web.archive.org/web/20230519060949id_/https://www.cdc.gov/csels/dsepd/ss1978/SS1978.pdf#cdc-principles-of-epidemiology-ss1978.pdf"
+    languages: [en]
+    tiers: [3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      cdc-principles-of-epidemiology-ss1978.pdf: 30256d4fa0d56481e6b55ae91eb2b45452ccca0c035ebdecc6ede3b7c7d8ee8b
+    license_note: >-
+      CDC self-study course SS1978, "Principles of Epidemiology in Public
+      Health Practice: An Introduction to Applied Epidemiology and
+      Biostatistics", 3rd ed. — a US federal government work
+      (public-domain-us-gov); CDC Stacks catalog record:
+      https://stacks.cdc.gov/view/cdc/11200. Original official URL
+      www.cdc.gov/csels/dsepd/ss1978/SS1978.pdf removed (404 verified
+      2026-12-05). Preservation evidence 2026-12-05: archive.cdc.gov copy
+      verified live (206 on range request, application/pdf, %PDF magic,
+      6305461 bytes) and full downloads from archive.cdc.gov and the
+      Wayback pin 20230519060949 are byte-identical (sha256
+      30256d4fa0d56481e6b55ae91eb2b45452ccca0c035ebdecc6ede3b7c7d8ee8b).
+
+  # PLACEHOLDER (findings 2026-12-05): the current CDC Yellow Book is
+  # HTML-only. wwwnc.cdc.gov/travel/page/yellowbook-home now redirects to
+  # www.cdc.gov/yellow-book/index.html (200, verified 2026-12-05) with no
+  # PDF download anywhere on the site; the 2024 edition's Wayback HTML
+  # snapshot is pinned at
+  # https://web.archive.org/web/20250115025147/https://wwwnc.cdc.gov/travel/yellowbook/2024.
+  # CDC Stacks holds full-book PDFs only for 1996-97 through 2001-2002
+  # (e.g. https://stacks.cdc.gov/view/cdc/46406, explicit public-domain
+  # statement) — too stale to ship as travel-health guidance. Modern print
+  # editions (OUP 2014-2018, Elsevier 2020-2024) also mix non-federal
+  # contributing authors, so a scanned/compiled PDF would not be cleanly
+  # public-domain-us-gov. Ship once a non-PDF (HTML) content lane exists.
+  - name: cdc-yellow-book
+    payload: api
+    license: public-domain-us-gov
+    url: https://www.cdc.gov/yellow-book/index.html
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    placeholder: true
+    license_note: >-
+      Placeholder, vetted 2026-12-05: no official PDF of any current
+      Yellow Book edition exists (site is HTML-only; verified live); CDC
+      Stacks PDFs stop at the 2001-2002 edition; modern compiled editions
+      have mixed federal/non-federal authorship. US-gov-authored web
+      content remains public domain, so an HTML-ingest lane can ship this
+      without new licensing work.
+
+  # PLACEHOLDER (findings 2026-12-05): The CDC Field Epidemiology Manual
+  # is published as HTML chapters at
+  # https://www.cdc.gov/field-epi-manual/php/chapters/index.html (200,
+  # verified 2026-12-05; no PDF links anywhere on the chapter index); the
+  # print edition is Oxford University Press (© OUP, not redistributable).
+  # No PDF capture exists in the Wayback Machine under
+  # cdc.gov/eis/field-epi-manual* (CDX query 2026-12-05). Pinned HTML
+  # snapshot:
+  # https://web.archive.org/web/20261122170749/https://www.cdc.gov/field-epi-manual/php/about/index.html.
+  # The PDF-shaped gap is partially covered by cdc-principles-epidemiology
+  # (SS1978) above; ship the manual itself once an HTML lane exists.
+  - name: cdc-field-epi-manual
+    payload: api
+    license: public-domain-us-gov
+    url: https://www.cdc.gov/field-epi-manual/php/about/index.html
+    languages: [en]
+    tiers: [3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    placeholder: true
+    license_note: >-
+      Placeholder, vetted 2026-12-05: manual chapters are HTML-only on
+      cdc.gov (verified live); no official or archived PDF exists; print
+      edition is © Oxford University Press. The CDC-authored web content
+      is a US federal work, so an HTML-ingest lane can ship it under
+      public-domain-us-gov.
+
+  # PLACEHOLDER (findings 2026-12-05): MedlinePlus bulk redistribution is
+  # terms-clean but not PDF-shaped. https://medlineplus.gov/xml.html
+  # (verified live 2026-12-05): "MedlinePlus produces XML data sets that
+  # you are welcome to download and use ... If you use data from
+  # MedlinePlus XML files or build an interface that utilizes the files,
+  # please indicate that the information is from MedlinePlus.gov."
+  # Health-topic XML (EN+ES, updated Tue-Sat) carries NLM-written
+  # summaries, MeSH vocabulary, and site-record metadata — no PDF bulk
+  # exists. Not stageable through the wave-1 PDF pipeline; recommend a
+  # wave-2 XML lane with the attribution line in the ZIM.
+  - name: nih-medlineplus-topics
+    payload: api
+    license: public-domain-us-gov
+    url: https://medlineplus.gov/xml.html
+    languages: [en, es]
+    tiers: [0, 1, 2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    placeholder: true
+    license_note: >-
+      Placeholder, vetted 2026-12-05: redistribution permitted with
+      attribution per medlineplus.gov/xml.html ("welcome to download and
+      use ... please indicate that the information is from
+      MedlinePlus.gov", quoted 2026-12-05); NLM-produced, US federal
+      (public-domain-us-gov). Blocked only on format: bulk is XML, the
+      wave-1 pipeline stages PDFs. No PDF transport exists to mirror.

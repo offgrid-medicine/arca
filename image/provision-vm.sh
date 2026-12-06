@@ -84,7 +84,7 @@ preflight() {
         echo "preflight: no ${CONTENT_DIR}/formulary.db — run the content pipeline" >&2
         missing=1
     fi
-    if ! compgen -G "${CONTENT_DIR}/zims/wikipedia_*_medicine_*.zim" >/dev/null; then
+    if ! compgen -G "${CONTENT_DIR}/zims/*.zim" >/dev/null; then
         echo "preflight: no ZIMs in ${CONTENT_DIR}/zims/" >&2
         missing=1
     fi
@@ -171,9 +171,26 @@ copy_payload() {
         "${CONTENT_DIR}/formulary.db" "${SSH_TARGET}:${GUEST_STAGE}/"
 
     local zim
-    for zim in "${CONTENT_DIR}"/zims/wikipedia_*_medicine_*.zim; do
+    for zim in "${CONTENT_DIR}"/zims/*.zim; do
         copy_if_changed "${zim}" "/opt/compendium/zims/$(basename "${zim}")"
     done
+    # The zims.json catalog (hub titles + language markers) is tiny: always
+    # refresh so hub metadata tracks the content set.
+    if [[ -f "${CONTENT_DIR}/zims/zims.json" ]]; then
+        scp "${SCP_OPTS[@]}" "${CONTENT_DIR}/zims/zims.json" \
+            "${SSH_TARGET}:${GUEST_STAGE}/"
+    fi
+    # Expected-ZIM list: the guest installer deletes anything in
+    # /opt/compendium/zims that is NOT on this list, so re-provisioning
+    # converges the appliance to exactly this content set instead of
+    # serving ZIMs dropped from the bundle forever.
+    local expected_list
+    expected_list="$(mktemp)"
+    (cd "${CONTENT_DIR}/zims" && printf '%s\n' ./*.zim | sed 's|^\./||') \
+        >"${expected_list}"
+    scp "${SCP_OPTS[@]}" "${expected_list}" \
+        "${SSH_TARGET}:${GUEST_STAGE}/zims.expected"
+    rm -f "${expected_list}"
     # Small files: always refresh so edits to units/installer take effect.
     scp "${SCP_OPTS[@]}" \
         "${SCRIPT_DIR}/vm/install-in-guest.sh" \

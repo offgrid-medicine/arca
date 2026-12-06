@@ -14,7 +14,14 @@ from compendium.web.app import (
     TRAINED_WARNING_EN,
     TRAINED_WARNING_ES,
     create_app,
+    zim_metadata_from_dir,
+    zim_names_from_dir,
 )
+
+WIKIPEDIA_ZIMS = [
+    "wikipedia_en_medicine_maxi_2026-10",
+    "wikipedia_es_medicine_maxi_2026-10",
+]
 
 SOURCE_VERSIONS = {"eeml": "23rd", "dailymed": "2026-12"}
 
@@ -81,7 +88,13 @@ def db_path(tmp_path):
 
 @pytest.fixture
 def client(db_path):
-    return TestClient(create_app(db_path, kiwix_base_url="http://localhost:8080"))
+    return TestClient(
+        create_app(
+            db_path,
+            kiwix_base_url="http://localhost:8080",
+            zim_names=WIKIPEDIA_ZIMS,
+        )
+    )
 
 
 def test_hub_lists_five_audience_tiers(client):
@@ -105,6 +118,182 @@ def test_hub_lists_five_audience_tiers(client):
     assert "/formulary?lang=en" in en.text
     assert "http://localhost:8080/viewer#" in es.text
     assert "/formulary?lang=es" in es.text
+
+
+def test_hub_links_only_provided_zims(db_path):
+    app = create_app(
+        db_path,
+        kiwix_base_url="http://localhost:8080",
+        zim_names=["who_guidelines_en_2026-12"],
+    )
+    page = TestClient(app).get("/", params={"lang": "en"})
+    assert page.status_code == 200
+    assert "http://localhost:8080/viewer#who_guidelines_en_2026-12" in page.text
+    assert "wikipedia_en_medicine" not in page.text
+
+
+def test_hub_without_zims_renders_no_kiwix_links(db_path):
+    app = create_app(db_path, kiwix_base_url="http://localhost:8080")
+    page = TestClient(app).get("/", params={"lang": "en"})
+    assert page.status_code == 200
+    assert "/viewer#" not in page.text
+    # the formulary link is always there
+    assert "/formulary?lang=en" in page.text
+
+
+def test_hub_tier_mapping_by_zim_name_prefix(db_path):
+    # The prefix mapping mirrors manifest.yaml tiers: Wikipedia serves every
+    # tier, WHO guidelines L2-L4, OpenStax L2-L3, CDC public health L3-L4.
+    # Unknown prefixes are linked from every tier so nothing is unreachable.
+    zims = [
+        "wikipedia_en_medicine_maxi_2026-10",
+        "who_guidelines_en_2026-12",
+        "openstax_microbiology_en_2026-12",
+        "publichealth_cdc_principles_epidemiology_en_2026-12",
+        "mystery_bundle_en_2026-12",
+    ]
+    app = create_app(db_path, kiwix_base_url="http://localhost:8080", zim_names=zims)
+    page = TestClient(app).get("/", params={"lang": "en"})
+    assert page.status_code == 200
+
+    cards = {}
+    for tier in ("L0", "L1", "L2", "L3", "L4"):
+        match = re.search(
+            rf'<section class="tier-card" id="tier-{tier}">(.*?)</section>',
+            page.text,
+            re.DOTALL,
+        )
+        assert match, f"no card for {tier}"
+        cards[tier] = match.group(1)
+
+    for tier in ("L0", "L1", "L2", "L3", "L4"):
+        assert "wikipedia_en_medicine_maxi_2026-10" in cards[tier]
+        assert "mystery_bundle_en_2026-12" in cards[tier]
+    for tier in ("L0", "L1"):
+        assert "who_guidelines_en_2026-12" not in cards[tier]
+        assert "openstax_microbiology_en_2026-12" not in cards[tier]
+    for tier in ("L2", "L3", "L4"):
+        assert "who_guidelines_en_2026-12" in cards[tier]
+    for tier in ("L2", "L3"):
+        assert "openstax_microbiology_en_2026-12" in cards[tier]
+    assert "openstax_microbiology_en_2026-12" not in cards["L4"]
+    assert "publichealth_cdc_principles_epidemiology_en_2026-12" not in cards["L2"]
+    for tier in ("L3", "L4"):
+        assert "publichealth_cdc_principles_epidemiology_en_2026-12" in cards[tier]
+
+
+def test_hub_zim_links_prefer_page_language(db_path):
+    app = create_app(
+        db_path,
+        kiwix_base_url="http://localhost:8080",
+        zim_names=list(reversed(WIKIPEDIA_ZIMS)),
+    )
+    client = TestClient(app)
+    en = client.get("/", params={"lang": "en"}).text
+    assert en.index("wikipedia_en_medicine") < en.index("wikipedia_es_medicine")
+    es = client.get("/", params={"lang": "es"}).text
+    assert es.index("wikipedia_es_medicine") < es.index("wikipedia_en_medicine")
+
+
+def test_zim_names_from_dir(tmp_path):
+    (tmp_path / "b_bundle.zim").write_bytes(b"z")
+    (tmp_path / "a_bundle.zim").write_bytes(b"z")
+    (tmp_path / "notes.txt").write_text("not a zim")
+    assert zim_names_from_dir(tmp_path) == ["a_bundle", "b_bundle"]
+    assert zim_names_from_dir(tmp_path / "missing") == []
+
+
+def test_zim_metadata_from_dir_reads_zims_json(tmp_path):
+    import json
+
+    (tmp_path / "who_guidelines_en_2026-12.zim").write_bytes(b"z")
+    (tmp_path / "zims.json").write_text(
+        json.dumps(
+            [
+                {
+                    "name": "who_guidelines_en_2026-12",
+                    "title": "WHO Guidelines (English)",
+                    "lang": "en",
+                }
+            ]
+        )
+    )
+    meta = zim_metadata_from_dir(tmp_path)
+    assert meta["who_guidelines_en_2026-12"] == {
+        "title": "WHO Guidelines (English)",
+        "lang": "en",
+    }
+    # No zims.json -> empty metadata (hub falls back to slugs).
+    assert zim_metadata_from_dir(tmp_path / "missing") == {}
+
+
+def test_hub_shows_titles_and_english_only_marker(db_path):
+    import json
+
+    zims_dir = db_path.parent / "zims"
+    zims_dir.mkdir()
+    for name in ("who_guidelines_en_2026-12", "who_guidelines_es_2026-12"):
+        (zims_dir / f"{name}.zim").write_bytes(b"z")
+    (zims_dir / "zims.json").write_text(
+        json.dumps(
+            [
+                {
+                    "name": "who_guidelines_en_2026-12",
+                    "title": "WHO Guidelines (English)",
+                    "lang": "en",
+                },
+                {
+                    "name": "who_guidelines_es_2026-12",
+                    "title": "WHO Guidelines (Spanish)",
+                    "lang": "es",
+                },
+            ]
+        )
+    )
+    app = create_app(
+        db_path,
+        kiwix_base_url="http://localhost:8080",
+        zim_names=zim_names_from_dir(zims_dir),
+        zim_meta=zim_metadata_from_dir(zims_dir),
+    )
+    client = TestClient(app)
+
+    def list_item(page_text: str, title: str) -> str:
+        match = re.search(
+            rf"<li><a href=\"[^\"]*\">{re.escape(title)}</a>.*?</li>",
+            page_text,
+            re.DOTALL,
+        )
+        assert match, f"no hub link for {title}"
+        return match.group(0)
+
+    es = client.get("/", params={"lang": "es"}).text
+    # Human titles, not raw slugs, as link text.
+    assert ">WHO Guidelines (English)</a>" in es
+    assert ">who_guidelines_en_2026-12</a>" not in es
+    # The EN-only ZIM carries a visible marker on the Spanish page.
+    assert "(solo en inglés)" in list_item(es, "WHO Guidelines (English)")
+    # The Spanish ZIM gets no marker on the Spanish page.
+    assert "(solo en inglés)" not in list_item(es, "WHO Guidelines (Spanish)")
+
+    en = client.get("/", params={"lang": "en"}).text
+    # English page: the ES ZIM is marked instead.
+    assert "(Spanish only)" in list_item(en, "WHO Guidelines (Spanish)")
+    assert "(English only)" not in list_item(en, "WHO Guidelines (English)")
+
+
+def test_hub_without_zims_json_falls_back_to_slugs(db_path):
+    app = create_app(
+        db_path,
+        kiwix_base_url="http://localhost:8080",
+        zim_names=["who_guidelines_en_2026-12"],
+    )
+    page = TestClient(app).get("/", params={"lang": "es"})
+    # No catalog: the raw slug is the link text, but the language embedded
+    # in the wave-1 filename still drives the English-only marker.
+    assert ">who_guidelines_en_2026-12</a>" in page.text
+    slug_link = page.text.index(">who_guidelines_en_2026-12</a>")
+    assert "(solo en inglés)" in page.text[slug_link : slug_link + 200]
 
 
 def test_search_matches_en_and_es(client):

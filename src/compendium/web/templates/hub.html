@@ -8,7 +8,9 @@
     <h3>{{ tier.title }}</h3>
     <p>{{ tier.description }}</p>
     <ul class="tier-links">
-      <li><a href="{{ tier.kiwix_url }}">{{ t('card_encyclopedia_link') }}</a></li>
+      {% for zim in tier.zim_links %}
+      <li><a href="{{ zim.url }}">{{ zim.title }}</a>{% if zim.marker %} <span class="lang-marker">{{ zim.marker }}</span>{% endif %}</li>
+      {% endfor %}
       <li><a href="{{ formulary_url }}">{{ t('card_formulary_link') }}</a></li>
     </ul>
   </section>

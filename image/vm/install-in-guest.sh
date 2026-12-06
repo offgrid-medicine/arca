@@ -7,8 +7,9 @@
 #   <payload-dir> contains everything provision-vm.sh copied over:
 #     compendium-*-py3-none-any.whl            (uv build output)
 #     formulary.db                             (pipeline db-build stage)
-#     wikipedia_en_medicine_*.zim              (pipeline fetch-zim stage)
-#     wikipedia_es_medicine_*.zim
+#     *.zim                                    (pipeline fetch-zim + zims stages:
+#                                               wikipedia_*, openstax_*,
+#                                               who_guidelines_*, publichealth_*)
 #     kiwix-tools_linux-x86_64-3.8.2.tar.gz    (sha256-verified by build-vm.sh)
 #     compendium-hub.service, kiwix-serve.service
 #
@@ -75,8 +76,8 @@ preflight() {
         echo "preflight: no formulary.db in payload or ${APP_DIR}" >&2
         missing=1
     fi
-    if ! compgen -G "${payload}/wikipedia_*_medicine_*.zim" >/dev/null &&
-        ! compgen -G "${APP_DIR}/zims/wikipedia_*_medicine_*.zim" >/dev/null; then
+    if ! compgen -G "${payload}/*.zim" >/dev/null &&
+        ! compgen -G "${APP_DIR}/zims/*.zim" >/dev/null; then
         echo "preflight: no ZIMs in payload or ${APP_DIR}/zims" >&2
         missing=1
     fi
@@ -164,8 +165,8 @@ install_content() {
     log "installing content into ${APP_DIR}"
     mkdir -p "${APP_DIR}/zims"
     # move (not copy): the payload and /opt/compendium share the rootfs, and
-    # the ZIMs are ~2.2 GiB — duplicating them would strain the 8 GiB disk.
-    # Content already installed by a previous run (not re-copied by
+    # the ZIMs are several GiB — duplicating them would strain the 8 GiB
+    # disk. Content already installed by a previous run (not re-copied by
     # provision-vm.sh) is kept as-is.
     if [[ -f "${payload}/formulary.db" ]]; then
         mv -f "${payload}/formulary.db" "${APP_DIR}/formulary.db"
@@ -173,12 +174,30 @@ install_content() {
         log "  = formulary.db (already installed)"
     fi
     local zim
-    for zim in "${payload}"/wikipedia_*_medicine_*.zim; do
+    for zim in "${payload}"/*.zim; do
         # unmatched glob = no ZIMs in payload (already installed): skip
         [[ -e "${zim}" ]] || continue
         log "  + $(basename "${zim}")"
         mv -f "${zim}" "${APP_DIR}/zims/"
     done
+    # The zims.json catalog drives the hub's titles/language markers; it
+    # lives next to the ZIMs (the hub's --zims-dir).
+    if [[ -f "${payload}/zims.json" ]]; then
+        mv -f "${payload}/zims.json" "${APP_DIR}/zims/zims.json"
+    fi
+    # Converge on the provisioned content set: a ZIM dropped from the
+    # bundle must not linger in the guest (it would be re-added to
+    # library.xml on every rebuild).
+    if [[ -f "${payload}/zims.expected" ]]; then
+        local installed
+        for installed in "${APP_DIR}"/zims/*.zim; do
+            [[ -e "${installed}" ]] || continue
+            if ! grep -qxF "$(basename "${installed}")" "${payload}/zims.expected"; then
+                log "  - removing stale $(basename "${installed}")"
+                rm -f "${installed}"
+            fi
+        done
+    fi
     if ! compgen -G "${APP_DIR}/zims/*.zim" >/dev/null; then
         die "no ZIMs in ${APP_DIR}/zims after content install"
     fi

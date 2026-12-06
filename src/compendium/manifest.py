@@ -5,23 +5,33 @@ on the allowlist in ``licenses.yaml`` and the source declares itself
 redistributable. Every violation raises :class:`ManifestError`.
 """
 
+import re
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from urllib.parse import urlsplit
 
 import yaml
 
+_SHA256_HEX = re.compile(r"[0-9a-f]{64}")
+
 FETCH_METHODS = {"http", "zim-download"}
+
+PAYLOADS = {"pdf", "zim", "api"}
 
 SOURCE_KEYS = {
     "name",
     "license",
     "url",
+    "urls",
     "languages",
     "tiers",
     "fetch_method",
     "expected_sha256",
+    "sha256",
     "redistributable",
     "placeholder",
+    "license_note",
+    "payload",
 }
 
 
@@ -42,6 +52,26 @@ class Source:
     # True marks an entry whose content does not yet match its declared
     # metadata (e.g. wrong language); later tasks must replace or resolve it.
     placeholder: bool = False
+    # Ordered fallback chain (official host first, preservation mirrors
+    # after); ``None`` normalizes to ``[url]`` so single-URL sources keep
+    # working unchanged.
+    urls: list[str] | None = None
+    # Free-text licensing/provenance remark (e.g. why a mirror is acceptable).
+    license_note: str | None = None
+    # What the pipeline stages from this source: "pdf" (staged files, built
+    # into a ZIM), "zim" (a ready-made ZIM download), or "api" (a bespoke
+    # lane: REST/SPARQL APIs, web pages, XML — anything the generic pdf/zim
+    # staging does not consume).
+    payload: str = "api"
+    # Per-file integrity pins: staged filename -> expected sha256 hex digest.
+    # ``fetch_source`` verifies the pin on download AND on cache reuse; a
+    # mismatch is a hard FetchError. Files fetched while unpinned are
+    # recorded (log + bundle manifest) and backfilled here.
+    sha256: dict[str, str] | None = None
+
+    def __post_init__(self) -> None:
+        if self.urls is None:
+            self.urls = [self.url]
 
 
 def load_manifest(path: Path, licenses_path: Path) -> list[Source]:
@@ -65,15 +95,26 @@ def _load_yaml(path: Path, kind: str) -> dict:
     return data
 
 
-def _load_allowed_licenses(licenses_path: Path) -> set[str]:
-    data = _load_yaml(licenses_path, "licenses")
-    allowed = set()
+def load_licenses(path: Path) -> dict[str, dict]:
+    """The full license allowlist: license key -> entry mapping.
+
+    Every entry must carry ``spdx_or_url``; entries may also carry a
+    human-readable ``name`` (used in ZIM attribution footers) and must set
+    ``redistribution: true`` to admit sources.
+    """
+    data = _load_yaml(path, "licenses")
     for key, entry in data.items():
         if not isinstance(entry, dict) or "spdx_or_url" not in entry:
             raise ManifestError(f"license {key!r}: entry must include 'spdx_or_url'")
-        if entry.get("redistribution") is True:
-            allowed.add(key)
-    return allowed
+    return data
+
+
+def _load_allowed_licenses(licenses_path: Path) -> set[str]:
+    return {
+        key
+        for key, entry in load_licenses(licenses_path).items()
+        if entry.get("redistribution") is True
+    }
 
 
 def _parse_source(entry: object, allowed: set[str]) -> Source:
@@ -100,8 +141,23 @@ def _parse_source(entry: object, allowed: set[str]) -> Source:
         raise fail("must declare 'redistributable: true'")
     if not isinstance(entry.get("name"), str) or not entry["name"]:
         raise fail("missing or invalid 'name'")
-    if not isinstance(entry.get("url"), str) or not entry["url"]:
-        raise fail("missing or invalid 'url'")
+    if "url" in entry and "urls" in entry:
+        raise fail("'url' and 'urls' are mutually exclusive; use one")
+    if "urls" in entry:
+        urls = entry["urls"]
+        if (
+            not isinstance(urls, list)
+            or not urls
+            or not all(isinstance(u, str) and u for u in urls)
+        ):
+            raise fail("'urls' must be a non-empty list of strings")
+    else:
+        if not isinstance(entry.get("url"), str) or not entry["url"]:
+            raise fail("missing or invalid 'url'")
+        urls = [entry["url"]]
+    license_note = entry.get("license_note")
+    if license_note is not None and not isinstance(license_note, str):
+        raise fail("'license_note' must be a string or null")
     languages = entry.get("languages")
     if not isinstance(languages, list) or not all(
         isinstance(lang, str) for lang in languages
@@ -119,18 +175,51 @@ def _parse_source(entry: object, allowed: set[str]) -> Source:
     expected_sha256 = entry.get("expected_sha256")
     if expected_sha256 is not None and not isinstance(expected_sha256, str):
         raise fail("'expected_sha256' must be a string or null")
+    sha256 = entry.get("sha256")
+    if sha256 is not None and (
+        not isinstance(sha256, dict)
+        or not all(
+            isinstance(filename, str)
+            and filename
+            and isinstance(digest, str)
+            and _SHA256_HEX.fullmatch(digest)
+            for filename, digest in sha256.items()
+        )
+    ):
+        raise fail("'sha256' must be a mapping of staged filename to 64-hex digest")
     placeholder = entry.get("placeholder", False)
     if not isinstance(placeholder, bool):
         raise fail("'placeholder' must be a boolean")
+    payload = entry.get("payload")
+    if payload is None:
+        payload = _infer_payload(fetch_method, urls)
+    elif payload not in PAYLOADS:
+        raise fail(f"'payload' must be one of {sorted(PAYLOADS)}, got {payload!r}")
 
     return Source(
         name=name,
         license=license_key,
-        url=entry["url"],
+        url=urls[0],
         languages=languages,
         tiers=tiers,
         fetch_method=fetch_method,
         expected_sha256=expected_sha256,
         redistributable=True,
         placeholder=placeholder,
+        urls=urls,
+        license_note=license_note,
+        payload=payload,
+        sha256=sha256,
     )
+
+
+def _infer_payload(fetch_method: str, urls: list[str]) -> str:
+    """Default payload for entries without an explicit ``payload`` key."""
+    if fetch_method == "zim-download":
+        return "zim"
+    for url in urls:
+        parts = urlsplit(url)
+        name = parts.fragment or PurePosixPath(parts.path).name
+        if name.lower().endswith(".pdf"):
+            return "pdf"
+    return "api"

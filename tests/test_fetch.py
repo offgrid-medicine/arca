@@ -8,6 +8,11 @@ from compendium.manifest import Source
 
 CONTENT = b"the quick brown fox jumps over the lazy dog" * 1000
 CONTENT_SHA256 = hashlib.sha256(CONTENT).hexdigest()
+PDF_CONTENT = b"%PDF-1.7\nfake pdf body\n%%EOF\n"
+OFFICIAL_URL = "https://official.example.gov/guide.pdf"
+MIRROR_URL = (
+    "https://web.archive.org/web/20260101000000/https://official.example.gov/guide.pdf"
+)
 
 
 def make_source(**overrides):
@@ -94,3 +99,135 @@ def test_interrupted_download_resumes_or_restarts_cleanly(tmp_path):
     assert result.sha256 == CONTENT_SHA256
     assert result.from_cache is False
     assert not (tmp_path / f"{source.name}.part").exists()
+
+
+def test_fetch_result_records_served_url(tmp_path):
+    source = make_source(expected_sha256=CONTENT_SHA256)
+    result = fetch_source(source, tmp_path, transport=httpx.MockTransport(ok_transport))
+    assert result.served_url == source.url
+
+
+def test_candidate_walk_falls_through_to_mirror(tmp_path):
+    def transport(request):
+        if str(request.url) == OFFICIAL_URL:
+            return httpx.Response(404, content=b"gone")
+        return httpx.Response(200, content=CONTENT)
+
+    source = make_source(
+        url=OFFICIAL_URL,
+        urls=[OFFICIAL_URL, MIRROR_URL],
+        expected_sha256=CONTENT_SHA256,
+    )
+    result = fetch_source(source, tmp_path, transport=httpx.MockTransport(transport))
+    assert result.served_url == MIRROR_URL
+    assert result.from_cache is False
+    assert result.path.read_bytes() == CONTENT
+    assert not (tmp_path / f"{source.name}.part").exists()
+
+
+def test_sniff_pdf_rejects_html_and_falls_through(tmp_path):
+    def transport(request):
+        if str(request.url) == OFFICIAL_URL:
+            return httpx.Response(200, content=b"<html><body>error page</body></html>")
+        return httpx.Response(200, content=PDF_CONTENT)
+
+    source = make_source(url=OFFICIAL_URL, urls=[OFFICIAL_URL, MIRROR_URL])
+    result = fetch_source(
+        source,
+        tmp_path,
+        transport=httpx.MockTransport(transport),
+        sniff="pdf",
+    )
+    assert result.served_url == MIRROR_URL
+    assert result.path.read_bytes() == PDF_CONTENT
+
+
+def test_all_candidates_fail_names_each(tmp_path):
+    def transport(request):
+        return httpx.Response(404, content=b"gone")
+
+    source = make_source(url=OFFICIAL_URL, urls=[OFFICIAL_URL, MIRROR_URL])
+    with pytest.raises(FetchError) as excinfo:
+        fetch_source(source, tmp_path, transport=httpx.MockTransport(transport))
+    message = str(excinfo.value)
+    assert OFFICIAL_URL in message
+    assert MIRROR_URL in message
+    assert not (tmp_path / source.name).exists()
+    assert not (tmp_path / f"{source.name}.part").exists()
+
+
+def test_cached_fetch_reports_first_candidate_without_network(tmp_path):
+    (tmp_path / "wikipedia-en-medicine").write_bytes(CONTENT)
+    source = make_source(
+        url=OFFICIAL_URL,
+        urls=[OFFICIAL_URL, MIRROR_URL],
+        expected_sha256=CONTENT_SHA256,
+    )
+    result = fetch_source(
+        source, tmp_path, transport=httpx.MockTransport(exploding_transport)
+    )
+    assert result.from_cache is True
+    # No provenance is persisted, so cache hits report the first candidate.
+    assert result.served_url == OFFICIAL_URL
+
+
+def test_unknown_sniff_kind_raises(tmp_path):
+    source = make_source()
+    with pytest.raises(ValueError, match="sniff"):
+        fetch_source(
+            source,
+            tmp_path,
+            transport=httpx.MockTransport(ok_transport),
+            sniff="exe",
+        )
+
+
+# --- Per-file sha256 pins (manifest `sha256:` map, keyed by staged name) -----
+
+
+def test_pin_match_passes_on_download(tmp_path):
+    source = make_source(sha256={"wikipedia-en-medicine": CONTENT_SHA256})
+    result = fetch_source(source, tmp_path, transport=httpx.MockTransport(ok_transport))
+    assert result.sha256 == CONTENT_SHA256
+    assert result.from_cache is False
+
+
+def test_pin_mismatch_hard_fails_naming_file_and_candidate(tmp_path):
+    def transport(request):
+        if str(request.url) == OFFICIAL_URL:
+            return httpx.Response(200, content=b"tampered bytes")
+        raise AssertionError(f"pin mismatch must not fall through: {request.url}")
+
+    source = make_source(
+        url=OFFICIAL_URL,
+        urls=[OFFICIAL_URL, MIRROR_URL],
+        sha256={"wikipedia-en-medicine": CONTENT_SHA256},
+    )
+    with pytest.raises(FetchError) as excinfo:
+        fetch_source(source, tmp_path, transport=httpx.MockTransport(transport))
+    message = str(excinfo.value)
+    assert "wikipedia-en-medicine" in message
+    assert CONTENT_SHA256 in message  # expected
+    assert hashlib.sha256(b"tampered bytes").hexdigest() in message  # got
+    assert OFFICIAL_URL in message  # serving candidate
+    assert not (tmp_path / source.name).exists()
+    assert not (tmp_path / f"{source.name}.part").exists()
+
+
+def test_cache_reuse_verifies_pin_without_network(tmp_path):
+    (tmp_path / "wikipedia-en-medicine").write_bytes(CONTENT)
+    pinned = make_source(sha256={"wikipedia-en-medicine": CONTENT_SHA256})
+    result = fetch_source(
+        pinned, tmp_path, transport=httpx.MockTransport(exploding_transport)
+    )
+    assert result.from_cache is True
+
+    tampered = make_source(sha256={"wikipedia-en-medicine": "0" * 64})
+    with pytest.raises(FetchError) as excinfo:
+        fetch_source(
+            tampered, tmp_path, transport=httpx.MockTransport(exploding_transport)
+        )
+    message = str(excinfo.value)
+    assert "wikipedia-en-medicine" in message
+    assert "0" * 64 in message
+    assert CONTENT_SHA256 in message
