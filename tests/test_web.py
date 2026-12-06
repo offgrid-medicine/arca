@@ -14,7 +14,13 @@ from compendium.web.app import (
     TRAINED_WARNING_EN,
     TRAINED_WARNING_ES,
     create_app,
+    zim_names_from_dir,
 )
+
+WIKIPEDIA_ZIMS = [
+    "wikipedia_en_medicine_maxi_2026-10",
+    "wikipedia_es_medicine_maxi_2026-10",
+]
 
 SOURCE_VERSIONS = {"eeml": "23rd", "dailymed": "2026-12"}
 
@@ -81,7 +87,13 @@ def db_path(tmp_path):
 
 @pytest.fixture
 def client(db_path):
-    return TestClient(create_app(db_path, kiwix_base_url="http://localhost:8080"))
+    return TestClient(
+        create_app(
+            db_path,
+            kiwix_base_url="http://localhost:8080",
+            zim_names=WIKIPEDIA_ZIMS,
+        )
+    )
 
 
 def test_hub_lists_five_audience_tiers(client):
@@ -105,6 +117,89 @@ def test_hub_lists_five_audience_tiers(client):
     assert "/formulary?lang=en" in en.text
     assert "http://localhost:8080/viewer#" in es.text
     assert "/formulary?lang=es" in es.text
+
+
+def test_hub_links_only_provided_zims(db_path):
+    app = create_app(
+        db_path,
+        kiwix_base_url="http://localhost:8080",
+        zim_names=["who_guidelines_en_2026-12"],
+    )
+    page = TestClient(app).get("/", params={"lang": "en"})
+    assert page.status_code == 200
+    assert "http://localhost:8080/viewer#who_guidelines_en_2026-12" in page.text
+    assert "wikipedia_en_medicine" not in page.text
+
+
+def test_hub_without_zims_renders_no_kiwix_links(db_path):
+    app = create_app(db_path, kiwix_base_url="http://localhost:8080")
+    page = TestClient(app).get("/", params={"lang": "en"})
+    assert page.status_code == 200
+    assert "/viewer#" not in page.text
+    # the formulary link is always there
+    assert "/formulary?lang=en" in page.text
+
+
+def test_hub_tier_mapping_by_zim_name_prefix(db_path):
+    # The prefix mapping mirrors manifest.yaml tiers: Wikipedia serves every
+    # tier, WHO guidelines L2-L4, OpenStax L2-L3, CDC public health L3-L4.
+    # Unknown prefixes are linked from every tier so nothing is unreachable.
+    zims = [
+        "wikipedia_en_medicine_maxi_2026-10",
+        "who_guidelines_en_2026-12",
+        "openstax_microbiology_en_2026-12",
+        "publichealth_cdc_principles_epidemiology_en_2026-12",
+        "mystery_bundle_en_2026-12",
+    ]
+    app = create_app(db_path, kiwix_base_url="http://localhost:8080", zim_names=zims)
+    page = TestClient(app).get("/", params={"lang": "en"})
+    assert page.status_code == 200
+
+    cards = {}
+    for tier in ("L0", "L1", "L2", "L3", "L4"):
+        match = re.search(
+            rf'<section class="tier-card" id="tier-{tier}">(.*?)</section>',
+            page.text,
+            re.DOTALL,
+        )
+        assert match, f"no card for {tier}"
+        cards[tier] = match.group(1)
+
+    for tier in ("L0", "L1", "L2", "L3", "L4"):
+        assert "wikipedia_en_medicine_maxi_2026-10" in cards[tier]
+        assert "mystery_bundle_en_2026-12" in cards[tier]
+    for tier in ("L0", "L1"):
+        assert "who_guidelines_en_2026-12" not in cards[tier]
+        assert "openstax_microbiology_en_2026-12" not in cards[tier]
+    for tier in ("L2", "L3", "L4"):
+        assert "who_guidelines_en_2026-12" in cards[tier]
+    for tier in ("L2", "L3"):
+        assert "openstax_microbiology_en_2026-12" in cards[tier]
+    assert "openstax_microbiology_en_2026-12" not in cards["L4"]
+    assert "publichealth_cdc_principles_epidemiology_en_2026-12" not in cards["L2"]
+    for tier in ("L3", "L4"):
+        assert "publichealth_cdc_principles_epidemiology_en_2026-12" in cards[tier]
+
+
+def test_hub_zim_links_prefer_page_language(db_path):
+    app = create_app(
+        db_path,
+        kiwix_base_url="http://localhost:8080",
+        zim_names=list(reversed(WIKIPEDIA_ZIMS)),
+    )
+    client = TestClient(app)
+    en = client.get("/", params={"lang": "en"}).text
+    assert en.index("wikipedia_en_medicine") < en.index("wikipedia_es_medicine")
+    es = client.get("/", params={"lang": "es"}).text
+    assert es.index("wikipedia_es_medicine") < es.index("wikipedia_en_medicine")
+
+
+def test_zim_names_from_dir(tmp_path):
+    (tmp_path / "b_bundle.zim").write_bytes(b"z")
+    (tmp_path / "a_bundle.zim").write_bytes(b"z")
+    (tmp_path / "notes.txt").write_text("not a zim")
+    assert zim_names_from_dir(tmp_path) == ["a_bundle", "b_bundle"]
+    assert zim_names_from_dir(tmp_path / "missing") == []
 
 
 def test_search_matches_en_and_es(client):

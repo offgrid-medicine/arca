@@ -5,10 +5,11 @@ runs the whole content build in stage order:
 
     manifest load (license gate) -> eEML page fetch -> Wikipedia ZIM
     downloads -> eEML parse -> Wikidata ES labels -> merge -> DailyMed
-    labels (INN->USAN aliasing, ruling R5) -> formulary db build ->
-    Hesperian ZIM (only when the manifest entry is not a placeholder —
-    ruling R7 excludes it from the pilot) -> bundle manifest printout with
-    a 64 GB budget check.
+    labels (INN->USAN aliasing, ruling R5) -> zims stage (manifest-driven:
+    every non-placeholder http source with ``payload: pdf`` is staged into
+    its own subdirectory and built into a ZIM; placeholder sources are
+    logged-skipped, ruling R7) -> formulary db build -> bundle manifest
+    printout with per-file sha256 + provenance and a 64 GB budget check.
 
 Every stage logs its source name, version, and artifact path; any stage
 failure exits non-zero naming the stage. ``--skip-fetch`` disables all
@@ -32,8 +33,34 @@ from compendium.eml import MIN_ENTRIES, merge_eml, parse_eeml
 from compendium.esnames import fetch_es_labels
 from compendium.fetch import FetchResult, fetch_source
 from compendium.manifest import Source, load_manifest
+from compendium.sources import stage_pdf_source_results
 
 BUDGET_GB = 64.0
+
+# Edition stamp for pipeline-built ZIM filenames (wave-1 naming convention,
+# see the manifest.yaml header): <prefix>_<slug>_<lang>_<edition>.zim.
+ZIM_EDITION = "2026-12"
+
+# Human titles for pipeline-built ZIMs; unknown sources fall back to the
+# manifest source name.
+ZIM_TITLES = {
+    "openstax-anatomy-physiology": "OpenStax Anatomy and Physiology 2e",
+    "openstax-microbiology": "OpenStax Microbiology",
+    "openstax-biology-2e": "OpenStax Biology 2e",
+    "who-guidelines-en": "WHO Guidelines (English)",
+    "who-guidelines-es": "WHO Guidelines (Spanish)",
+    "fda-emergency-reference": "FDA Bad Bug Book, 2nd edition",
+    "cdc-principles-epidemiology": "CDC Principles of Epidemiology (SS1978)",
+}
+
+# ZIM creator (attribution) by source-name prefix.
+_ZIM_CREATORS = (
+    ("openstax-", "OpenStax (Rice University)"),
+    ("who-", "World Health Organization"),
+    ("fda-", "U.S. Food and Drug Administration"),
+    ("cdc-", "U.S. Centers for Disease Control and Prevention"),
+    ("hesperian-", "Hesperian Health Guides"),
+)
 
 # The manifest's who-eml-en URL cites the official WHO publication page;
 # the machine-readable form of the 23rd EML is the eEML web list (ruling
@@ -217,7 +244,136 @@ def _build_hesperian_zims(manifest_path, licenses_path, zims_dir) -> list[Path]:
                 group, title, lang, zims_dir / f"hesperian_{anchor}_{lang}.zim"
             )
         )
-        _log("zim-build", f"{title} -> {built[-1]}")
+        _log("zims", f"{title} -> {built[-1]}")
+    return built
+
+
+def zim_filename(source: Source) -> str:
+    """Wave-1 ZIM naming: ``<prefix>_<slug>_<lang>_<edition>.zim``.
+
+    Public-health mirror sources (fda-*/cdc-*) get the ``publichealth_``
+    prefix; a source whose name already ends in its language code (e.g.
+    ``who-guidelines-en``) does not repeat it.
+    """
+    lang = source.languages[0]
+    slug = source.name.replace("-", "_")
+    if slug.startswith(("fda_", "cdc_")):
+        slug = f"publichealth_{slug}"
+    if not slug.endswith(f"_{lang}"):
+        slug = f"{slug}_{lang}"
+    return f"{slug}_{ZIM_EDITION}.zim"
+
+
+def _zim_creator(source_name: str) -> str:
+    for prefix, creator in _ZIM_CREATORS:
+        if source_name.startswith(prefix):
+            return creator
+    return source_name
+
+
+def _build_source_zims(
+    sources,
+    staging_root: Path,
+    zims_dir: Path,
+    manifest_path,
+    licenses_path,
+    skip_fetch: bool,
+    skip_zim: bool,
+    transport=None,
+) -> list[dict]:
+    """Manifest-driven zims stage: stage pdf-payload http sources and build
+    one ZIM per source into ``zims_dir``.
+
+    Each staged source gets its OWN subdirectory of ``staging_root`` (the
+    fetch cache keys on filename within a directory, so a shared dir would
+    alias files across sources). Placeholder sources are logged-skipped
+    (ruling R7). Returns one record per built ZIM: path, source name,
+    sha256, and the staging FetchResults (per-file provenance).
+    """
+    built = []
+    for source in sources:
+        if source.fetch_method != "http" or source.payload != "pdf":
+            continue
+        if source.placeholder:
+            _log(
+                "zims",
+                f"{source.name}: skipped (placeholder — license pending, ruling R7)",
+            )
+            continue
+        if skip_zim:
+            _log("zims", f"{source.name}: ZIM build skipped (--skip-zim)")
+            continue
+        if source.name == "hesperian-guides":
+            # Hesperian's per-chapter index pages need a bespoke scraper,
+            # not URL staging. Only reachable once the R7 placeholder lifts.
+            for zim_path in _build_hesperian_zims(
+                manifest_path, licenses_path, zims_dir
+            ):
+                built.append(
+                    {
+                        "path": zim_path,
+                        "source": source.name,
+                        "sha256": _sha256_file(zim_path),
+                        "inputs": [],
+                    }
+                )
+            continue
+        staged_dir = staging_root / source.name
+        if skip_fetch and not any(staged_dir.glob("*.pdf")):
+            _log(
+                "zims",
+                f"{source.name}: skipped (--skip-fetch, nothing staged in "
+                f"{staged_dir})",
+            )
+            continue
+        results = stage_pdf_source_results(source, staged_dir, transport=transport)
+        for result in results:
+            # Cached files report urls[0] from fetch_source; no provenance
+            # is persisted for them, so say "cached" rather than assert a URL.
+            provenance = "cached" if result.from_cache else result.served_url
+            _log(
+                "zims",
+                f"{source.name}: {result.path.name} sha256:{result.sha256} "
+                f"provenance:{provenance} ({_human(result.bytes)})",
+            )
+        out_path = zims_dir / zim_filename(source)
+        pdfs = [result.path for result in results]
+        if out_path.exists() and out_path.stat().st_mtime >= max(
+            pdf.stat().st_mtime for pdf in pdfs
+        ):
+            _log(
+                "zims",
+                f"{source.name}: {out_path.name} up to date "
+                f"({_human(out_path.stat().st_size)})",
+            )
+        else:
+            from compendium.zim import build_pdf_zim
+
+            title = ZIM_TITLES.get(source.name, source.name)
+            build_pdf_zim(
+                pdfs,
+                title,
+                source.languages[0],
+                out_path,
+                creator=_zim_creator(source.name),
+                attribution=(
+                    f"License: {source.license} — see the bundle manifest "
+                    f"and the manifest.yaml entry '{source.name}' for terms."
+                ),
+            )
+            _log(
+                "zims",
+                f"{source.name}: built {out_path.name} "
+                f"({_human(out_path.stat().st_size)})",
+            )
+        built.append(
+            {
+                "path": out_path,
+                "source": source.name,
+                "sha256": _sha256_file(out_path),
+                "inputs": results,
+            }
+        )
     return built
 
 
@@ -235,6 +391,7 @@ def _write_bundle_manifest(
     source_versions: dict[str, str],
     budget_gb: float,
     digests: dict[Path, str] | None = None,
+    extras: dict[Path, dict] | None = None,
 ) -> bool:
     entries = []
     total = 0
@@ -242,7 +399,9 @@ def _write_bundle_manifest(
         size = path.stat().st_size
         total += size
         digest = (digests or {}).get(path) or _sha256_file(path)
-        entries.append({"path": str(path), "bytes": size, "sha256": digest})
+        entry = {"path": str(path), "bytes": size, "sha256": digest}
+        entry.update((extras or {}).get(path, {}))
+        entries.append(entry)
 
     budget_bytes = int(budget_gb * 1024**3)
     within = total <= budget_bytes
@@ -345,6 +504,21 @@ def run_pipeline(args) -> int:
         f"(cache: {dailymed_cache})",
     )
 
+    # --- zims (manifest-driven: pdf-payload http sources -> built ZIMs) ---
+    built_zims = _stage(
+        "zims",
+        lambda: _build_source_zims(
+            sources,
+            staging_root=content_dir / "staging",
+            zims_dir=zims_dir,
+            manifest_path=args.manifest,
+            licenses_path=args.licenses,
+            skip_fetch=args.skip_fetch,
+            skip_zim=args.skip_zim,
+            transport=transport,
+        ),
+    )
+
     # --- db-build ---
     today = datetime.now(UTC).date().isoformat()
     source_versions = {
@@ -357,6 +531,8 @@ def run_pipeline(args) -> int:
     cached_suffix = " (cached)" if args.skip_fetch or args.skip_zim else ""
     for result in zim_results:
         source_versions[result.path.stem] = f"sha256:{result.sha256}{cached_suffix}"
+    for record in built_zims:
+        source_versions[record["path"].stem] = f"sha256:{record['sha256']}"
     db_path = content_dir / "formulary.db"
     db_path.unlink(missing_ok=True)  # rebuild from scratch
     _stage(
@@ -371,24 +547,35 @@ def run_pipeline(args) -> int:
         f"{len(drugs)} drug rows",
     )
 
-    # --- zim-build (Hesperian; excluded from the pilot by ruling R7) ---
-    hesperian = gate.get("hesperian-guides")
-    if hesperian is not None and not hesperian.placeholder and not args.skip_zim:
-        hesperian_zims = _stage(
-            "zim-build",
-            lambda: _build_hesperian_zims(args.manifest, args.licenses, zims_dir),
-        )
-    else:
-        hesperian_zims = []
-        _log("zim-build", "Hesperian ZIM build skipped (placeholder or --skip-zim)")
-
     # --- bundle manifest ---
-    artifacts = [db_path, *[r.path for r in zim_results], *hesperian_zims]
+    artifacts = [
+        db_path,
+        *[r.path for r in zim_results],
+        *[record["path"] for record in built_zims],
+    ]
     digests = {r.path: r.sha256 for r in zim_results}
+    digests.update({record["path"]: record["sha256"] for record in built_zims})
+    extras: dict[Path, dict] = {}
+    for result in zim_results:
+        extras[result.path] = {
+            "provenance": "cached" if result.from_cache else result.served_url
+        }
+    for record in built_zims:
+        extras[record["path"]] = {
+            "provenance": f"built from source '{record['source']}'",
+            "inputs": [
+                {
+                    "path": str(ir.path),
+                    "sha256": ir.sha256,
+                    "provenance": "cached" if ir.from_cache else ir.served_url,
+                }
+                for ir in record["inputs"]
+            ],
+        }
     within = _stage(
         "bundle",
         lambda: _write_bundle_manifest(
-            content_dir, artifacts, source_versions, args.budget_gb, digests
+            content_dir, artifacts, source_versions, args.budget_gb, digests, extras
         ),
     )
     if not within:

@@ -20,6 +20,7 @@ def make_pdfs(tmp_path, names):
 
 def test_missing_zimwriterfs_raises_with_instructions(monkeypatch, tmp_path):
     monkeypatch.setattr("compendium.zim.shutil.which", lambda name: None)
+    monkeypatch.setattr("compendium.zim.DEFAULT_TOOLS_DIR", tmp_path / "no-tools")
     pdfs = make_pdfs(tmp_path, ["en_wtnd_2025_01.pdf"])
     out_path = tmp_path / "out" / "hesperian_en.zim"
 
@@ -33,10 +34,13 @@ def test_missing_zimwriterfs_raises_with_instructions(monkeypatch, tmp_path):
     assert not out_path.parent.exists()
 
 
-def run_build_with_fake_tool(monkeypatch, tmp_path, pdfs, title, lang, out_path):
+def run_build_with_fake_tool(
+    monkeypatch, tmp_path, pdfs, title, lang, out_path, **kwargs
+):
     monkeypatch.setattr(
         "compendium.zim.shutil.which", lambda name: "/usr/bin/zimwriterfs"
     )
+    monkeypatch.setattr("compendium.zim.DEFAULT_TOOLS_DIR", tmp_path / "no-tools")
     captured = {}
 
     def fake_run(cmd, check):
@@ -46,7 +50,7 @@ def run_build_with_fake_tool(monkeypatch, tmp_path, pdfs, title, lang, out_path)
         captured["staged"] = sorted(p.name for p in content_dir.iterdir())
 
     monkeypatch.setattr("compendium.zim.subprocess.run", fake_run)
-    result = build_pdf_zim(pdfs, title, lang, out_path)
+    result = build_pdf_zim(pdfs, title, lang, out_path, **kwargs)
     return result, captured
 
 
@@ -73,8 +77,10 @@ def test_index_html_lists_all_pdfs_and_license(monkeypatch, tmp_path):
     assert "https://hesperian.org/open-copyright-policy/" in html
     assert "non-commercial" in html
     assert "redistribution permission" in html
-    # Every PDF is staged next to the index page inside the ZIM.
-    assert captured["staged"] == sorted(["index.html"] + [p.name for p in pdfs])
+    # Every PDF is staged next to the index page and favicon inside the ZIM.
+    assert captured["staged"] == sorted(
+        ["favicon.png", "index.html"] + [p.name for p in pdfs]
+    )
 
 
 def test_build_invokes_zimwriterfs_with_lang_and_title(monkeypatch, tmp_path):
@@ -91,6 +97,65 @@ def test_build_invokes_zimwriterfs_with_lang_and_title(monkeypatch, tmp_path):
     assert cmd[cmd.index("--welcome") + 1] == "index.html"
     assert cmd[-1] == str(out_path)
     assert result == out_path
+
+
+def test_zimwriterfs_found_in_tools_dir_before_path(monkeypatch, tmp_path):
+    # zimwriterfs is not installed system-wide: the pipeline keeps a pinned
+    # binary in data/tools/ and the lookup must prefer it over PATH.
+    tools_dir = tmp_path / "tools"
+    tools_dir.mkdir()
+    tool = tools_dir / "zimwriterfs"
+    tool.write_text("#!/bin/sh\n")
+    tool.chmod(0o755)
+    monkeypatch.setattr(
+        "compendium.zim.shutil.which", lambda name: "/usr/bin/zimwriterfs"
+    )
+    captured = {}
+
+    def fake_run(cmd, check):
+        captured["cmd"] = cmd
+
+    monkeypatch.setattr("compendium.zim.subprocess.run", fake_run)
+    pdfs = make_pdfs(tmp_path, ["doc.pdf"])
+    build_pdf_zim(pdfs, "Doc", "en", tmp_path / "doc.zim", tools_dir=tools_dir)
+    assert captured["cmd"][0] == str(tool)
+
+
+def test_zimwriterfs_missing_from_tools_dir_falls_back_to_path(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        "compendium.zim.shutil.which", lambda name: "/usr/bin/zimwriterfs"
+    )
+    captured = {}
+
+    def fake_run(cmd, check):
+        captured["cmd"] = cmd
+
+    monkeypatch.setattr("compendium.zim.subprocess.run", fake_run)
+    pdfs = make_pdfs(tmp_path, ["doc.pdf"])
+    build_pdf_zim(
+        pdfs, "Doc", "en", tmp_path / "doc.zim", tools_dir=tmp_path / "no-tools"
+    )
+    assert captured["cmd"][0] == "/usr/bin/zimwriterfs"
+
+
+def test_custom_creator_and_attribution_replace_hesperian_footer(monkeypatch, tmp_path):
+    # Non-Hesperian sources (WHO, OpenStax, FDA/CDC) must not ship ZIMs with
+    # the Hesperian license footer: creator and attribution are per-source.
+    pdfs = make_pdfs(tmp_path, ["who-basic-emergency-care-en.pdf"])
+    _, captured = run_build_with_fake_tool(
+        monkeypatch,
+        tmp_path,
+        pdfs,
+        "WHO Guidelines (English)",
+        "en",
+        tmp_path / "who_guidelines_en_2026-12.zim",
+        creator="World Health Organization",
+        attribution="License: who-free-use — see manifest.yaml.",
+    )
+    html = captured["index_html"]
+    assert "World Health Organization" in html
+    assert "License: who-free-use" in html
+    assert "Hesperian" not in html
 
 
 EN_PAGE = """

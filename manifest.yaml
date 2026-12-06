@@ -2,8 +2,15 @@
 # Every source must pass the license gate: its `license` key must appear in
 # licenses.yaml with redistribution permitted, and the source must declare
 # `redistributable: true`. Anything else fails the build with ManifestError.
+#
+# `payload` declares what the pipeline stages from a source:
+#   pdf — PDF files staged per source and built into a ZIM by the zims stage
+#   zim — a ready-made ZIM download (fetch_method: zim-download)
+#   api — a bespoke lane the generic staging does not consume (REST/SPARQL
+#         APIs, the eEML web page, and placeholders awaiting an HTML/XML lane)
 sources:
   - name: who-eml-en
+    payload: api
     license: who-free-use
     url: https://www.who.int/publications/i/item/WHO-MHP-HPS-EML-2023.02
     languages: [en]
@@ -16,6 +23,7 @@ sources:
   # names come from one Wikidata SPARQL query (exact en-label match),
   # cached on disk. Unmatched drugs are flagged missing-es, never dropped.
   - name: wikidata-inn-es
+    payload: api
     license: cc0-1.0
     url: https://query.wikidata.org/sparql
     languages: [es]
@@ -25,6 +33,7 @@ sources:
     redistributable: true
 
   - name: dailymed-labels
+    payload: api
     license: public-domain-us-gov
     url: https://dailymed.nlm.nih.gov/dailymed/services/v2/
     languages: [en]
@@ -34,6 +43,7 @@ sources:
     redistributable: true
 
   - name: wikipedia-en-medicine
+    payload: zim
     license: cc-by-sa-4.0
     url: https://download.kiwix.org/zim/wikipedia/wikipedia_en_medicine_maxi_2026-10.zim
     languages: [en]
@@ -43,6 +53,7 @@ sources:
     redistributable: true
 
   - name: wikipedia-es-medicine
+    payload: zim
     license: cc-by-sa-4.0
     url: https://download.kiwix.org/zim/wikipedia/wikipedia_es_medicine_maxi_2026-10.zim
     languages: [es]
@@ -56,6 +67,7 @@ sources:
   # which has not been obtained. placeholder: true keeps this entry out of
   # built bundles until permission arrives from permissions@hesperian.org.
   - name: hesperian-guides
+    payload: pdf
     license: hesperian-free-distribution
     url: https://hesperian.org/free-downloads/
     languages: [en, es]
@@ -73,6 +85,7 @@ sources:
   # offline compendium; license key cc-by-nc-sa-4.0 is allowlisted.
   # `#name.pdf` fragments name the staged file (never sent to the server).
   - name: openstax-anatomy-physiology
+    payload: pdf
     license: cc-by-nc-sa-4.0
     url: "https://assets.openstax.org/oscms-prodcms/media/documents/anatomy-and-physiology-2e_-_WEB.pdf#openstax-anatomy-and-physiology-2e.pdf"
     languages: [en]
@@ -91,6 +104,7 @@ sources:
       PDF verified live 2026-12-05: %PDF-1.7 magic, 476335014 bytes.
 
   - name: openstax-microbiology
+    payload: pdf
     license: cc-by-nc-sa-4.0
     url: "https://assets.openstax.org/oscms-prodcms/media/documents/microbiology_-_WEB.pdf#openstax-microbiology.pdf"
     languages: [en]
@@ -109,6 +123,7 @@ sources:
       PDF verified live 2026-12-05: %PDF-1.7 magic, 332873038 bytes.
 
   - name: openstax-biology-2e
+    payload: pdf
     license: cc-by-nc-sa-4.0
     url: "https://assets.openstax.org/oscms-prodcms/media/documents/Biology-2e_-_WEB.pdf#openstax-biology-2e.pdf"
     languages: [en]
@@ -138,6 +153,7 @@ sources:
   # checklist manual EN+ES (2009), WHO safe childbirth checklist guide
   # EN+ES (2015), Pregnancy childbirth postpartum and newborn care (2015).
   - name: who-guidelines-en
+    payload: pdf
     license: who-free-use
     urls:
       - "https://iris.who.int/server/api/core/bitstreams/d811a2ad-3c7f-48a2-b88b-4935da71a87b/content#who-ipc-core-components-en.pdf"
@@ -163,6 +179,7 @@ sources:
       antibiotic book (2022, 10323301 B).
 
   - name: who-guidelines-es
+    payload: pdf
     license: who-free-use
     urls:
       - "https://iris.who.int/server/api/core/bitstreams/177e3565-337f-41e3-b4c2-a6e3abe1f066/content#who-ipc-core-components-es.pdf"
@@ -204,6 +221,7 @@ sources:
   # Chosen as the FDA public-domain reference: the Bad Bug Book is the
   # standard outbreak-response reference for foodborne pathogens.
   - name: fda-emergency-reference
+    payload: pdf
     license: public-domain-us-gov
     urls:
       - "https://www.fda.gov/media/83271/download#fda-bad-bug-book-2e.pdf"
@@ -235,6 +253,7 @@ sources:
   # is CDC's own archive host (archive.cdc.gov), the second a timestamp-
   # pinned Wayback capture of the removed original.
   - name: cdc-principles-epidemiology
+    payload: pdf
     license: public-domain-us-gov
     urls:
       - "https://archive.cdc.gov/www_cdc_gov/csels/dsepd/ss1978/SS1978.pdf#cdc-principles-of-epidemiology-ss1978.pdf"
@@ -270,6 +289,7 @@ sources:
   # contributing authors, so a scanned/compiled PDF would not be cleanly
   # public-domain-us-gov. Ship once a non-PDF (HTML) content lane exists.
   - name: cdc-yellow-book
+    payload: api
     license: public-domain-us-gov
     url: https://www.cdc.gov/yellow-book/index.html
     languages: [en]
@@ -298,6 +318,7 @@ sources:
   # The PDF-shaped gap is partially covered by cdc-principles-epidemiology
   # (SS1978) above; ship the manual itself once an HTML lane exists.
   - name: cdc-field-epi-manual
+    payload: api
     license: public-domain-us-gov
     url: https://www.cdc.gov/field-epi-manual/php/about/index.html
     languages: [en]
@@ -324,6 +345,7 @@ sources:
   # exists. Not stageable through the wave-1 PDF pipeline; recommend a
   # wave-2 XML lane with the attribution line in the ZIM.
   - name: nih-medlineplus-topics
+    payload: api
     license: public-domain-us-gov
     url: https://medlineplus.gov/xml.html
     languages: [en, es]

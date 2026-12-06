@@ -230,3 +230,188 @@ def test_inn_to_usan_alias_map_is_curated():
     # carbimazole lands in labels_failed rather than borrowing the wrong label.
     assert "carbimazole" not in INN_TO_USAN
     assert 10 <= len(INN_TO_USAN) <= 30
+
+
+# --- Task 4: manifest-driven zims stage ---------------------------------------
+
+OPENSTAX_SOURCE_YAML = """\
+
+  - name: openstax-microbiology
+    license: cc-by-nc-sa-4.0
+    url: "https://assets.openstax.org/oscms-prodcms/media/documents/microbiology_-_WEB.pdf#openstax-microbiology.pdf"
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    payload: pdf
+"""
+
+STAGED_PDF = b"%PDF-1.7 fake openstax microbiology"
+
+
+@pytest.fixture
+def pdf_content_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr("compendium.dailymed.RATE_LIMIT_SECONDS", 0)
+
+    manifest_path = tmp_path / "manifest.yaml"
+    # The zims stage keys on payload: pdf; give the placeholder hesperian
+    # entry an explicit pdf payload (as the real manifest does) so the R7
+    # skip is exercised, and add one real pdf source.
+    manifest_path.write_text(
+        MANIFEST.replace(
+            "    redistributable: true\n    placeholder: true\n",
+            "    redistributable: true\n    placeholder: true\n    payload: pdf\n",
+        )
+        + OPENSTAX_SOURCE_YAML
+    )
+
+    content = tmp_path / "data"
+    (content / "sources").mkdir(parents=True)
+    shutil.copyfile(
+        FIXTURES / "eeml_sample.html", content / "sources" / "who-eml-en.html"
+    )
+    (content / "zims").mkdir()
+    (content / "zims" / ZIM_NAME).write_bytes(ZIM_BYTES)
+    cache = content / "cache"
+    (cache / "dailymed").mkdir(parents=True)
+    (cache / "wikidata_es_labels.json").write_text(json.dumps(ES_CACHE))
+    (cache / "dailymed" / "acetaminophen.json").write_text(
+        json.dumps(ACETAMINOPHEN_LABEL)
+    )
+    # The pdf source is already staged (a previous run downloaded it), so the
+    # zims stage works from cache without network under --skip-fetch.
+    staged = content / "staging" / "openstax-microbiology"
+    staged.mkdir(parents=True)
+    (staged / "openstax-microbiology.pdf").write_bytes(STAGED_PDF)
+    return content, manifest_path
+
+
+def run_without_skip_zim(content, manifest_path, *extra):
+    return main(
+        [
+            "--content-dir",
+            str(content),
+            "--manifest",
+            str(manifest_path),
+            "--licenses",
+            str(LICENSES),
+            "--skip-fetch",
+            "--min-eml-entries",
+            "5",
+            *extra,
+        ]
+    )
+
+
+def test_zims_stage_builds_pdf_zim_and_skips_placeholder(
+    pdf_content_dir, monkeypatch, capsys
+):
+    content, manifest_path = pdf_content_dir
+    built = {}
+
+    def fake_build(pdf_paths, title, lang, out_path, **kwargs):
+        built["pdf_paths"] = [Path(p) for p in pdf_paths]
+        built["title"] = title
+        built["lang"] = lang
+        built["out_path"] = Path(out_path)
+        built["kwargs"] = kwargs
+        Path(out_path).write_bytes(b"fake built zim")
+        return Path(out_path)
+
+    monkeypatch.setattr("compendium.zim.build_pdf_zim", fake_build)
+
+    assert run_without_skip_zim(content, manifest_path) == 0
+    out = capsys.readouterr().out
+
+    # Ruling R7: the placeholder pdf source is logged-skipped by the zims
+    # stage and no ZIM is built for it.
+    assert "[zims]" in out
+    assert "hesperian-guides" in out
+    placeholder_lines = [
+        line for line in out.splitlines() if "hesperian-guides" in line
+    ]
+    assert any("placeholder" in line for line in placeholder_lines)
+
+    # The staged pdf source got a ZIM under the wave-1 naming convention.
+    assert built["out_path"].name == "openstax_microbiology_en_2026-12.zim"
+    assert built["out_path"].parent == content / "zims"
+    assert [p.name for p in built["pdf_paths"]] == ["openstax-microbiology.pdf"]
+    assert built["lang"] == "en"
+    assert "OpenStax" in built["title"]
+
+    # Provenance: the staged file came from the cache, and the log line says
+    # so with the full sha256 (the expected_sha256 backfill report).
+    staged_sha = hashlib.sha256(STAGED_PDF).hexdigest()
+    zim_lines = [line for line in out.splitlines() if "[zims]" in line]
+    assert any(
+        "openstax-microbiology.pdf" in line and staged_sha in line and "cached" in line
+        for line in zim_lines
+    )
+
+    # The bundle manifest records the built ZIM with sha256, provenance, and
+    # its per-file inputs.
+    bundle = json.loads((content / "bundle-manifest.json").read_text())
+    zim_entry = next(
+        a
+        for a in bundle["artifacts"]
+        if a["path"].endswith("openstax_microbiology_en_2026-12.zim")
+    )
+    assert zim_entry["sha256"] == hashlib.sha256(b"fake built zim").hexdigest()
+    assert "openstax-microbiology" in zim_entry["provenance"]
+    (input_entry,) = zim_entry["inputs"]
+    assert input_entry["path"].endswith("openstax-microbiology.pdf")
+    assert input_entry["sha256"] == staged_sha
+    assert input_entry["provenance"] == "cached"
+
+    # Downloaded ZIMs keep their sha256 and gain a provenance marker.
+    wiki_entry = next(a for a in bundle["artifacts"] if a["path"].endswith(ZIM_NAME))
+    assert wiki_entry["sha256"] == ZIM_SHA256
+    assert wiki_entry["provenance"] == "cached"
+
+
+def test_zims_stage_skip_zim_stages_nothing_builds_nothing(pdf_content_dir, capsys):
+    content, manifest_path = pdf_content_dir
+    assert run(content, manifest_path) == 0  # --skip-fetch --skip-zim
+    capsys.readouterr()
+    assert not list((content / "zims").glob("openstax_*.zim"))
+    bundle = json.loads((content / "bundle-manifest.json").read_text())
+    assert all("openstax" not in a["path"] for a in bundle["artifacts"])
+
+
+def test_zim_filename_wave1_convention():
+    from compendium.manifest import Source
+    from compendium.pipeline import zim_filename
+
+    def src(name, lang="en"):
+        return Source(
+            name=name,
+            license="x",
+            url="https://example.org/doc.pdf",
+            languages=[lang],
+            tiers=[2],
+            fetch_method="http",
+            expected_sha256=None,
+            redistributable=True,
+            payload="pdf",
+        )
+
+    assert (
+        zim_filename(src("openstax-anatomy-physiology"))
+        == "openstax_anatomy_physiology_en_2026-12.zim"
+    )
+    assert (
+        zim_filename(src("openstax-biology-2e")) == "openstax_biology_2e_en_2026-12.zim"
+    )
+    assert zim_filename(src("who-guidelines-en")) == "who_guidelines_en_2026-12.zim"
+    assert (
+        zim_filename(src("who-guidelines-es", "es")) == "who_guidelines_es_2026-12.zim"
+    )
+    assert (
+        zim_filename(src("fda-emergency-reference"))
+        == "publichealth_fda_emergency_reference_en_2026-12.zim"
+    )
+    assert (
+        zim_filename(src("cdc-principles-epidemiology"))
+        == "publichealth_cdc_principles_epidemiology_en_2026-12.zim"
+    )

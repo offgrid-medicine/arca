@@ -6,11 +6,14 @@ redistributable. Every violation raises :class:`ManifestError`.
 """
 
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from urllib.parse import urlsplit
 
 import yaml
 
 FETCH_METHODS = {"http", "zim-download"}
+
+PAYLOADS = {"pdf", "zim", "api"}
 
 SOURCE_KEYS = {
     "name",
@@ -24,6 +27,7 @@ SOURCE_KEYS = {
     "redistributable",
     "placeholder",
     "license_note",
+    "payload",
 }
 
 
@@ -50,6 +54,11 @@ class Source:
     urls: list[str] | None = None
     # Free-text licensing/provenance remark (e.g. why a mirror is acceptable).
     license_note: str | None = None
+    # What the pipeline stages from this source: "pdf" (staged files, built
+    # into a ZIM), "zim" (a ready-made ZIM download), or "api" (a bespoke
+    # lane: REST/SPARQL APIs, web pages, XML — anything the generic pdf/zim
+    # staging does not consume).
+    payload: str = "api"
 
     def __post_init__(self) -> None:
         if self.urls is None:
@@ -149,6 +158,11 @@ def _parse_source(entry: object, allowed: set[str]) -> Source:
     placeholder = entry.get("placeholder", False)
     if not isinstance(placeholder, bool):
         raise fail("'placeholder' must be a boolean")
+    payload = entry.get("payload")
+    if payload is None:
+        payload = _infer_payload(fetch_method, urls)
+    elif payload not in PAYLOADS:
+        raise fail(f"'payload' must be one of {sorted(PAYLOADS)}, got {payload!r}")
 
     return Source(
         name=name,
@@ -162,4 +176,17 @@ def _parse_source(entry: object, allowed: set[str]) -> Source:
         placeholder=placeholder,
         urls=urls,
         license_note=license_note,
+        payload=payload,
     )
+
+
+def _infer_payload(fetch_method: str, urls: list[str]) -> str:
+    """Default payload for entries without an explicit ``payload`` key."""
+    if fetch_method == "zim-download":
+        return "zim"
+    for url in urls:
+        parts = urlsplit(url)
+        name = parts.fragment or PurePosixPath(parts.path).name
+        if name.lower().endswith(".pdf"):
+            return "pdf"
+    return "api"

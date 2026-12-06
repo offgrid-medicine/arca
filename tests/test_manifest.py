@@ -269,3 +269,108 @@ def test_repo_manifest_loads():
     assert all(source.redistributable for source in sources)
     # Hesperian stays a placeholder until redistribution permission (R7).
     assert by_name["hesperian-guides"].placeholder is True
+
+
+def test_payload_key_parsing_and_validation(tmp_path):
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: pdf-source
+    license: cc-by-sa-4.0
+    url: https://example.com/doc.pdf
+    languages: [en]
+    tiers: [2]
+    fetch_method: http
+    redistributable: true
+    payload: pdf
+  - name: zim-source
+    license: cc-by-sa-4.0
+    url: https://example.com/encyclopedia.zim
+    languages: [en]
+    tiers: [0]
+    fetch_method: zim-download
+    redistributable: true
+    payload: zim
+  - name: api-source
+    license: public-domain-us-gov
+    url: https://example.gov/api/v2/
+    languages: [en]
+    tiers: [3]
+    fetch_method: http
+    redistributable: true
+    payload: api
+""",
+    )
+    sources = load_manifest(manifest_path, licenses_path)
+    assert [s.payload for s in sources] == ["pdf", "zim", "api"]
+
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: bad-payload-source
+    license: cc-by-sa-4.0
+    url: https://example.com/doc.pdf
+    languages: [en]
+    tiers: [2]
+    fetch_method: http
+    redistributable: true
+    payload: epub
+""",
+    )
+    with pytest.raises(ManifestError, match="bad-payload-source"):
+        load_manifest(manifest_path, licenses_path)
+
+
+def test_payload_inferred_when_absent(tmp_path):
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: zim-download-source
+    license: cc-by-sa-4.0
+    url: https://download.kiwix.org/zim/wikipedia/wikipedia_en_medicine_maxi_2026-10.zim
+    languages: [en]
+    tiers: [0]
+    fetch_method: zim-download
+    redistributable: true
+  - name: pdf-url-source
+    license: cc-by-sa-4.0
+    url: "https://iris.who.int/server/api/core/bitstreams/abc/content#who-doc-en.pdf"
+    languages: [en]
+    tiers: [2]
+    fetch_method: http
+    redistributable: true
+  - name: plain-http-source
+    license: public-domain-us-gov
+    url: https://dailymed.nlm.nih.gov/dailymed/services/v2/
+    languages: [en]
+    tiers: [3]
+    fetch_method: http
+    redistributable: true
+""",
+    )
+    by_name = {s.name: s for s in load_manifest(manifest_path, licenses_path)}
+    assert by_name["zim-download-source"].payload == "zim"
+    assert by_name["pdf-url-source"].payload == "pdf"
+    assert by_name["plain-http-source"].payload == "api"
+
+
+def test_repo_manifest_payloads_set_on_every_entry():
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    assert all(source.payload in {"pdf", "zim", "api"} for source in sources)
+    assert by_name["wikipedia-en-medicine"].payload == "zim"
+    assert by_name["dailymed-labels"].payload == "api"
+    assert by_name["hesperian-guides"].payload == "pdf"
+    for name in (
+        "openstax-anatomy-physiology",
+        "openstax-microbiology",
+        "openstax-biology-2e",
+        "who-guidelines-en",
+        "who-guidelines-es",
+        "fda-emergency-reference",
+        "cdc-principles-epidemiology",
+    ):
+        assert by_name[name].payload == "pdf", name
