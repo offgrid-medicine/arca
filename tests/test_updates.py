@@ -1,4 +1,5 @@
-"""Offline tests for the update-discovery client (wave 3, Task 6).
+"""Offline tests for the update-discovery client (wave 3, Task 6) and the
+``update apply`` path (wave 3, Task 7).
 
 Fixtures in ``fixtures/updates/`` are hand-trimmed excerpts of the live
 shapes recorded 2026-12-06 (ruling W3-R6): an Apache-style directory
@@ -6,27 +7,34 @@ index from ``https://download.kiwix.org/zim/wikipedia/`` and a
 MirrorBrain ``.meta4`` metalink. No test touches the network.
 """
 
+import base64
+import hashlib
+import json
 from pathlib import Path
 
 import httpx
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from compendium.manifest import Source
 from compendium.updates import (
     UpdateError,
+    apply_updates,
     catalog_location,
     check_updates,
+    load_state,
     main,
     parse_listing,
     parse_meta4,
     resolve_latest,
+    verify_signature,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures" / "updates"
 
 WIKIPEDIA_URL = (
-    "https://download.kiwix.org/zim/wikipedia/"
-    "wikipedia_en_medicine_maxi_2026-10.zim"
+    "https://download.kiwix.org/zim/wikipedia/wikipedia_en_medicine_maxi_2026-10.zim"
 )
 LISTING_URL = "https://download.kiwix.org/zim/wikipedia/"
 META4_URL = f"{LISTING_URL}wikipedia_en_medicine_maxi_2027-01.zim.meta4"
@@ -91,7 +99,9 @@ def test_catalog_location_none_for_archive_org():
 
 
 def test_parse_listing_extracts_dated_files():
-    matches = parse_listing(fixture_bytes("listing_newer.html"), "wikipedia_en_medicine_maxi")
+    matches = parse_listing(
+        fixture_bytes("listing_newer.html"), "wikipedia_en_medicine_maxi"
+    )
     assert matches == [
         ("wikipedia_en_medicine_maxi_2026-04.zim", "2026-04"),
         ("wikipedia_en_medicine_maxi_2026-10.zim", "2026-10"),
@@ -194,7 +204,7 @@ def test_check_updates_ignores_non_catalog_sources(tmp_path):
     assert calls == []
 
 
-def write_manifest(tmp_path, zims_dir):
+def write_manifest(tmp_path, zims_dir, command="check", extra=()):
     manifest = tmp_path / "manifest.yaml"
     manifest.write_text(
         "sources:\n"
@@ -213,13 +223,14 @@ def write_manifest(tmp_path, zims_dir):
         "  redistribution: true\n"
     )
     return [
-        "check",
+        command,
         "--manifest",
         str(manifest),
         "--licenses",
         str(licenses),
         "--zims-dir",
         str(zims_dir),
+        *extra,
     ]
 
 
@@ -263,3 +274,278 @@ def test_resolve_latest_wraps_parse_failure_with_source_name():
     )
     with pytest.raises(UpdateError, match="wikipedia-en-medicine"):
         resolve_latest(client, make_source())
+
+
+# --- Task 7: update apply ---
+
+OLD_NAME = "wikipedia_en_medicine_maxi_2026-10.zim"
+NEW_NAME = "wikipedia_en_medicine_maxi_2027-01.zim"
+NEW_URL = f"{LISTING_URL}{NEW_NAME}"
+NEW_BYTES = b"fake-zim-payload-" * 64
+NEW_SHA256 = hashlib.sha256(NEW_BYTES).hexdigest()
+
+
+def make_meta4(sha256, size):
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<metalink xmlns="urn:ietf:params:xml:ns:metalink-4.0">\n'
+        f'  <file name="{NEW_NAME}">\n'
+        f"    <size>{size}</size>\n"
+        f'    <hash type="sha-256">{sha256}</hash>\n'
+        "  </file>\n"
+        "</metalink>\n"
+    ).encode()
+
+
+def make_apply_client(calls=None, *, content=NEW_BYTES, sha256=None, size=None):
+    """MockTransport serving the 2027-01 update end to end."""
+    digest = sha256 if sha256 is not None else hashlib.sha256(content).hexdigest()
+    return make_client(
+        {
+            LISTING_URL: fixture_bytes("listing_newer.html"),
+            META4_URL: make_meta4(digest, size if size is not None else len(content)),
+            NEW_URL: content,
+        },
+        calls,
+    )
+
+
+def make_zims_dir(tmp_path):
+    zims_dir = tmp_path / "zims"
+    zims_dir.mkdir()
+    (zims_dir / OLD_NAME).write_bytes(b"previous-zim-bytes")
+    return zims_dir
+
+
+def ok_smoke(calls=None):
+    def smoke(zims_dir):
+        if calls is not None:
+            calls.append(zims_dir)
+
+    return smoke
+
+
+def test_apply_happy_path_swaps_and_updates_state(tmp_path):
+    zims_dir = make_zims_dir(tmp_path)
+    state_path = tmp_path / "updates-state.json"
+    smoke_calls = []
+    applied = apply_updates(
+        [make_source()],
+        zims_dir,
+        state_path,
+        make_apply_client(),
+        budget_gb=64.0,
+        smoke=ok_smoke(smoke_calls),
+    )
+    assert applied == [NEW_NAME]
+    assert smoke_calls == [zims_dir]
+    # Atomic swap: the new file is in place, the superseded one is gone,
+    # and no .part file survives.
+    assert (zims_dir / NEW_NAME).read_bytes() == NEW_BYTES
+    assert not (zims_dir / OLD_NAME).exists()
+    assert list(zims_dir.glob("*.part")) == []
+    state = load_state(state_path)
+    record = state["installed"]["wikipedia-en-medicine"]
+    assert record["filename"] == NEW_NAME
+    assert record["sha256"] == NEW_SHA256
+    assert len(record["updated"]) == 10  # YYYY-MM-DD
+
+
+def test_apply_checksum_mismatch_keeps_previous(tmp_path):
+    zims_dir = make_zims_dir(tmp_path)
+    state_path = tmp_path / "updates-state.json"
+    client = make_apply_client(sha256="0" * 64)
+    with pytest.raises(UpdateError, match="checksum"):
+        apply_updates(
+            [make_source()],
+            zims_dir,
+            state_path,
+            client,
+            budget_gb=64.0,
+            smoke=ok_smoke(),
+        )
+    # The previous file is byte-identical, the .part is deleted, no state.
+    assert (zims_dir / OLD_NAME).read_bytes() == b"previous-zim-bytes"
+    assert not (zims_dir / NEW_NAME).exists()
+    assert list(zims_dir.glob("*.part")) == []
+    assert not state_path.exists()
+
+
+def test_apply_smoke_failure_rolls_back(tmp_path):
+    zims_dir = make_zims_dir(tmp_path)
+    state_path = tmp_path / "updates-state.json"
+
+    def bad_smoke(zims_dir):
+        raise RuntimeError("kiwix-serve did not come back")
+
+    with pytest.raises(UpdateError, match="smoke"):
+        apply_updates(
+            [make_source()],
+            zims_dir,
+            state_path,
+            make_apply_client(),
+            budget_gb=64.0,
+            smoke=bad_smoke,
+        )
+    # Rolled back: previous file serves again, new file removed, the
+    # superseded file was never deleted, state untouched.
+    assert (zims_dir / OLD_NAME).read_bytes() == b"previous-zim-bytes"
+    assert not (zims_dir / NEW_NAME).exists()
+    assert not state_path.exists()
+
+
+def test_apply_cleans_orphan_part_files(tmp_path):
+    zims_dir = make_zims_dir(tmp_path)
+    orphan = zims_dir / "wikipedia_en_medicine_maxi_2026-12.zim.part"
+    orphan.write_bytes(b"crashed-download")
+    # No newer file in the catalog: nothing to apply, but the orphan
+    # from a crashed run is still cleaned up on entry.
+    client = make_client(
+        {
+            LISTING_URL: fixture_bytes("listing_no_newer.html"),
+            f"{LISTING_URL}{OLD_NAME}.meta4": fixture_bytes("meta4_sample.xml"),
+        }
+    )
+    applied = apply_updates(
+        [make_source()],
+        zims_dir,
+        tmp_path / "updates-state.json",
+        client,
+        budget_gb=64.0,
+        smoke=ok_smoke(),
+    )
+    assert applied == []
+    assert not orphan.exists()
+    assert (zims_dir / OLD_NAME).is_file()
+
+
+def test_apply_refuses_without_checksum(tmp_path):
+    zims_dir = make_zims_dir(tmp_path)
+    calls = []
+    # The meta4 carries a size but NO sha256: displayable by `check`,
+    # never applyable — refused before any download starts.
+    client = make_client(
+        {
+            LISTING_URL: fixture_bytes("listing_newer.html"),
+            META4_URL: fixture_bytes("meta4_no_sha256.xml"),
+        },
+        calls,
+    )
+    with pytest.raises(UpdateError, match="sha256"):
+        apply_updates(
+            [make_source()],
+            zims_dir,
+            tmp_path / "updates-state.json",
+            client,
+            budget_gb=64.0,
+            smoke=ok_smoke(),
+        )
+    assert NEW_URL not in calls  # the ZIM itself was never requested
+    assert (zims_dir / OLD_NAME).read_bytes() == b"previous-zim-bytes"
+    assert list(zims_dir.glob("*.part")) == []
+
+
+def test_apply_respects_budget(tmp_path):
+    zims_dir = make_zims_dir(tmp_path)
+    calls = []
+    with pytest.raises(UpdateError, match="budget"):
+        apply_updates(
+            [make_source()],
+            zims_dir,
+            tmp_path / "updates-state.json",
+            make_apply_client(calls),
+            budget_gb=0.000001,  # ~1 KB: the new ZIM alone blows the cap
+            smoke=ok_smoke(),
+        )
+    assert NEW_URL not in calls  # refused before downloading
+    assert (zims_dir / OLD_NAME).read_bytes() == b"previous-zim-bytes"
+    assert list(zims_dir.glob("*.part")) == []
+
+
+def test_state_corrupt_json_fails_loudly(tmp_path):
+    zims_dir = make_zims_dir(tmp_path)
+    state_path = tmp_path / "updates-state.json"
+    state_path.write_text("{ not json")
+    with pytest.raises(UpdateError, match="updates-state.json"):
+        load_state(state_path)
+    # apply fails loudly on the corrupt state BEFORE any fetch.
+    calls = []
+    with pytest.raises(UpdateError, match="updates-state.json"):
+        apply_updates(
+            [make_source()],
+            zims_dir,
+            state_path,
+            make_apply_client(calls),
+            budget_gb=64.0,
+            smoke=ok_smoke(),
+        )
+    assert calls == []
+    assert state_path.read_text() == "{ not json"  # never silently reset
+
+
+def test_zims_json_regenerated_with_schema_v2_keys(tmp_path):
+    zims_dir = make_zims_dir(tmp_path)
+    # A catalog entry owned by another lane must survive regeneration.
+    other = {
+        "name": "statpearls_en_all_2026-12",
+        "title": "StatPearls",
+        "lang": "en",
+        "tiers": [0, 1],
+        "source": "statpearls",
+        "license_name": "CC BY-NC-ND 4.0",
+    }
+    (zims_dir / "zims.json").write_text(json.dumps([other]))
+    apply_updates(
+        [make_source()],
+        zims_dir,
+        tmp_path / "updates-state.json",
+        make_apply_client(),
+        budget_gb=64.0,
+        smoke=ok_smoke(),
+    )
+    catalog = json.loads((zims_dir / "zims.json").read_text())
+    by_name = {entry["name"]: entry for entry in catalog}
+    assert by_name["statpearls_en_all_2026-12"] == other
+    entry = by_name["wikipedia_en_medicine_maxi_2027-01"]
+    assert set(entry) == {
+        "name",
+        "title",
+        "lang",
+        "tiers",
+        "source",
+        "license_name",
+    }
+    assert entry["lang"] == "en"
+    assert entry["tiers"] == [0, 1]
+    assert entry["source"] == "wikipedia-en-medicine"
+    assert entry["license_name"]
+
+
+def test_verify_signature_roundtrip_and_tamper(tmp_path):
+    private_key = Ed25519PrivateKey.generate()
+    pubkey_path = tmp_path / "updates.pubkey"
+    pubkey_path.write_bytes(
+        private_key.public_key().public_bytes(
+            serialization.Encoding.PEM,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+    )
+    payload = tmp_path / "bundle-manifest.json"
+    payload.write_bytes(b'{"artifacts": [{"path": "a.zim"}]}')
+    sig_path = tmp_path / "bundle-manifest.json.sig"
+    sig_path.write_bytes(base64.b64encode(private_key.sign(payload.read_bytes())))
+
+    verify_signature(payload, sig_path, pubkey_path)  # roundtrip passes
+
+    payload.write_bytes(b'{"artifacts": [{"path": "evil.zim"}]}')
+    with pytest.raises(UpdateError, match="signature"):
+        verify_signature(payload, sig_path, pubkey_path)
+
+
+def test_if_online_offline_exits_zero(tmp_path, monkeypatch, capsys):
+    zims_dir = tmp_path / "zims"
+    zims_dir.mkdir()
+    argv = write_manifest(tmp_path, zims_dir, command="apply", extra=["--if-online"])
+    monkeypatch.setattr("compendium.updates._probe_online", lambda: False)
+    assert main(argv) == 0
+    assert "offline, nothing to do" in capsys.readouterr().out

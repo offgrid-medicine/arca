@@ -341,16 +341,33 @@ def _zim_creator(source_name: str) -> str:
     return source_name
 
 
-def _source_title(source: Source) -> str:
+def source_title(source: Source) -> str:
     """Display title: manifest ``title`` key, then the wave-1 table, then
     the source name (the derived slug)."""
     return source.title or ZIM_TITLES.get(source.name, source.name)
 
 
-def _license_name(source: Source, licenses: dict[str, dict]) -> str:
+def license_display_name(source: Source, licenses: dict[str, dict]) -> str:
     """Human-readable license name for the zims.json catalog."""
     entry = licenses.get(source.license) or {}
     return entry.get("name") or source.license
+
+
+# Call sites predate the public names (wave 3, Task 7); keep the aliases.
+_source_title = source_title
+_license_name = license_display_name
+
+
+def write_zims_json(zims_dir: Path, catalog: list[dict]) -> Path:
+    """Write the hub's zims.json catalog (schema v2) into ``zims_dir``.
+
+    Single writer for the catalog: the pipeline's bundle stage and the
+    update applier both compose their entry lists and hand them here, so
+    the on-disk shape (indent, trailing newline) never diverges.
+    """
+    path = Path(zims_dir) / "zims.json"
+    path.write_text(json.dumps(catalog, indent=2) + "\n")
+    return path
 
 
 def _zim_attribution(source: Source, licenses: dict[str, dict]) -> str:
@@ -1560,7 +1577,7 @@ def run_pipeline(args) -> int:
             }
             for record in built_zims
         ]
-        zims_json_path.write_text(json.dumps(zim_catalog, indent=2) + "\n")
+        zims_json_path = write_zims_json(zims_dir, zim_catalog)
         _log("bundle", f"zim catalog ({len(zim_catalog)} ZIMs) -> {zims_json_path}")
 
     # --- bundle manifest ---

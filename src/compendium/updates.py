@@ -29,20 +29,58 @@ installed ZIM's on-disk ``_YYYY-MM`` filename suffix. Every fetch or
 parse failure raises :class:`UpdateError` naming the source; the CLI
 prints it plainly and exits 1. Tests are MockTransport/fixture-only —
 no network (suite conftest kill-switch, ruling W2-R10).
+
+``apply`` (wave 3, Task 7) installs those updates without ever leaving
+the appliance worse off than before the run:
+
+- a catalog entry WITHOUT a sha256 is refused before any download;
+- the new ZIM streams to ``<name>.part``, is sha256-verified against the
+  catalog checksum (mismatch -> ``.part`` deleted, previous file
+  untouched), fsynced, then ``os.replace``d into place atomically;
+- a smoke check (default: kiwix-serve restart; injectable for tests)
+  runs AFTER the swap — on failure the new file is removed, the previous
+  file (never yet deleted) keeps serving, and the state file is
+  untouched;
+- only after smoke passes are the state file
+  (``data/updates-state.json``; missing -> empty, corrupt -> loud
+  :class:`UpdateError`, never silently reset) updated, zims.json
+  regenerated through the pipeline's single writer, and the superseded
+  file deleted;
+- a projected bundle total over ``budget_gb`` refuses the update before
+  the download starts, and orphan ``.part`` files from a crashed run are
+  cleaned on entry.
+
+Layer 2 (dormant, spec §updates): when ``updates.pubkey`` exists beside
+the manifest, a fetched ``bundle-manifest.json`` is verified with
+:func:`verify_signature` (ed25519, detached base64) before anything is
+applied; no pubkey = layer 1 (TLS + upstream sha256) only.
 """
 
 import argparse
+import base64
+import binascii
+import hashlib
+import json
+import os
 import re
+import socket
+import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import unquote, urljoin, urlsplit
 
 import httpx
 from bs4 import BeautifulSoup
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from cryptography.hazmat.primitives.serialization import load_pem_public_key
 
 from compendium.manifest import ManifestError, Source, load_manifest
+from compendium.pipeline import license_display_name, source_title, write_zims_json
 
 _KIWIX_HOST = "download.kiwix.org"
 
@@ -239,6 +277,288 @@ def _open_client() -> httpx.Client:
     return httpx.Client(follow_redirects=True, timeout=_FETCH_TIMEOUT)
 
 
+# --- apply (wave 3, Task 7) ---
+
+_PUBKEY_NAME = "updates.pubkey"
+
+# Layer-2 rendezvous for the dormant signature check. Today nothing is
+# served there, so a configured pubkey fails CLOSED (UpdateError, exit 1)
+# rather than applying unverified bytes; the constant moves to operator
+# config when ARCA runs its own update server (spec §updates).
+_BUNDLE_MANIFEST_URL = f"https://{_KIWIX_HOST}/zim/bundle-manifest.json"
+
+_STREAM_CHUNK = 1024 * 1024
+
+
+def load_state(path: Path) -> dict:
+    """The updater state file: ``{"installed": {source: {...}}}``.
+
+    A missing file is a fresh appliance (empty state); a CORRUPT file is
+    a loud :class:`UpdateError` naming the path — installed-version
+    bookkeeping is never silently reset.
+    """
+    path = Path(path)
+    if not path.is_file():
+        return {"installed": {}}
+    try:
+        state = json.loads(path.read_text())
+    except json.JSONDecodeError as exc:
+        raise UpdateError(f"state file {path} is corrupt JSON: {exc}") from exc
+    if not isinstance(state, dict) or not isinstance(state.get("installed"), dict):
+        raise UpdateError(
+            f"state file {path} is corrupt: expected "
+            '{"installed": {source_name: {...}}}'
+        )
+    return state
+
+
+def save_state(state: dict, path: Path) -> None:
+    """Write the state file atomically (temp file, fsync, ``os.replace``)."""
+    path = Path(path)
+    tmp_path = path.with_name(path.name + ".tmp")
+    with open(tmp_path, "w") as f:
+        f.write(json.dumps(state, indent=2) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp_path, path)
+
+
+def verify_signature(payload: Path, sig_path: Path, pubkey_path: Path) -> None:
+    """Layer-2 ed25519 check: detached base64 signature over ``payload``.
+
+    Raises :class:`UpdateError` on any failure — an unreadable or
+    non-ed25519 key, a malformed signature, or a verification mismatch.
+    """
+    try:
+        key = load_pem_public_key(Path(pubkey_path).read_bytes())
+    except (OSError, ValueError) as exc:
+        raise UpdateError(f"cannot load updates pubkey {pubkey_path}: {exc}") from exc
+    if not isinstance(key, Ed25519PublicKey):
+        raise UpdateError(f"updates pubkey {pubkey_path} is not an ed25519 key")
+    try:
+        signature = base64.b64decode(Path(sig_path).read_bytes().strip(), validate=True)
+    except (OSError, binascii.Error) as exc:
+        raise UpdateError(f"cannot read detached signature {sig_path}: {exc}") from exc
+    try:
+        payload_bytes = Path(payload).read_bytes()
+    except OSError as exc:
+        raise UpdateError(f"cannot read signed payload {payload}: {exc}") from exc
+    try:
+        key.verify(signature, payload_bytes)
+    except InvalidSignature as exc:
+        raise UpdateError(
+            f"signature verification failed for {payload} (key {pubkey_path})"
+        ) from exc
+
+
+def _probe_online(host: str = _KIWIX_HOST, port: int = 443) -> bool:
+    """Cheap connectivity probe for ``--if-online`` (short-timeout TCP
+    connect to the catalog host)."""
+    try:
+        with socket.create_connection((host, port), timeout=5.0):
+            return True
+    except OSError:
+        return False
+
+
+def _default_smoke(zims_dir: Path) -> None:
+    """Default post-swap smoke check: restart kiwix-serve and confirm it
+    came back. Raises :class:`UpdateError` on any failure so the apply
+    path rolls back. Tests inject their own callable."""
+    try:
+        subprocess.run(
+            ["systemctl", "restart", "kiwix-serve"],
+            check=True,
+            capture_output=True,
+            timeout=60,
+        )
+        result = subprocess.run(
+            ["systemctl", "is-active", "--quiet", "kiwix-serve"],
+            check=False,
+            timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise UpdateError(f"kiwix-serve restart smoke check failed: {exc}") from exc
+    if result.returncode != 0:
+        raise UpdateError("kiwix-serve is not active after restart")
+
+
+def _download_verified(
+    client: httpx.Client, entry: CatalogEntry, part_path: Path
+) -> None:
+    """Stream ``entry.url`` to ``part_path``, verify the catalog sha256,
+    fsync. Any failure deletes the ``.part`` and raises; the previously
+    installed file is never touched here."""
+    hasher = hashlib.sha256()
+    try:
+        with client.stream("GET", entry.url) as response:
+            response.raise_for_status()
+            with open(part_path, "wb") as f:
+                for chunk in response.iter_bytes(_STREAM_CHUNK):
+                    hasher.update(chunk)
+                    f.write(chunk)
+    except httpx.HTTPError as exc:
+        part_path.unlink(missing_ok=True)
+        raise UpdateError(f"download failed ({entry.url}): {exc}") from exc
+    digest = hasher.hexdigest()
+    if digest != entry.sha256:
+        part_path.unlink(missing_ok=True)
+        raise UpdateError(
+            f"checksum mismatch for {entry.filename}: catalog sha256 "
+            f"{entry.sha256}, downloaded {digest}; refusing to install"
+        )
+    with open(part_path, "rb") as f:
+        os.fsync(f.fileno())
+
+
+def _superseded_files(zims_dir: Path, filename: str) -> list[Path]:
+    """Older same-stem ZIMs that a new ``filename`` replaces."""
+    stem = re.sub(r"_\d{4}-\d{2}[a-z]?$", "", Path(filename).stem)
+    return sorted(
+        path for path in zims_dir.glob(f"{stem}_*.zim") if path.name != filename
+    )
+
+
+def _regenerate_zims_json(zims_dir: Path, sources: list[Source], state: dict) -> None:
+    """Rebuild zims.json after an apply, composing entries from the
+    manifest + state for updated sources and PRESERVING entries owned by
+    other lanes (pipeline-built ZIMs the updater never touches)."""
+    catalog_path = zims_dir / "zims.json"
+    existing = []
+    if catalog_path.is_file():
+        try:
+            data = json.loads(catalog_path.read_text())
+        except json.JSONDecodeError:
+            data = None
+        if isinstance(data, list):
+            existing = [entry for entry in data if isinstance(entry, dict)]
+    managed = {
+        source.name: source for source in sources if source.name in state["installed"]
+    }
+    catalog = [entry for entry in existing if entry.get("source") not in managed]
+    for name, source in managed.items():
+        record = state["installed"][name]
+        catalog.append(
+            {
+                "name": Path(record["filename"]).stem,
+                "title": source_title(source),
+                "lang": source.languages[0],
+                "tiers": source.tiers,
+                "source": source.name,
+                # No licenses map here; the display falls back to the
+                # license key (e.g. "cc-by-sa-4.0").
+                "license_name": license_display_name(source, {}),
+            }
+        )
+    write_zims_json(zims_dir, catalog)
+
+
+def apply_updates(
+    sources: list[Source],
+    zims_dir: Path,
+    state_path: Path,
+    client: httpx.Client,
+    *,
+    budget_gb: float,
+    smoke=None,
+) -> list[str]:
+    """Install strictly-newer catalog ZIMs, atomically and reversibly.
+
+    Per update: refuse checksum-less entries, refuse over-budget
+    projections (both BEFORE downloading), stream to ``<name>.part``,
+    verify sha256, fsync, ``os.replace``, smoke-check (default:
+    kiwix-serve restart; injectable), then — and only then — write the
+    state file, regenerate zims.json, and delete the superseded file.
+    Any failure leaves the previous file serving and raises
+    :class:`UpdateError`. Returns the installed filenames.
+    """
+    zims_dir = Path(zims_dir)
+    state_path = Path(state_path)
+    if smoke is None:
+        smoke = _default_smoke
+    # Orphan .part files from a crashed run are never resumed or served.
+    for part_path in zims_dir.glob("*.part"):
+        part_path.unlink()
+    state = load_state(state_path)
+    updates = check_updates(sources, zims_dir, client)
+    budget_bytes = budget_gb * 1024**3
+    used_bytes = sum(path.stat().st_size for path in zims_dir.glob("*.zim"))
+    applied = []
+    for update in updates:
+        entry = update.available
+        if entry.sha256 is None:
+            raise UpdateError(
+                f"source {update.source_name!r}: catalog meta4 has no sha256 "
+                f"for {entry.filename}; refusing to install unverified bytes"
+            )
+        superseded = _superseded_files(zims_dir, entry.filename)
+        superseded_bytes = sum(path.stat().st_size for path in superseded)
+        projected = used_bytes - superseded_bytes + (entry.size or 0)
+        if projected > budget_bytes:
+            raise UpdateError(
+                f"source {update.source_name!r}: installing {entry.filename} "
+                f"would grow the bundle to ~{projected / 1024**3:.1f} GiB, "
+                f"over the {budget_gb:.1f} GiB budget; refusing before download"
+            )
+        part_path = zims_dir / f"{entry.filename}.part"
+        _download_verified(client, entry, part_path)
+        target = zims_dir / entry.filename
+        os.replace(part_path, target)
+        try:
+            smoke(zims_dir)
+        except Exception as exc:
+            # Roll back: the superseded file was never deleted, so removing
+            # the new file restores the pre-apply serving state; the state
+            # file is written only after this point, so it stays unchanged.
+            target.unlink(missing_ok=True)
+            raise UpdateError(
+                f"source {update.source_name!r}: smoke check failed after "
+                f"installing {entry.filename}; rolled back to the previous "
+                f"file: {exc}"
+            ) from exc
+        state["installed"][update.source_name] = {
+            "filename": entry.filename,
+            "sha256": entry.sha256,
+            "updated": datetime.now(UTC).date().isoformat(),
+        }
+        save_state(state, state_path)
+        _regenerate_zims_json(zims_dir, sources, state)
+        for old_path in superseded:
+            old_path.unlink()
+        used_bytes = used_bytes - superseded_bytes + target.stat().st_size
+        applied.append(entry.filename)
+    return applied
+
+
+def _verify_bundle_manifest(client: httpx.Client, pubkey_path: Path) -> None:
+    """Layer-2 hook: fetch bundle-manifest.json (+ .sig) and verify it.
+
+    Invoked ONLY when ``updates.pubkey`` exists beside the manifest;
+    absent pubkey = layer 1 only. Dormant until ARCA's update server
+    exists — a configured pubkey with nothing served fails closed.
+    """
+    owner = Source(
+        name="bundle-manifest",
+        license="n/a",
+        url=_BUNDLE_MANIFEST_URL,
+        languages=[],
+        tiers=[],
+        fetch_method="http",
+        expected_sha256=None,
+        redistributable=True,
+    )
+    payload = _get(client, _BUNDLE_MANIFEST_URL, owner, what="bundle-manifest")
+    signature = _get(
+        client, f"{_BUNDLE_MANIFEST_URL}.sig", owner, what="bundle-manifest signature"
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        payload_path = Path(tmp) / "bundle-manifest.json"
+        sig_path = Path(tmp) / "bundle-manifest.json.sig"
+        payload_path.write_bytes(payload)
+        sig_path.write_bytes(signature)
+        verify_signature(payload_path, sig_path, pubkey_path)
+
+
 def _format_size(size: int | None) -> str:
     if size is None:
         return "unknown"
@@ -288,8 +608,41 @@ def main(argv=None) -> int:
         default=Path("data/zims"),
         help="installed ZIM directory (default: data/zims/)",
     )
+    apply = subparsers.add_parser(
+        "apply",
+        help="download, verify, and atomically install strictly-newer ZIMs",
+    )
+    apply.add_argument("--manifest", type=Path, default=Path("manifest.yaml"))
+    apply.add_argument("--licenses", type=Path, default=Path("licenses.yaml"))
+    apply.add_argument(
+        "--zims-dir",
+        type=Path,
+        default=Path("data/zims"),
+        help="installed ZIM directory (default: data/zims/)",
+    )
+    apply.add_argument(
+        "--state",
+        type=Path,
+        default=Path("data/updates-state.json"),
+        help="updater state file (default: data/updates-state.json)",
+    )
+    apply.add_argument(
+        "--budget-gb",
+        type=float,
+        default=64.0,
+        help="refuse updates that would grow the bundle past this many GiB "
+        "(default: 64)",
+    )
+    apply.add_argument(
+        "--if-online",
+        action="store_true",
+        help="probe connectivity first; offline exits 0 quietly (timer use)",
+    )
     args = parser.parse_args(argv)
 
+    if args.command == "apply" and args.if_online and not _probe_online():
+        print("offline, nothing to do")
+        return 0
     try:
         sources = load_manifest(args.manifest, args.licenses)
     except ManifestError as exc:
@@ -297,11 +650,29 @@ def main(argv=None) -> int:
         return 1
     with _open_client() as client:
         try:
-            updates = check_updates(sources, args.zims_dir, client)
+            if args.command == "check":
+                updates = check_updates(sources, args.zims_dir, client)
+            else:
+                pubkey_path = args.manifest.parent / _PUBKEY_NAME
+                if pubkey_path.is_file():
+                    _verify_bundle_manifest(client, pubkey_path)
+                applied = apply_updates(
+                    sources,
+                    args.zims_dir,
+                    args.state,
+                    client,
+                    budget_gb=args.budget_gb,
+                )
         except UpdateError as exc:
-            print(f"error: update check failed: {exc}", file=sys.stderr)
+            print(f"error: update {args.command} failed: {exc}", file=sys.stderr)
             return 1
-    _print_table(updates)
+    if args.command == "check":
+        _print_table(updates)
+    elif applied:
+        for filename in applied:
+            print(f"installed: {filename}")
+    else:
+        print("All tracked sources are up to date.")
     return 0
 
 
