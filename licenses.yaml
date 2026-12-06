@@ -20,6 +20,13 @@ cc-by-nc-sa-4.0:
   name: CC BY-NC-SA 4.0
   spdx_or_url: https://creativecommons.org/licenses/by-nc-sa/4.0/
   redistribution: true
+# Wave 2 (Task 6b): MIT's older official OCW uploads on Internet Archive
+# (uploader ocw-prod@mit.edu, mit_ocw collection) carry the 3.0 deed —
+# same license family OCW now publishes under 4.0.
+cc-by-nc-sa-3.0:
+  name: CC BY-NC-SA 3.0
+  spdx_or_url: https://creativecommons.org/licenses/by-nc-sa/3.0/
+  redistribution: true
 cc-by-nc-sa-3.0-igo:
   name: CC BY-NC-SA 3.0 IGO
   spdx_or_url: https://creativecommons.org/licenses/by-nc-sa/3.0/igo/deed.en

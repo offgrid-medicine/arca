@@ -14,6 +14,11 @@
 #   ocw-zip — an MIT OpenCourseWare course zip whose PDFs are extracted
 #          (safe names only, *.pdf only, per-course cap) and built into one
 #          ZIM per course by the zims stage
+#   video — an MIT OCW course's lecture-video collection on Internet
+#          Archive (official MIT uploads only, per-item CC BY-NC-SA
+#          verified by the lane), staged as low-res mp4 + subtitles under
+#          data/media/<course-slug>/ with NO ZIM build (ruling W2-R11:
+#          store now, serve later)
 #   api — a bespoke lane the generic staging does not consume (REST/SPARQL
 #         APIs, the eEML web page)
 #
@@ -902,6 +907,228 @@ sources:
       carries lecture-transcript PDFs instead, which this lane stages
       along with the problem sets and exams. Zip verified live
       2026-12-06: 206 on range request, PK magic, 21276935 bytes.
+
+  # --- Wave 2, Task 6b: OCW lecture videos (store now, serve later) ---
+  # Ruling W2-R11 / user directive 2026-12-06: "video and other assets
+  # should also be retrieved — we will find ways to serve them up later."
+  # Each payload: video source is one vetted OCW course's lecture-video
+  # collection, staged under data/media/<course-slug>/ (the source name
+  # minus "-videos") with per-file sha256 pins and NO ZIM build. OCW
+  # course zips never carry video (upstream policy) and the course sites
+  # expose no per-course video download endpoint (nav vetted 2026-12-06),
+  # so the approved transport is the Internet Archive copy uploaded by
+  # MIT OpenCourseWare itself (the license gate applies to transport
+  # selection: the lane re-verifies each item's licenseurl at fetch
+  # time). Only the low-res 300k mp4 derivative per lecture plus its
+  # SubRip subtitles are staged. Total video budget: 20 GB, courses in
+  # school-relevance priority order. Courses vetted with NO published
+  # video (documented in the task report, not forced): ocw-pharmacology
+  # (HST.151), ocw-pathology (HST.035), ocw-neuroscience (HST.131),
+  # ocw-quantitative-physiology (HST.542J), ocw-global-medicine
+  # (HST.934J) — their OCW course pages have no video section and no
+  # official MIT upload exists on archive.org (checked 2026-12-06).
+
+  - name: ocw-intro-biology-videos
+    title: "MIT OCW: Introductory Biology 7.016 — lecture videos"
+    payload: video
+    license: cc-by-nc-sa-4.0
+    url: https://archive.org/details/MIT7.016F18
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      MIT7_016F18_lec01_300k.mp4: e46713943008eb549a1f79fb3e9f9dedb3739f88d72297ef9a2de902e8e27b8e
+      MIT7_016F18_lec01_300k.srt: f4e836091e31596b79e687ba01f7862744bb557b0eeaf68b4ae5bf9c2587d8b7
+      MIT7_016F18_lec02_300k.mp4: 56d33ed4d4a09cd90c760b635151ca73454fb31aebda2485db7a81dfda83f9d5
+      MIT7_016F18_lec02_300k.srt: adab4076297bb04814f118f30d9cd16f31334d8ac4506123adf39b701e37dc2f
+      MIT7_016F18_lec03_300k.mp4: 925f6fe64b22c5d5bd1dbba87a654d9dbf1c3ee4023c5e39d7bab02bb6df2931
+      MIT7_016F18_lec03_300k.srt: 77f798a72ea775e6278e37b84dd49da9c2431ed87e013ae5408b2f6982a2cba4
+      MIT7_016F18_lec04_300k.mp4: afbffe9f6425915108d60f71f5f735cd46d72c5e9393e9fe2ce4171fa04aea6a
+      MIT7_016F18_lec04_300k.srt: fb50857cad6aa813409ed5e5aa509a6145ae4c52a507141ee7d2019cadf69c7f
+      MIT7_016F18_lec05_300k.mp4: 73f0c0ef8d2c5e42dbbbed04d7a74106995d2e7b7ddd7513b3f3508204cfdfb9
+      MIT7_016F18_lec05_300k.srt: 4f24604ea6eda8431b706da8da8c31bea798c16319321a2ad0b0e268a15acd71
+      MIT7_016F18_lec06_300k.mp4: d982f35c1df0a1058afda33263d19dca8163ec5fb224b3213f8f6e747b7b6f6e
+      MIT7_016F18_lec06_300k.srt: 3fc52921ca3c0f8d56d28787803a9ad190e6710c45b09ac0403044afe24843a5
+      MIT7_016F18_lec07_300k.mp4: bd1cb29a6aff961b70c94b4c53e17b3b08c90ca4f20e309e16d3ef364ea8853e
+      MIT7_016F18_lec07_300k.srt: 85bfe30ee904ee59d1656b3e2a5f31c4df035a668be7a8c467a23013779938c3
+      MIT7_016F18_lec08_300k.mp4: db9d48bdb0fb8bcc4b24d93503d1469a7a855fcae00155a3cc67e5d9af0fe44b
+      MIT7_016F18_lec08_300k.srt: ecf70c09b370e8fcd46576aa487962af6018d369a262451c6637ae51054280e9
+      MIT7_016F18_lec09_300k.mp4: d446c70a351459b8cb605b30eb9475e3c7895b175d9a97642105af8e0c542ea0
+      MIT7_016F18_lec09_300k.srt: cff9c62e22fb5057c4eee49aa79fc9698be101dfa419d222b8b66e7dfc357661
+      MIT7_016F18_lec10_300k.mp4: a9770546917cf81d73d75d4e3fe13b04e3864bd634aec48c9de07fc9f9135c60
+      MIT7_016F18_lec10_300k.srt: b359ea1af347ce69e13e43122e0d60f6538387adfe1e3a7d5a01c11019cf4217
+      MIT7_016F18_lec11_300k.mp4: 2f9178626e6d23eb0e40c32b92cb51576fb31302d1c9a8005ba62b75166a9367
+      MIT7_016F18_lec11_300k.srt: 7d55904700688f3192df937b93b3fe5a4dd33a2d99c45769be13a8cd12d3ab3d
+      MIT7_016F18_lec12_300k.mp4: 01c3340d67d0c45e1f81e1c4429820a5070948f4edcc3349b2f302b7de1e68c8
+      MIT7_016F18_lec12_300k.srt: af471c179a3da6c78250037782df1be56a5526c380a5bc9b9182dccc314488fb
+      MIT7_016F18_lec13_300k.mp4: 3080743404a58e32063c8421557c0650a68545a41d73c364f8225ec2acc60497
+      MIT7_016F18_lec13_300k.srt: 0e07330437889588fafbfde30553087870d04baa8f4acde79a525658cd08e553
+      MIT7_016F18_lec14_300k.mp4: 9f210a37f8898a9897a6e85e05064f3a6cc9d4c463a704f03aa113233444b44f
+      MIT7_016F18_lec14_300k.srt: 837e409059af929794ed17af169f74beceeae3625801e97b4ae86fe1aedd8e64
+      MIT7_016F18_lec15_300k.mp4: 17948a527f13bcf4bc7522213cf38111a89fb26e139cfc3dc5b14bb93fc9cb2f
+      MIT7_016F18_lec15_300k.srt: 9449af7713f57cb334378e93ade3da02eb4581cf021c1a6df3dc9e6a272cb35c
+      MIT7_016F18_lec16_300k.mp4: 1749923cfd2a0234b5f0013b99ec337de63ee99f677005012f95fada746bec09
+      MIT7_016F18_lec16_300k.srt: 660ee73a0c9666ff8f2281045a4035962764d0cbd5c2b6e19529e04251281ebf
+      MIT7_016F18_lec17_300k.mp4: a0b5c1da96f1286d4db24811c2c9c93ff023b6f1878c97a943919eb0afb6a3ff
+      MIT7_016F18_lec17_300k.srt: 58b7804e3ac03787a6d6f9928cfcf802f1e35a7d263304157e7829964ae4f750
+      MIT7_016F18_lec18_300k.mp4: 8923a669ac9b1992dfb4e6c0dbd2573c74e92a991ff63b3d343d60fa8e6f3487
+      MIT7_016F18_lec18_300k.srt: 9322010a07521eca3d9dd8c0777dd45596b4079ca4ecce32661343e23e151894
+      MIT7_016F18_lec19_300k.mp4: 97fafe4d8fd909b94397a63c048c8c3cb4352c2832f68517a856a9a17bb34db2
+      MIT7_016F18_lec19_300k.srt: 40d626ec201e658db5e2d40c89483c8e27d1a0f95b3eda044d4c1355001f048f
+      MIT7_016F18_lec20_300k.mp4: 22c06265296f1a84c3d25d5cd0f34c198832d9c97200604f4f635f0f0899f66e
+      MIT7_016F18_lec20_300k.srt: cd17d825ffa061a670cc8bcf6bff7a3df5932d4aae8d60bd51adb7d7324afa4e
+      MIT7_016F18_lec21_300k.mp4: 71bf92c31894a1810d18e4d7a5ccc9fa2bfe43325810e57e395d6f6ed8fe903d
+      MIT7_016F18_lec21_300k.srt: f777c71cf187e8a7ec8a0f2d32478edac9273e81369314d21673486bfa926e06
+      MIT7_016F18_lec22_300k.mp4: f25ca336acd2d4c8b7020dbec3922ae73a263e6c6e1451e629a70d95a0006903
+      MIT7_016F18_lec22_300k.srt: a73e172201d4251f8a0e76f67891cbffe38c70c8804cb8cd7df3e7b29f1df2b3
+      MIT7_016F18_lec23_300k.mp4: 437dea2487b09bc3bf26d8bed32b58f820738578778214d927d640906f9d686d
+      MIT7_016F18_lec23_300k.srt: d77b06a74d34d939f59a5b2f7abd2ac7a5aabc26f4bca32d9706ffff506ad9e5
+      MIT7_016F18_lec24_300k.mp4: b916068ae357345dc4949b1ad77b0fd88fdab770d3d150937933a0a69e0285be
+      MIT7_016F18_lec24_300k.srt: 09d6a6ff777f6abff810b06e6ae6e5c4e6c3b2c7baba3aef756c13eb42708a31
+      MIT7_016F18_lec25_300k.mp4: 84b0b884b7413c357bf14224c61f5421ae3b86c63ea83fdac0702a998820868e
+      MIT7_016F18_lec25_300k.srt: d158d00556389b8be6af27b8b25c354ce1a16f41dc11342c246dd0ba8e4e9924
+      MIT7_016F18_lec26_300k.mp4: f00610376d556f17db09d873f5fbd05c66c755c14185f6176d021af69098b17a
+      MIT7_016F18_lec26_300k.srt: 434da6e4b7c4e66a0d727bd6ec28cbcd3d4636acf9a982d089fd252e0eb495be
+      MIT7_016F18_lec27_300k.mp4: 7d281e1f9fd21e8dfc82662d0ef62d9c8d303bb135689fbae8b899fb7946554a
+      MIT7_016F18_lec27_300k.srt: 2aba02a2773576ff79f1e5f9e48abb93d77eb4aa2533b6c7ab7b0b465cdd89fd
+      MIT7_016F18_lec28_300k.mp4: a0ce876b3494bc3d5e9edb5723254673bae6e5f091ea23c30398e6b045da4d01
+      MIT7_016F18_lec28_300k.srt: 111b4968224e87a36659d94c8e88479e49fd89335d1c375704e49d8372652c7d
+      MIT7_016F18_lec29_300k.mp4: ebb3abb81b036d5b2591d6081c02f5208d168ff6791c434a05ed0fef7ac39065
+      MIT7_016F18_lec29_300k.srt: 4f68526d32d3fcb25a42bc9e9f7166a38fa56ed32dd90f6a71a95451ab57ffea
+      MIT7_016F18_lec30_300k.mp4: 72f546e52b47236ac96418ae26a964b3003f85c84a2087a3dc393c6effc9e0a8
+      MIT7_016F18_lec30_300k.srt: 2bf0c9b055fed77846d7366e5af1aeb2aa769974e73b8f13c3c266f270340930
+      MIT7_016F18_lec31_300k.mp4: 9100b92a3e9dd80d77430ade1127dd5e216f31e79f016dfcf4c6defce5b70cd2
+      MIT7_016F18_lec31_300k.srt: 641c132bdee7820a39ed9f900893942b96a90896a462f26fb685dc47fa0e4473
+      MIT7_016F18_lec32_300k.mp4: 32887a114b5c95e373a23a15c661ef89e1be9d260d0ee14a8b66308e91394a92
+      MIT7_016F18_lec32_300k.srt: 71bb48dc3108f3190c4de0452579e4051e8c220f185fe6398c0f34e0112c0776
+      MIT7_016F18_lec33_300k.mp4: a0761168c51a3ecab934e313a06363f394b42825227ce4d88d85771dd25037a3
+      MIT7_016F18_lec33_300k.srt: 306ed386aaec538e1327f893ae31b7e1de37f76eea5eccc058396f7b19e9da53
+      MIT7_016F18_lec34_300k.mp4: 08f8a209dea04540872b72a804ce69df62c5ffdf9ce6f0cb2dcf2d5c3472633f
+      MIT7_016F18_lec34_300k.srt: dbaea250c8d939eae301915e7aaed02fe3a7142c62da80cd7ab354eb52bf3b4b
+      MIT7_016F18_lec35_300k.mp4: 345a0342b567fee32d21b942cd01ef27bc7494fbaa4f3bc1b12bbcc42d36a51a
+      MIT7_016F18_lec35_300k.srt: eca7abe00b1c832b6ba609b2e045f162fea7eea405e36464b3e35b62e8f7b927
+    license_note: >-
+      Lecture videos for MIT OCW 7.016 Introductory Biology (Fall 2018),
+      companion to the ocw-intro-biology course entry. Transport:
+      archive.org item MIT7.016F18, an official MIT OpenCourseWare upload
+      (creator "MIT OpenCourseWare"; mit_ocw collection), vetted live
+      2026-12-06: the item's licenseurl metadata field is
+      https://creativecommons.org/licenses/by-nc-sa/4.0/ — CC BY-NC-SA
+      4.0, the same license the OCW terms page
+      (https://ocw.mit.edu/pages/privacy-and-terms-of-use/) declares for
+      course materials; the per-course citation/credits check on the OCW
+      course page (2026-12-06, see ocw-intro-biology) lists no
+      third-party-credited course items. The lane stages only the
+      low-res 300k mp4 derivative per lecture plus its SubRip subtitles:
+      35 lectures, 3.69 GiB mp4 + 2.2 MiB srt (item metadata, 2026-12-06).
+      Download endpoint verified live 2026-12-06: 302 -> IA download node
+      -> 206 on range request, video/mp4.
+
+  - name: ocw-health-info-systems-videos
+    title: "MIT OCW: Health Information Systems — lecture videos"
+    payload: video
+    license: cc-by-nc-sa-3.0
+    url: https://archive.org/details/MITHST.S14S12
+    languages: [en]
+    tiers: [3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      MITHST_S14S12_lec01_300k.mp4: 25995bb6f3247c7ec9136d84b74cc924284dce6d069b630d9519161fafcd6bca
+      MITHST_S14S12_lec02_300k.mp4: 906af2fbd0e5fe97306321de853d8bedc8f2b4dbf095ece6acba5b048fd2d73b
+      MITHST_S14S12_lec03_300k.mp4: 74e0e53dec004a7bd138f03a2a2d61353f160bf18c984ae4553101f2fb66ffa3
+      MITHST_S14S12_lec04_300k.mp4: aa0c1987c59acdaef3334f451dbcee58445fe21a258d06d179a2b5f5dd3d8a55
+      MITHST_S14S12_lec05_300k.mp4: e1aac0795a53216b47eddcddbbb18bc9a8c9e1127cfdf6e031c71a848f871b5c
+      MITHST_S14S12_lec06_300k.mp4: d7cf70f9d5084e03f4cfb60011f50145732a8a95e265d1194d1a540ad8dcb6f1
+      MITHST_S14S12_lec07_300k.mp4: 552a669d9da93b591047144bf00284c05246ccb39220630e8ab8742b1f050c89
+      MITHST_S14S12_lec08_300k.mp4: 6133e66db12ff5f727d5ff24b92ed8c2811fae5585333ead57b7cb7b6aa85ffa
+      MITHST_S14S12_lec09_300k.mp4: 1cadfeed8f39ba0e9afa32d0661b03268e6ad495dd34fb6f6f3f0389d172babe
+      MITHST_S14S12_lec10_300k.mp4: 3ca73de78a9a8ec7122a0a0de4ab106070105d976d0a576570490e05ce7308c8
+      MITHST_S14S12_lec11_300k.mp4: 3c39d79f4bcd9b06549efc61c34a2b339054d4fbef890cff6f64e336b27778d5
+      MITHST_S14S12_lec12_300k.mp4: 2de2032dbd50858a7c63bc87f95fe9a25312ab4f2e2f076891067daf72a3dca8
+    license_note: >-
+      Lecture videos for MIT OCW HST.S14 Health Information Systems to
+      Improve Quality of Care in Resource-Poor Settings (Spring 2012),
+      companion to the ocw-health-info-systems course entry. Transport:
+      archive.org item MITHST.S14S12, an official MIT OpenCourseWare
+      upload (uploader ocw-prod@mit.edu; mit_ocw collection), vetted live
+      2026-12-06: the item's licenseurl metadata field is
+      http://creativecommons.org/licenses/by-nc-sa/3.0/ — CC BY-NC-SA
+      3.0. MIT's older official IA uploads carry the 3.0 deed (the OCW
+      terms page,
+      https://ocw.mit.edu/pages/privacy-and-terms-of-use/, now declares
+      CC BY-NC-SA 4.0 for course materials; same license family,
+      non-commercial share-alike — compatible with this non-commercial
+      compendium). The per-course citation/credits check (2026-12-06,
+      see ocw-health-info-systems) lists only the course home page hero
+      photo (courtesy of Sana), a JPG that is not part of this
+      video collection. The lane stages only the low-res 300k mp4
+      derivative per lecture: 12 lectures, 1.48 GiB (item metadata,
+      2026-12-06); this item has no SubRip subtitles. Download endpoint
+      verified live 2026-12-06: 302 -> IA download node -> 206 on range
+      request, video/mp4.
+
+  - name: ocw-biochemistry-videos
+    title: "MIT OCW: General Biochemistry — lecture videos"
+    payload: video
+    license: cc-by-nc-sa-4.0
+    url: https://archive.org/details/MIT7.05S20
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      MIT7_05S20_lec12_300k.mp4: ebad43adb227968b4cdc875bd9dd44ad45b47ea1dca4e30a9f1d916ca045609c
+      MIT7_05S20_lec12_300k.srt: 29f16bba73dc0672cafe2dab5043d91d0f4effc820c3adda7674b4719d8fee94
+      MIT7_05S20_lec19_300k.mp4: d36fa2bf25fec2d2768d84c8899b9e720d6a76647f10f8aa949309d46a30c22e
+      MIT7_05S20_lec19_300k.srt: 7c4e4c95e339469af24976b162369e72bdb9dad540bd0624b68d5287c8423ba1
+      MIT7_05S20_lec20_300k.mp4: 7703672663037b07acdef78bd8fa5ac443ee34ea4abaf30de617276c506a23fc
+      MIT7_05S20_lec20_300k.srt: c73f48db36661177b6ebc9ed0f73db62461d972c0bc1883b0f7f0de16bd9dbb9
+      MIT7_05S20_lec21_300k.mp4: de7f1cce72a5a8fe2b66639eb2a2f73e8afdc421f7d70820a1ade43e79019b23
+      MIT7_05S20_lec21_300k.srt: de70bee3d90ee6d71e4ebe5faa1dc6254c4347bf42e322f8cc6cf1a729d37332
+      MIT7_05S20_lec22_300k.mp4: 94cb50b059acad57f8fb1bedccc2427d78ab21cd82bc2c0b20255fe598b17a28
+      MIT7_05S20_lec22_300k.srt: 93ff2afd3f44dfbf4be61a242c17d016ddef30ef6d18daafdacd8596866a7ffc
+      MIT7_05S20_lec23_300k.mp4: e7cc3f1abbc800c104fb5236eba120c01c8f8361cbc73c96cae3ed735ee6cf2a
+      MIT7_05S20_lec23_300k.srt: 78c0e2992ec2470f3c2548d205b1b980e9c76d31b430095bbcfd159865add6f9
+      MIT7_05S20_lec24_300k.mp4: 95dd42e1a9e21d73cee335c7c6ea0e0d67cfc606346ad6a868479f4d38308176
+      MIT7_05S20_lec24_300k.srt: 44c546f606b13d6eb4a158135e47e14ad3e4f8321caf6952614f7a55c5c1704f
+      MIT7_05S20_lec25_300k.mp4: aecbf6fe42b722e78fec920e43c920dbdf8b0690a8c87b549d100676abab196f
+      MIT7_05S20_lec25_300k.srt: 4c6ad8f4ee21a3148635b050768c02ec4e67d2a3792271f5b4d1b971f0fb14c9
+      MIT7_05S20_lec26_300k.mp4: f0fe46529b871f4329d0dea2cbba6065b64284f459aaf29723fee43ae55822d7
+      MIT7_05S20_lec26_300k.srt: d41927d943b0db6e951fca76bbe91da00d7b8807628637d170e05fa29397c7c9
+      MIT7_05S20_lec27_300k.mp4: 17431ddebc7deb662e3f72984f12677db579b3d0822a8d9f805b949d0ea9aaac
+      MIT7_05S20_lec27_300k.srt: 61521cfa9ae590be11ac7058381a6a1d349885c4e3969dcd99c0aca76c62af93
+      MIT7_05S20_lec28_300k.mp4: 6e8f3048f37db3f0c15b72927732791ed11be03685bf43980946ca108c01a92c
+      MIT7_05S20_lec28_300k.srt: 92e7a684d560c20fd6ba33428336c4c92657e8d1c48eb546ca72ec5fff6db9fc
+      MIT7_05S20_lec29_300k.mp4: c076da0f86114c068b137a631b7d4a84480994cf1ce43fe2065e6c86cf11ac86
+      MIT7_05S20_lec29_300k.srt: 1b9616df91dca11f385b852ed6df4e195ac0d373c0e889b7e6007bac0e8698ff
+      MIT7_05S20_lec30_300k.mp4: 1803053fc2629fc6070b6393076a1248a27d953751f38196b391b60175e59f95
+      MIT7_05S20_lec30_300k.srt: aaeed5b964e4836d164d70d1ffbeada99a8fbf7ba089d572ddf171d7eeea248a
+      MIT7_05S20_lec31_300k.mp4: 9174f287a3002396bf32e016f95cfa24075e13529f7909ff7f3b66a42b923d66
+      MIT7_05S20_lec31_300k.srt: cbdf129e5265e308f234c04e74a8f3033a77f2ed81e3e058306ed6e0b0312504
+      MIT7_05S20_lec32_300k.mp4: 1e03d0f261b828cbac4c99a6a9299d74c3edd023b31571e9319a3a38d4acbdff
+      MIT7_05S20_lec32_300k.srt: e03dc9959f346c9b7f371c1056bce482e1e4d5d8e8d8869783885432832f4953
+    license_note: >-
+      Lecture videos for MIT OCW 7.05 General Biochemistry (Spring 2020),
+      companion to the ocw-biochemistry course entry. Transport:
+      archive.org item MIT7.05S20, an official MIT OpenCourseWare upload
+      (creator "MIT OpenCourseWare"; mit_ocw collection), vetted live
+      2026-12-06: the item's licenseurl metadata field is
+      https://creativecommons.org/licenses/by-nc-sa/4.0/ — CC BY-NC-SA
+      4.0, the same license the OCW terms page
+      (https://ocw.mit.edu/pages/privacy-and-terms-of-use/) declares for
+      course materials; the per-course citation/credits check on the OCW
+      course page (2026-12-06, see ocw-biochemistry) lists no
+      third-party-credited course items. The lane stages only the
+      low-res 300k mp4 derivative per lecture plus its SubRip subtitles:
+      15 lectures (MIT published video for lectures 12 and 19-32 only),
+      2.77 GiB mp4 + 1.3 MiB srt (item metadata, 2026-12-06). Download
+      endpoint verified live 2026-12-06: 302 -> IA download node -> 206
+      on range request, video/mp4.
 
   # OpenLearn (The Open University): license vetted SHIP — OpenLearn course
   # content is CC BY-NC-SA 4.0 — but the site sits behind a Cloudflare bot

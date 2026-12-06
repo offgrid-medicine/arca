@@ -16,7 +16,7 @@ _SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 
 FETCH_METHODS = {"http", "zim-download"}
 
-PAYLOADS = {"pdf", "zim", "api", "xml", "html", "ocw-zip"}
+PAYLOADS = {"pdf", "zim", "api", "xml", "html", "ocw-zip", "video"}
 
 SOURCE_KEYS = {
     "name",
@@ -69,7 +69,10 @@ class Source:
     # the MedlinePlus lane), "html" (a multi-page HTML manual scraped from
     # its index page and built into a ZIM — the CDC manuals lane),
     # "ocw-zip" (an MIT OpenCourseWare course zip whose PDFs are extracted
-    # and built into one ZIM per course — the OCW lane), or "api" (a
+    # and built into one ZIM per course — the OCW lane), "video" (an MIT
+    # OCW course's lecture-video collection on Internet Archive, staged
+    # under data/media/<course-slug>/ with NO ZIM build — the media lane,
+    # ruling W2-R11: store now, serve later), or "api" (a
     # bespoke lane: REST/SPARQL APIs, web pages — anything the generic
     # pdf/zim/xml/html/ocw-zip staging does not consume).
     payload: str = "api"
@@ -222,6 +225,8 @@ def _parse_source(entry: object, allowed: set[str]) -> Source:
         raise fail("'payload: xml' requires 'fetch_method: http'")
     if payload == "ocw-zip" and fetch_method != "http":
         raise fail("'payload: ocw-zip' requires 'fetch_method: http'")
+    if payload == "video" and fetch_method != "http":
+        raise fail("'payload: video' requires 'fetch_method: http'")
     link_regex = entry.get("link_regex")
     if link_regex is not None and not isinstance(link_regex, str):
         raise fail("'link_regex' must be a string or null")

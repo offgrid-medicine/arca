@@ -659,7 +659,7 @@ def test_repo_manifest_payloads_set_on_every_entry():
     sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
     by_name = {source.name: source for source in sources}
     assert all(
-        source.payload in {"pdf", "zim", "api", "xml", "html", "ocw-zip"}
+        source.payload in {"pdf", "zim", "api", "xml", "html", "ocw-zip", "video"}
         for source in sources
     )
     assert by_name["wikipedia-en-medicine"].payload == "zim"

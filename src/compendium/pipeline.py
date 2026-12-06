@@ -12,7 +12,11 @@ runs the whole content build in stage order:
     ``payload: html`` sources go through the CDC HTML scrape lane — one
     manual index, one ZIM, ``payload: ocw-zip`` sources go through the MIT
     OCW course-zip lane — one course zip, one ZIM;
-    placeholder sources are logged-skipped, ruling R7) -> formulary db
+    placeholder sources are logged-skipped, ruling R7) -> media stage
+    (every ``payload: video`` source's lecture-video collection is staged
+    under ``media/<course-slug>/`` with per-file pins and a 20 GB budget —
+    NO ZIM is built and zims.json is untouched: store now, serve later,
+    ruling W2-R11) -> formulary db
     build -> bundle manifest printout with per-file sha256 + provenance
     and a 64 GB budget check.
 
@@ -21,9 +25,12 @@ failure exits non-zero naming the stage. ``--skip-fetch`` disables all
 network access (DailyMed/Wikidata then answer from their on-disk caches)
 and is strict about staged content: a pdf source with missing staged
 files fails the zims stage loudly instead of downloading or silently
-skipping. ``--skip-zim`` skips the multi-GB ZIM downloads and ZIM builds
-and leaves the zims.json catalog untouched (a skipped run only sees
-partial state and must never clobber the catalog a full run wrote).
+skipping (a video source's manifest pin map is its offline file list —
+missing staged media fails the media stage the same way).
+``--skip-zim`` skips the multi-GB ZIM downloads and ZIM builds and the
+media stage, and leaves the zims.json catalog untouched (a skipped run
+only sees partial state and must never clobber the catalog a full run
+wrote).
 """
 
 import argparse
@@ -775,6 +782,181 @@ def _sha256_file(path: Path) -> str:
     return hasher.hexdigest()
 
 
+def _stage_media(
+    sources,
+    *,
+    media_root: Path,
+    skip_fetch: bool = False,
+    skip_zim: bool = False,
+    transport=None,
+    budget_bytes: int | None = None,
+) -> list[dict]:
+    """Media stage (wave 2, Task 6b): stage OCW lecture videos, build NO ZIM.
+
+    Every non-placeholder ``payload: video`` source is one vetted course's
+    lecture-video collection on Internet Archive (see
+    :mod:`compendium.media`). Files stage under
+    ``media_root/<course-slug>/`` through the generic fetcher (per-file
+    sha256 pins, cache, provenance). This stage never calls a ZIM builder
+    and never touches zims.json — videos are stored now and served later
+    (ruling W2-R11).
+
+    The total video budget (``budget_bytes``, default
+    :data:`compendium.media.VIDEO_BUDGET_BYTES` = 20 GB) is enforced in
+    manifest priority order: a course whose selected files would push the
+    running total over the cap is DEFERRED (loud log, ``status:
+    "deferred"`` record) and later, smaller courses are still considered;
+    the staged actuals are re-checked against the cap afterwards and any
+    overrun is a loud stage failure. An IA item whose license is not
+    verified CC BY-NC-SA is EXCLUDED (loud log, ``status: "excluded"``)
+    — the license gate applies to transport selection.
+
+    ``--skip-fetch`` is strict, as in the other lanes: the course's file
+    list is its manifest ``sha256:`` pin map (no metadata API offline),
+    every pinned file must already be staged, and pins are re-verified
+    against the staged bytes. ``--skip-zim`` skips media staging like the
+    multi-GB ZIM downloads. Returns one record per video source:
+    source, slug, status ("staged" | "deferred" | "excluded"), files
+    (FetchResults), bytes, detail.
+    """
+    from compendium.media import (
+        VIDEO_BUDGET_BYTES,
+        LicenseExcluded,
+        MediaError,
+        VideoFile,
+        course_slug,
+        download_url,
+        fetch_video_index,
+        item_id,
+        stage_course_videos,
+    )
+
+    if budget_bytes is None:
+        budget_bytes = VIDEO_BUDGET_BYTES
+    records = []
+    spent = 0
+    for source in sources:
+        if source.payload != "video":
+            continue
+        if source.placeholder:
+            _log(
+                "media",
+                f"{source.name}: skipped (placeholder — license pending, ruling R7)",
+            )
+            continue
+        if skip_zim:
+            _log("media", f"{source.name}: media staging skipped (--skip-zim)")
+            continue
+        try:
+            slug = course_slug(source)
+            item = item_id(source)
+        except MediaError as exc:
+            raise StageError("media", str(exc)) from exc
+        dest_dir = media_root / slug
+        try:
+            if skip_fetch:
+                # Offline mode is strict: the manifest pin map is the file
+                # list; every pinned file must already be staged.
+                pins = source.sha256 or {}
+                if not pins:
+                    raise StageError(
+                        "media",
+                        f"{source.name}: --skip-fetch but the manifest has no "
+                        "sha256 pins (nothing staged yet); run once without "
+                        "--skip-fetch",
+                    )
+                missing = [name for name in pins if not (dest_dir / name).is_file()]
+                if missing:
+                    raise StageError(
+                        "media",
+                        f"{source.name}: --skip-fetch but staged file(s) "
+                        f"missing: {', '.join(sorted(missing))} (expected in "
+                        f"{dest_dir}); run once without --skip-fetch",
+                    )
+                files = [
+                    VideoFile(
+                        name=name,
+                        size=(dest_dir / name).stat().st_size,
+                        url=download_url(item, name),
+                    )
+                    for name in sorted(pins)
+                ]
+            else:
+                files = fetch_video_index(source, transport=transport)
+        except LicenseExcluded as exc:
+            _log("media", f"{source.name}: EXCLUDED — {exc}")
+            records.append(
+                {
+                    "source": source.name,
+                    "slug": slug,
+                    "status": "excluded",
+                    "files": [],
+                    "bytes": 0,
+                    "detail": str(exc),
+                }
+            )
+            continue
+        course_bytes = sum(video.size for video in files)
+        if spent + course_bytes > budget_bytes:
+            _log(
+                "media",
+                f"{source.name}: DEFERRED — {_human(course_bytes)} would push "
+                f"the video total past the {_human(budget_bytes)} budget "
+                f"({_human(spent)} staged so far); documented in the report",
+            )
+            records.append(
+                {
+                    "source": source.name,
+                    "slug": slug,
+                    "status": "deferred",
+                    "files": [],
+                    "bytes": course_bytes,
+                    "detail": "deferred: video budget cap",
+                }
+            )
+            continue
+        results = stage_course_videos(source, files, dest_dir, transport=transport)
+        pins = source.sha256 or {}
+        for result in results:
+            provenance = "cached" if result.from_cache else result.served_url
+            pin_status = (
+                "pin verified"
+                if result.path.name in pins
+                else "UNPINNED (digest recorded; backfill into the manifest's "
+                "'sha256:' map)"
+            )
+            _log(
+                "media",
+                f"{source.name}: {result.path.name} sha256:{result.sha256} "
+                f"{pin_status} provenance:{provenance} ({_human(result.bytes)})",
+            )
+        spent += sum(result.bytes for result in results)
+        _log(
+            "media",
+            f"{source.name}: staged {len(results)} files -> {dest_dir} "
+            f"({_human(sum(r.bytes for r in results))}; video total "
+            f"{_human(spent)} of {_human(budget_bytes)})",
+        )
+        records.append(
+            {
+                "source": source.name,
+                "slug": slug,
+                "status": "staged",
+                "files": results,
+                "bytes": sum(result.bytes for result in results),
+                "detail": f"archive.org item {item}",
+            }
+        )
+    if spent > budget_bytes:
+        raise StageError(
+            "media",
+            f"staged video total {_human(spent)} exceeds the "
+            f"{_human(budget_bytes)} budget (item metadata sizes understated "
+            "the downloads)",
+        )
+    return records
+
+
 def _write_bundle_manifest(
     content_dir: Path,
     artifacts: list[Path],
@@ -909,6 +1091,18 @@ def run_pipeline(args) -> int:
         ),
     )
 
+    # --- media (OCW lecture videos: staged files, NO ZIM — ruling W2-R11) ---
+    media_records = _stage(
+        "media",
+        lambda: _stage_media(
+            sources,
+            media_root=content_dir / "media",
+            skip_fetch=args.skip_fetch,
+            skip_zim=args.skip_zim,
+            transport=transport,
+        ),
+    )
+
     # --- db-build ---
     today = datetime.now(UTC).date().isoformat()
     source_versions = {
@@ -923,6 +1117,14 @@ def run_pipeline(args) -> int:
         source_versions[result.path.stem] = f"sha256:{result.sha256}{cached_suffix}"
     for record in built_zims:
         source_versions[record["path"].stem] = f"sha256:{record['sha256']}"
+    for record in media_records:
+        if record["status"] == "staged":
+            source_versions[record["source"]] = (
+                f"{record['detail']}, {len(record['files'])} files, "
+                f"{_human(record['bytes'])}{cached_suffix}"
+            )
+        else:
+            source_versions[record["source"]] = record["detail"]
     db_path = content_dir / "formulary.db"
     db_path.unlink(missing_ok=True)  # rebuild from scratch
     _stage(
@@ -976,6 +1178,7 @@ def run_pipeline(args) -> int:
         db_path,
         *[result.path for _, result in zim_results],
         *[record["path"] for record in built_zims],
+        *[result.path for record in media_records for result in record["files"]],
     ]
     digests = {result.path: result.sha256 for _, result in zim_results}
     digests.update({record["path"]: record["sha256"] for record in built_zims})
@@ -996,6 +1199,14 @@ def run_pipeline(args) -> int:
                 for ir in record["inputs"]
             ],
         }
+    for record in media_records:
+        # kind: media — staged video files, no ZIM (ruling W2-R11).
+        for result in record["files"]:
+            extras[result.path] = {
+                "kind": "media",
+                "source": record["source"],
+                "provenance": "cached" if result.from_cache else result.served_url,
+            }
     within = _stage(
         "bundle",
         lambda: _write_bundle_manifest(
