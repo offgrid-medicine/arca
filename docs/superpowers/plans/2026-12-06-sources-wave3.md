@@ -183,10 +183,10 @@ Run the full 8504-chapter fetch + ZIM build (`uv run python -m compendium.pipeli
   - `load_channel(db_path: Path) -> list[ChannelNode]` — stdlib `sqlite3` over a Kolibri channel `.sqlite3` (`contentnodes` + `licenses` + `file_models` tables); `topic_path` is the `/`-joined topic titles from root to the node's parent.
   - `select_topics(nodes: list[ChannelNode], topics: list[str]) -> list[ChannelNode]` — subtree match on `topic_path` prefix, case-insensitive.
   - `filter_redistributable(nodes) -> tuple[list[ChannelNode], int]` — keep only `license_name` equal to `CC BY-NC-SA`; return (kept, dropped_count). Partner/other-license nodes are NEVER returned (Review Focus 4).
-  - `render_lessons(nodes: list[ChannelNode], *, fetch_date: str) -> list[HtmlPage]` — one page per node; text/exercise content rendered; every video file reference becomes a static placeholder block ("Video stored on this appliance — playback arrives with the media-serving update."); footer carries the mandatory Khan notice verbatim + `CC BY-NC-SA 4.0` + fetch date. Page path `lessons/<node_id>.html`.
+  - `render_lessons(nodes: list[ChannelNode], *, fetch_date: str) -> list[HtmlPage]` — one catalog page per node: title, description, and (when the node has a `video_subtitle` file staged alongside) the transcript rendered as plain text; the video file reference becomes a static placeholder block ("Video stored on this appliance — playback arrives with the media-serving update."); footer carries the mandatory Khan notice verbatim + `CC BY-NC-SA 4.0` + fetch date. Page path `lessons/<node_id>.html`. (Exercises never reach this function — the license filter drops them all, ruling W3-R4.)
   - `download_files(nodes, base_url: str, media_dir: Path, *, transport=None) -> list[Path]` — per-file download to `media_dir/khan/<topic-slug>/<checksum>.<ext>` with `.part` + rename, sha256 == checksum verification (the checksum IS the filename in Kolibri storage), cache reuse on re-run.
 
-- [ ] **Step 1: Timeboxed access spike (≤30 min, designated live step)** — determine the cheapest compliant route to the official Khan Academy channel database + storage files. Candidates in order: (a) Kolibri Studio public channel endpoints (discover the working path from the Kolibri source's remote-channel client — `kolibri/core/content/utils/` — since hand-guessed endpoints 404'd on 2026-12-06), (b) `ricecooker` + `sushi-chef-khan-academy` scoped run (the tooling-survey-vetted canonical path). Record in the SDD ledger: chosen route, exact endpoint/command, channel id/version, and the license values observed in the channel db (confirm `CC BY-NC-SA` spelling for `filter_redistributable`).
+- [ ] **Step 1: Access route (RESOLVED — ruling W3-R4, spike report at `.superpowers/sdd/2026-12-06-sources-wave3/khan-access-spike.md`)** — Studio direct download, all endpoints live-verified 2026-12-06, anonymous: channel db `GET https://studio.learningequality.org/content/databases/c9d7f950ab6b5a1199e3d6c10d7f0103.sqlite3` ("Khan Academy (English - US curriculum)", v5, 2026-01-23, 119.6 MB); channel metadata `GET /api/public/v1/channels/lookup/<id>?channel_versions=true`; media `GET /content/storage/<c1>/<c2>/<checksum>.<ext>` (c1/c2 = first two checksum chars; Range supported; ~1/30 stale-checksum 404s — tolerate, log, never abort). ricecooker chef is a publisher (wrong direction) — fallback only. Schema (verified against the real sqlite): `content_contentnode` (id, title, description, kind ∈ video/exercise/topic, parent_id, MPTT `tree_id/lft/rght`, denormalized `license_name`), `content_file` (`checksum` md5 = storage filename stem, `extension`, `file_size`, `preset`, `contentnode_id` FK); license strings exactly `'CC BY-NC-SA'` / `'CC BY-NC-ND'` / `'Special Permissions'` / `''`. Video preset is `low_res_video` only; subtitles are `video_subtitle` (.vtt). Dedupe downloads by checksum (duplicate rows exist).
 
 - [ ] **Step 2: Write the failing tests** — build a synthetic channel sqlite in a fixture helper (3 topics, 5 nodes: 3 CC BY-NC-SA videos/lessons, 1 partner-license node, 1 exercise):
 
@@ -225,13 +225,13 @@ git commit -m "feat: Khan channel extract module (CC-only filter, lesson render,
 - Consumes: everything Task 3 produces; `pipeline._stage/_log`; `zim.build_html_zim`.
 - Produces: `KHAN_BUDGET_BYTES = 8 * 1024**3` in `pipeline.py`; built artifact `khan_academy_en_all_<YYYY-MM>.zim`; staged media under `data/media/khan/`; media records appended to `media_records` (kind: media) so the bundle manifest covers them.
 
-- [ ] **Step 1: Manifest entries** — topic list (priority order, throttled by the 8 GB cap): `Health & Medicine`, `Biology`, `Arithmetic`, `Pre-algebra`, `Algebra 1`. One entry per topic:
+- [ ] **Step 1: Manifest entries** — topic list amended by ruling W3-R4 (the channel's "Health & Medicine" topic no longer exists; medical content lives under Biology), priority order: `Biology` (Human biology subtree first — 277 videos, ~2.5 GB, live-verified), `Arithmetic`, `Pre-algebra`, `Algebra 1`. One entry per topic:
 
 ```yaml
-  - name: khan-health-medicine
-    title: Khan Academy — Health & Medicine
+  - name: khan-biology
+    title: Khan Academy — Biology
     license: cc-by-nc-sa-4.0
-    url: https://www.khanacademy.org/science/health-and-medicine
+    url: https://www.khanacademy.org/science/biology
     languages: [en]
     tiers: [1, 2]
     fetch_method: http
@@ -243,18 +243,22 @@ git commit -m "feat: Khan channel extract module (CC-only filter, lesson render,
       Khan Academy ToS (2026-01-30), section 8.3.2: items not otherwise
       identified are "Creative Commons Attribution-NonCommercial-
       ShareAlike 4.0"; section 8.3 default forbids redistribution, so the
-      lane filters to CC BY-NC-SA nodes only (partner content excluded).
-      Mandatory notice shipped on every page: "All Khan Academy content
-      is available for free at www.khanacademy.org". Accessed 2026-12-06.
+      lane filters to nodes whose channel license_name is exactly
+      "CC BY-NC-SA" (partner/"Special Permissions" content — including
+      ALL exercises — excluded; ruling W3-R4). Mandatory notice shipped
+      on every page: "All Khan Academy content is available for free at
+      www.khanacademy.org". Content consumed from the official Kolibri
+      Studio channel c9d7f950ab6b5a1199e3d6c10d7f0103 (v5, published
+      2026-01-23). Accessed 2026-12-06.
 ```
 
-(Remaining topics identical except name/title/url path: `biology`, `math/arithmetic`, `math/pre-algebra`, `math/algebra`.)
+(Remaining topics identical except name/title/url path: `math/arithmetic`, `math/pre-algebra`, `math/algebra`.)
 
 - [ ] **Step 2: Write the failing pipeline test** — stage test with a synthetic channel db fixture: Khan stage produces one `built_zims` record + media records, partner node absent, budget guard trips when staged bytes would exceed `KHAN_BUDGET_BYTES` (monkeypatched small cap).
 
 - [ ] **Step 3: Run it, watch it fail** — `uv run pytest tests/test_pipeline.py -k khan -v` → FAIL (no stage).
 
-- [ ] **Step 4: Implement the stage** — after the OCW stage: load the channel db (path recorded by the spike; fetch step downloads it through the pipeline cache), `select_topics` per manifest `khan-*` entries (URL path tail → topic name mapping table in the stage, recorded in a comment), `filter_redistributable` (log kept/dropped), `render_lessons` → `build_html_zim(..., creator="Khan Academy", ...)`; `download_files` for kept video nodes in priority order until `KHAN_BUDGET_BYTES` would be exceeded (stop cleanly, log the cutoff, never exceed).
+- [ ] **Step 4: Implement the stage** — after the OCW stage: download the channel db (`https://studio.learningequality.org/content/databases/c9d7f950ab6b5a1199e3d6c10d7f0103.sqlite3`) through the pipeline cache, `load_channel`, resolve each manifest `khan-*` entry to its topic subtree (URL path tail → topic title path mapping table in the stage, e.g. `science/biology` → the Biology topic node; measure each subtree's distinct-checksum byte total and log it), `filter_redistributable` (log kept/dropped — the dropped count MUST include the Special-Permissions exercises), `render_lessons` (with staged `.vtt` transcripts when present) → `build_html_zim(..., creator="Khan Academy", ...)`; `download_files` (`https://studio.learningequality.org/content/storage/...`, 4–8 concurrent, tolerate+log ~1/30 stale-checksum 404s) for kept video nodes in topic priority order until `KHAN_BUDGET_BYTES` would be exceeded (stop cleanly, log the cutoff, never exceed).
 
 - [ ] **Step 5: Tests pass, ruff, commit**
 

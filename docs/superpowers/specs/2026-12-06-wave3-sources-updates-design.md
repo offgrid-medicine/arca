@@ -103,23 +103,41 @@ All three license keys already exist in `licenses.yaml` — no new keys.
 
 ### Khan lane (`khan.py`)
 
-- ricecooker (+ its KA chef machinery) fetches **manifest-listed subject
-  areas only** (ruling-pattern from W2-R7): Health & Medicine, Biology,
-  and the math foundations the schools layer references — the exact list
-  lives in `manifest.yaml`, not in code.
+**Amended 2026-12-06 (ruling W3-R4, live-verified spike):** the official
+channel is consumed **directly from Kolibri Studio** (anonymous
+endpoints: channel sqlite at `/content/databases/<channel_id>.sqlite3`,
+media at `/content/storage/<c1>/<c2>/<checksum>.<ext>`); ricecooker is a
+publishing tool and is fallback-only. Two scope corrections from the
+live channel (v5, 2026-01-23): all exercises are College Board "Special
+Permissions" — **not** CC BY-NC-SA — so the license gate excludes every
+exercise; and the "Health & Medicine" topic no longer exists (medical
+content lives under Science & Engineering → Biology). The Khan ZIM is
+therefore a **video catalog**: one page per CC BY-NC-SA video node with
+its description + subtitle transcript (.vtt) rendered as text, and the
+video itself staged in the media store.
+
+- Manifest-listed subject areas only (ruling-pattern from W2-R7),
+  priority order: Biology (Human biology subtree first), Arithmetic,
+  Pre-algebra, Algebra 1 — the exact list lives in `manifest.yaml`,
+  throttled by the 8 GiB cap.
 - Filter at ingest: drop any item whose license field is not CC
   BY-NC-SA (partner content fails this check automatically).
 - Extract: videos → `data/media/khan/<topic>/…` (existing media store,
-  store-now-serve-later rules from W2-R11); lesson text + exercises →
+  store-now-serve-later rules from W2-R11); per-video catalog pages
+  (description + transcript text) →
   offline HTML → `khan_academy_en_all_<date>.zim` with the mandatory
   attribution notice on every page footer.
+- **Exercises do not ship** (ruling W3-R4): every exercise in the
+  official channel is College Board "Special Permissions" content, not
+  CC BY-NC-SA — the license gate excludes them. Revisit only if Khan
+  relicenses or grants written permission.
 - **Videos are stored-but-unserved this wave** (user decision
   2026-12-06, same posture as the OCW lectures): lesson pages render
   video references as static placeholders ("video stored on this
   appliance"), never as dead links or external URLs. A media-serving
   hub route is a later, separately-designed lane.
-- Exercises ship as static self-check (answer revealed on click); no JS
-  scoring backend in wave 3 — that arrives with the LMS.
+- Interactive exercises arrive with the LMS (university pack), and only
+  if their licensing is resolved by then — see the exclusion above.
 - Budget line: ≤8 GB (video-dominated; subject list is the throttle).
 
 ### WikEM (manifest-only)
