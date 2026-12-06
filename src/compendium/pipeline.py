@@ -32,7 +32,7 @@ from compendium.db import build_formulary_db
 from compendium.eml import MIN_ENTRIES, merge_eml, parse_eeml
 from compendium.esnames import fetch_es_labels
 from compendium.fetch import FetchResult, fetch_source
-from compendium.manifest import Source, load_manifest
+from compendium.manifest import Source, load_licenses, load_manifest
 from compendium.sources import stage_pdf_source_results
 
 BUDGET_GB = 64.0
@@ -279,6 +279,22 @@ def _zim_creator(source_name: str) -> str:
     return source_name
 
 
+def _zim_attribution(source: Source, licenses: dict[str, dict]) -> str:
+    """ZIM index-footer attribution: the source's license NAME and URL.
+
+    The license key alone ("cc-by-nc-sa-3.0-igo") is not attribution —
+    the footer must state the license a reader can look up.
+    """
+    entry = licenses.get(source.license) or {}
+    name = entry.get("name") or source.license
+    ref = entry.get("spdx_or_url", "")
+    ref_text = ref if ref.startswith("http") else f"SPDX {ref}"
+    return (
+        f"License: {name} ({ref_text}) — see the bundle manifest and the "
+        f"manifest.yaml entry '{source.name}' for terms."
+    )
+
+
 def _build_source_zims(
     sources,
     staging_root: Path,
@@ -299,6 +315,7 @@ def _build_source_zims(
     sha256, and the staging FetchResults (per-file provenance).
     """
     built = []
+    license_map = load_licenses(licenses_path)
     for source in sources:
         if source.fetch_method != "http" or source.payload != "pdf":
             continue
@@ -372,10 +389,7 @@ def _build_source_zims(
                 source.languages[0],
                 out_path,
                 creator=_zim_creator(source.name),
-                attribution=(
-                    f"License: {source.license} — see the bundle manifest "
-                    f"and the manifest.yaml entry '{source.name}' for terms."
-                ),
+                attribution=_zim_attribution(source, license_map),
             )
             _log(
                 "zims",

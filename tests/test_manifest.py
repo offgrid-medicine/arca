@@ -271,6 +271,22 @@ def test_repo_manifest_loads():
     assert by_name["hesperian-guides"].placeholder is True
 
 
+def test_who_guidelines_tagged_cc_by_nc_sa_3_0_igo():
+    # The WHO guideline PDFs' copyright pages carry CC BY-NC-SA 3.0 IGO —
+    # NOT the generic who-free-use key (final review finding).
+    from compendium.manifest import load_licenses
+
+    licenses = load_licenses(REPO_ROOT / "licenses.yaml")
+    entry = licenses["cc-by-nc-sa-3.0-igo"]
+    assert entry["redistribution"] is True
+    assert entry["spdx_or_url"].startswith("https://creativecommons.org/")
+
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    assert by_name["who-guidelines-en"].license == "cc-by-nc-sa-3.0-igo"
+    assert by_name["who-guidelines-es"].license == "cc-by-nc-sa-3.0-igo"
+
+
 def test_payload_key_parsing_and_validation(tmp_path):
     manifest_path, licenses_path = write_files(
         tmp_path,

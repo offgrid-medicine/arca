@@ -171,7 +171,7 @@ sources:
   # EN+ES (2015), Pregnancy childbirth postpartum and newborn care (2015).
   - name: who-guidelines-en
     payload: pdf
-    license: who-free-use
+    license: cc-by-nc-sa-3.0-igo
     urls:
       - "https://iris.who.int/server/api/core/bitstreams/d811a2ad-3c7f-48a2-b88b-4935da71a87b/content#who-ipc-core-components-en.pdf"
       - "https://iris.who.int/server/api/core/bitstreams/63432b9f-8808-44c5-9692-cea717c0cbda/content#who-basic-emergency-care-en.pdf"
@@ -202,7 +202,7 @@ sources:
 
   - name: who-guidelines-es
     payload: pdf
-    license: who-free-use
+    license: cc-by-nc-sa-3.0-igo
     urls:
       - "https://iris.who.int/server/api/core/bitstreams/177e3565-337f-41e3-b4c2-a6e3abe1f066/content#who-ipc-core-components-es.pdf"
       - "https://iris.who.int/server/api/core/bitstreams/f34df79f-c036-4255-9f7f-86df9dad9985/content#who-basic-emergency-care-es.pdf"

@@ -418,6 +418,23 @@ def test_zims_stage_reports_pin_backfill_and_verification(
     )
 
 
+def test_zim_attribution_carries_license_name_and_url():
+    # The ZIM index footer must name the source's actual license and link
+    # it — WHO guidelines are CC BY-NC-SA 3.0 IGO, not "who-free-use".
+    from compendium.manifest import load_licenses, load_manifest
+    from compendium.pipeline import _zim_attribution
+
+    licenses = load_licenses(LICENSES)
+    sources = {s.name: s for s in load_manifest(REPO_ROOT / "manifest.yaml", LICENSES)}
+    attribution = _zim_attribution(sources["who-guidelines-en"], licenses)
+    assert "CC BY-NC-SA 3.0 IGO" in attribution
+    assert "https://creativecommons.org/licenses/by-nc-sa/3.0/igo/" in attribution
+
+    attribution = _zim_attribution(sources["openstax-microbiology"], licenses)
+    assert "CC BY-NC-SA 4.0" in attribution
+    assert "https://creativecommons.org/licenses/by-nc-sa/4.0/" in attribution
+
+
 def test_zim_filename_wave1_convention():
     from compendium.manifest import Source
     from compendium.pipeline import zim_filename
