@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>{{ t('library_heading') }}</h2>
+<p>{{ t('library_intro') }}</p>
+{% if catalog_empty %}
+<p class="library-empty">{{ t('library_empty') }}</p>
+{% else %}
+<nav class="facets" aria-label="{{ t('library_heading') }}">
+  <ul class="facet-list type-facets">
+    <li>
+      <a href="{{ all_types_url }}"{% if not active_type %} class="active" aria-current="true"{% endif %}>{{ t('facet_all_types') }}</a>
+    </li>
+    {% for facet in type_facets %}
+    <li>
+      <a href="{{ facet.url }}"{% if facet.active %} class="active" aria-current="true"{% endif %}>{{ facet.label }}</a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if show_langs_toggle %}
+  <p>
+    <a class="langs-toggle" href="{{ langs_toggle_url }}">
+      {{- t('hide_other_langs') if include_all_langs else t('show_all_langs') -}}
+    </a>
+  </p>
+  {% endif %}
+</nav>
+{% if cards %}
+<div class="library-cards">
+  {% for card in cards %}
+  <section class="library-card" data-type="{{ card.type }}"{% if card.kind == 'media' %} data-kind="media"{% endif %}>
+    <h3>
+      {%- if card.url -%}
+      <a href="{{ card.url }}">{{ card.title }}</a>
+      {%- else -%}
+      {{ card.title }}
+      {%- endif -%}
+    </h3>
+    <p class="card-badges">
+      <span class="badge badge-type">{{ t('type_' ~ card.type) }}</span>
+      {%- if card.lang %} <span class="badge badge-lang">{{ card.lang | upper }}</span>{% endif %}
+      {%- if card.kind == 'media' %} <span class="badge badge-media">{{ t('media_badge') }}</span>{% endif %}
+    </p>
+    <p class="tier-tags">
+      {%- for tier in card.tiers %}
+      <span class="badge tier-tag">{{ tier }}</span>
+      {%- endfor %}
+    </p>
+  </section>
+  {% endfor %}
+</div>
+{% else %}
+<p class="library-empty">{{ t('library_filter_empty') }}</p>
+{% endif %}
+{% endif %}
+{% endblock %}

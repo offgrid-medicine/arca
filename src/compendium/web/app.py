@@ -2,7 +2,7 @@
 
 Serves the search-first landing hub (unified search box, school cards,
 language-layered library list, tools row), the schools, the unified
-search, and the formulary UI. Built
+search, the faceted library browse page, and the formulary UI. Built
 for an offline LAN appliance: nothing references an external host — CSS
 is local, and encyclopedia content is served through the hub's own
 ``/content/`` reverse proxy to the localhost-bound kiwix-serve
@@ -78,6 +78,20 @@ TRAINED_WARNING_ES = (
 LANGS = ("en", "es")
 
 TIER_IDS = ("L0", "L1", "L2", "L3", "L4")
+
+# Library facet vocabulary (schema v3 `type`); order is the facet display
+# order. Membership must match manifest.CONTENT_TYPES — pinned by a test.
+# Entries with no/unknown type (schema v2 catalogs, hand-copied ZIMs)
+# facet under the pseudo-type "other".
+CONTENT_TYPE_IDS = (
+    "encyclopedia",
+    "textbook",
+    "guideline",
+    "course",
+    "talks",
+    "reference",
+    "formulary",
+)
 
 # Cap on HTML buffered for top-bar injection: larger pages stream through
 # unmodified rather than sitting whole in appliance memory.
@@ -182,10 +196,13 @@ def zim_metadata_from_dir(zims_dir: Path) -> dict[str, dict]:
     for entry in entries if isinstance(entries, list) else []:
         if isinstance(entry, dict) and isinstance(entry.get("name"), str):
             tiers = entry.get("tiers")
+            kind = entry.get("kind")
             meta[entry["name"]] = {
                 "title": entry.get("title") or entry["name"],
                 "lang": entry.get("lang"),
                 "tiers": tiers if isinstance(tiers, list) else None,
+                "type": entry.get("type"),
+                "kind": kind if kind in ("zim", "media") else None,
             }
     return meta
 
@@ -445,6 +462,36 @@ STRINGS: dict[str, dict[str, str]] = {
         "es": "Este equipo no tiene una biblioteca sin conexión instalada; "
         "solo se muestran resultados del formulario.",
     },
+    "library_heading": {"en": "Library", "es": "Biblioteca"},
+    "library_intro": {
+        "en": "Every source in the offline collection. Filter by content "
+        "type or language; everything works without internet.",
+        "es": "Todas las fuentes de la colección sin conexión. Filtre por "
+        "tipo de contenido o idioma; todo funciona sin internet.",
+    },
+    "library_empty": {
+        "en": "This appliance has no library installed yet. Sources will "
+        "appear here once content is added.",
+        "es": "Este equipo aún no tiene una biblioteca instalada. Las "
+        "fuentes aparecerán aquí cuando se añada contenido.",
+    },
+    "library_filter_empty": {
+        "en": "No sources match this filter.",
+        "es": "Ninguna fuente coincide con este filtro.",
+    },
+    "facet_all_types": {"en": "All types", "es": "Todos los tipos"},
+    "type_encyclopedia": {"en": "Encyclopedia", "es": "Enciclopedia"},
+    "type_textbook": {"en": "Textbook", "es": "Libro de texto"},
+    "type_guideline": {"en": "Guideline", "es": "Guía"},
+    "type_course": {"en": "Course", "es": "Curso"},
+    "type_talks": {"en": "Talks", "es": "Charlas"},
+    "type_reference": {"en": "Reference", "es": "Referencia"},
+    "type_formulary": {"en": "Formulary", "es": "Formulario"},
+    "type_other": {"en": "Other", "es": "Otros"},
+    "media_badge": {
+        "en": "Playback arrives with a future update",
+        "es": "La reproducción llegará en una actualización futura",
+    },
 }
 
 
@@ -504,6 +551,54 @@ def _visible_zims(
         )
     entries.sort(key=lambda e: (e["lang"] in LANGS and e["lang"] != lang, e["name"]))
     return entries
+
+
+def _library_cards(
+    zim_names: list[str],
+    zim_meta: dict[str, dict],
+    lang: str,
+    include_all: bool,
+) -> list[dict]:
+    """Library browse cards: every catalog entry plus every servable ZIM.
+
+    The card set is the union of the zims.json catalog and the on-disk
+    *.zim set, so media collections (catalog-only ``media/<slug>`` names,
+    no ZIM) appear and hand-copied ZIMs without a catalog entry stay
+    reachable. Schema v2/v1 entries (no ``type``/``kind``) facet under
+    ``"other"`` and are treated as ZIMs; an unrecognized ``kind`` is never
+    trusted. Same language layer as the hub list (``_visible_zims``):
+    other single-language sources appear only with ``include_all``.
+    Media cards carry no URL — playback arrives with a future update.
+    """
+    cards = []
+    for name in sorted(set(zim_names) | set(zim_meta)):
+        zim_lang = _zim_language(name, zim_meta)
+        if zim_lang in LANGS and zim_lang != lang and not include_all:
+            continue
+        meta = zim_meta.get(name) or {}
+        kind = meta.get("kind") if meta.get("kind") in ("zim", "media") else "zim"
+        ctype = meta.get("type")
+        if ctype not in CONTENT_TYPE_IDS:
+            ctype = "other"
+        cards.append(
+            {
+                "name": name,
+                "title": meta.get("title") or name,
+                "kind": kind,
+                "type": ctype,
+                "lang": zim_lang,
+                "tiers": sorted(_tiers_for_zim(name, zim_meta)),
+                "url": f"/content/{name}/" if kind == "zim" else None,
+            }
+        )
+    cards.sort(
+        key=lambda c: (
+            c["lang"] in LANGS and c["lang"] != lang,
+            c["title"].lower(),
+            c["name"],
+        )
+    )
+    return cards
 
 
 def _display_name(row: sqlite3.Row, lang: str) -> str:
@@ -972,6 +1067,67 @@ def create_app(
         return templates.TemplateResponse(
             request, "school.html", context, status_code=200 if school else 404
         )
+
+    @app.get("/library", response_class=HTMLResponse)
+    def library(
+        request: Request, lang: str = "en", type: str = "", all_langs: str = ""
+    ):
+        """Library browse page: every source as a card, faceted.
+
+        Facets are plain link-lists (no JS): a content-type facet (only
+        types present in the visible set are offered; v2/absent types
+        facet under "other") and the hub's language layer
+        (``all_langs``). Facet links preserve lang and each other; an
+        unknown ``type`` clamps to "all". Media entries render badged and
+        unlinked. An empty catalog gets a plain-language state, never a
+        500.
+        """
+        lang = _clamp_lang(lang)
+        include_all = all_langs not in ("", "0")
+        active_type = type if type in (*CONTENT_TYPE_IDS, "other") else ""
+
+        def library_url(type_id: str = "", all_on: bool = include_all) -> str:
+            params = [("lang", lang)]
+            if type_id:
+                params.append(("type", type_id))
+            if all_on:
+                params.append(("all_langs", "1"))
+            return f"/library?{urlencode(params)}"
+
+        visible = _library_cards(zim_names, zim_meta, lang, include_all)
+        total = len(set(zim_names) | set(zim_meta))
+        present_types = [
+            type_id
+            for type_id in (*CONTENT_TYPE_IDS, "other")
+            if any(card["type"] == type_id for card in visible)
+        ]
+        cards = [
+            card for card in visible if not active_type or card["type"] == active_type
+        ]
+        with closing(connect()) as conn:
+            context = base_context(request, conn, lang, active_section="library")
+        context.update(
+            {
+                "request": request,
+                "cards": cards,
+                "catalog_empty": total == 0,
+                "active_type": active_type,
+                "all_types_url": library_url(),
+                "type_facets": [
+                    {
+                        "id": type_id,
+                        "label": STRINGS[f"type_{type_id}"][lang],
+                        "url": library_url(type_id),
+                        "active": type_id == active_type,
+                    }
+                    for type_id in present_types
+                ],
+                "include_all_langs": include_all,
+                "langs_toggle_url": library_url(active_type, not include_all),
+                "show_langs_toggle": include_all or len(visible) < total,
+            }
+        )
+        return templates.TemplateResponse(request, "library.html", context)
 
     @app.get("/formulary", response_class=HTMLResponse)
     def formulary(request: Request, q: str = "", lang: str = "en"):

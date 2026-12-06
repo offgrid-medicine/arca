@@ -179,6 +179,7 @@ def test_persistent_nav_on_all_hub_pages_with_active_state(schools_client):
         "/search": "search",
         "/schools": "schools",
         "/schools/clinical": "schools",
+        "/library": "library",
         "/formulary": "formulary",
         f"/drug/{ACETAMINOPHEN_ID}": "formulary",
     }
@@ -300,18 +301,47 @@ def test_zim_metadata_from_dir_reads_zims_json(tmp_path):
         json.dumps(
             [
                 {
+                    # schema v3 entry: type/kind present.
                     "name": "who_guidelines_en_2026-12",
                     "title": "WHO Guidelines (English)",
                     "lang": "en",
                     "tiers": [2, 3, 4],
                     "source": "who-guidelines-en",
                     "license_name": "CC BY-NC-SA 3.0 IGO",
+                    "type": "guideline",
+                    "kind": "zim",
+                },
+                {
+                    # media collection: catalog-only, no *.zim on disk.
+                    "name": "media/khan_health_es",
+                    "title": "Khan Academy Health (Spanish)",
+                    "lang": "es",
+                    "tiers": [1, 2],
+                    "source": "khan-health-es",
+                    "license_name": "CC BY-NC-SA 4.0",
+                    "type": "course",
+                    "kind": "media",
+                },
+                {
+                    # schema v2 entry (current on-disk data/zims): no
+                    # type/kind — still understood.
+                    "name": "v2_entry_en_2026-12",
+                    "title": "V2 Entry",
+                    "lang": "en",
+                    "tiers": [3],
                 },
                 {
                     # schema v1 entry (older bundles): still understood.
                     "name": "legacy_v1_entry",
                     "title": "Legacy",
                     "lang": "es",
+                },
+                {
+                    # garbage kind is dropped, never trusted.
+                    "name": "garbage_kind_en_2026-12",
+                    "title": "Garbage",
+                    "lang": "en",
+                    "kind": "hologram",
                 },
             ]
         )
@@ -321,9 +351,33 @@ def test_zim_metadata_from_dir_reads_zims_json(tmp_path):
         "title": "WHO Guidelines (English)",
         "lang": "en",
         "tiers": [2, 3, 4],
+        "type": "guideline",
+        "kind": "zim",
     }
-    # v1 entries carry no tiers; the hub renders them under every tier.
-    assert meta["legacy_v1_entry"] == {"title": "Legacy", "lang": "es", "tiers": None}
+    assert meta["media/khan_health_es"] == {
+        "title": "Khan Academy Health (Spanish)",
+        "lang": "es",
+        "tiers": [1, 2],
+        "type": "course",
+        "kind": "media",
+    }
+    # v2 entries carry no type/kind; v1 entries carry no tiers either. Both
+    # render (library facets them under "other", all tiers when absent).
+    assert meta["v2_entry_en_2026-12"] == {
+        "title": "V2 Entry",
+        "lang": "en",
+        "tiers": [3],
+        "type": None,
+        "kind": None,
+    }
+    assert meta["legacy_v1_entry"] == {
+        "title": "Legacy",
+        "lang": "es",
+        "tiers": None,
+        "type": None,
+        "kind": None,
+    }
+    assert meta["garbage_kind_en_2026-12"]["kind"] is None
     # No zims.json -> empty metadata (hub falls back to slugs).
     assert zim_metadata_from_dir(tmp_path / "missing") == {}
 
@@ -459,6 +513,243 @@ def test_hub_without_zims_json_falls_back_to_slugs(db_path):
         r'>who_guidelines_en_2026-12</a> <span class="badge badge-lang">EN</span>',
         widened,
     )
+
+
+# --- Library browse page (hub-ux Task 6) -----------------------------------
+
+LIBRARY_V3_CATALOG = [
+    {
+        "name": "wikipedia_en_medicine_maxi_2026-10",
+        "title": "Wikipedia Medicine (English)",
+        "lang": "en",
+        "tiers": [0, 1, 2, 3, 4],
+        "source": "wikipedia-medicine-en",
+        "license_name": "CC BY-SA 4.0",
+        "type": "encyclopedia",
+        "kind": "zim",
+    },
+    {
+        "name": "who_guidelines_en_2026-12",
+        "title": "WHO Guidelines (English)",
+        "lang": "en",
+        "tiers": [1, 2],
+        "source": "who-guidelines-en",
+        "license_name": "CC BY-NC-SA 3.0 IGO",
+        "type": "guideline",
+        "kind": "zim",
+    },
+    {
+        "name": "who_guidelines_es_2026-12",
+        "title": "WHO Guidelines (Spanish)",
+        "lang": "es",
+        "tiers": [1, 2],
+        "source": "who-guidelines-es",
+        "license_name": "CC BY-NC-SA 3.0 IGO",
+        "type": "guideline",
+        "kind": "zim",
+    },
+    {
+        # Media collection: catalog-only entry (no *.zim on disk).
+        "name": "media/khan_health_es",
+        "title": "Khan Academy Health (Spanish)",
+        "lang": "es",
+        "tiers": [1, 2],
+        "source": "khan-health-es",
+        "license_name": "CC BY-NC-SA 4.0",
+        "type": "course",
+        "kind": "media",
+    },
+]
+
+
+def make_library_client(db_path, catalog, zim_file_names):
+    import json
+
+    zims_dir = db_path.parent / "zims"
+    zims_dir.mkdir(exist_ok=True)
+    for name in zim_file_names:
+        (zims_dir / f"{name}.zim").write_bytes(b"z")
+    if catalog is not None:
+        (zims_dir / "zims.json").write_text(json.dumps(catalog))
+    return TestClient(
+        create_app(
+            db_path,
+            kiwix_base_url="http://localhost:8080",
+            zim_names=zim_names_from_dir(zims_dir),
+            zim_meta=zim_metadata_from_dir(zims_dir),
+        )
+    )
+
+
+@pytest.fixture
+def library_client(db_path):
+    return make_library_client(
+        db_path,
+        LIBRARY_V3_CATALOG,
+        [
+            "wikipedia_en_medicine_maxi_2026-10",
+            "who_guidelines_en_2026-12",
+            "who_guidelines_es_2026-12",
+        ],
+    )
+
+
+def test_library_renders_cards_from_v3_catalog(library_client):
+    page = library_client.get("/library", params={"lang": "en"})
+    assert page.status_code == 200
+    # Cards: catalog title, type badge, language badge, tier tags.
+    assert "Wikipedia Medicine (English)" in page.text
+    assert '<span class="badge badge-type">Encyclopedia</span>' in page.text
+    assert '<span class="badge badge-lang">EN</span>' in page.text
+    assert '<span class="badge tier-tag">L0</span>' in page.text
+    assert '<span class="badge tier-tag">L4</span>' in page.text
+    # ZIM cards link into the wrapped reading view.
+    assert 'href="/content/wikipedia_en_medicine_maxi_2026-10/"' in page.text
+    assert 'href="/content/who_guidelines_en_2026-12/"' in page.text
+    # Nav active state.
+    nav = nav_of(page.text)
+    assert 'href="/library?lang=en" class="active" aria-current="page"' in nav
+
+    # Spanish page renders fully translated (v3 catalog, es source visible).
+    es = library_client.get("/library", params={"lang": "es"})
+    assert es.status_code == 200
+    assert "WHO Guidelines (Spanish)" in es.text
+    assert '<span class="badge badge-type">Guía</span>' in es.text
+    assert '<span class="badge badge-type">Curso</span>' in es.text
+
+
+def test_library_language_layer_matches_hub(library_client):
+    # Default: other single-language sources hidden, one click away.
+    en = library_client.get("/library", params={"lang": "en"}).text
+    assert "who_guidelines_es_2026-12" not in en
+    assert "media/khan_health_es" not in en
+    assert 'href="/library?lang=en&amp;all_langs=1"' in en
+
+    widened = library_client.get(
+        "/library", params={"lang": "en", "all_langs": "1"}
+    ).text
+    assert "WHO Guidelines (Spanish)" in widened
+    # Page language still sorts first.
+    assert widened.index("Wikipedia Medicine (English)") < widened.index(
+        "WHO Guidelines (Spanish)"
+    )
+    assert 'class="langs-toggle" href="/library?lang=en"' in widened
+
+
+def test_library_type_filter(library_client):
+    page = library_client.get(
+        "/library", params={"lang": "en", "all_langs": "1", "type": "guideline"}
+    )
+    assert page.status_code == 200
+    assert "WHO Guidelines (English)" in page.text
+    assert "WHO Guidelines (Spanish)" in page.text
+    assert "Wikipedia Medicine (English)" not in page.text
+    assert "Khan Academy Health (Spanish)" not in page.text
+    # Tier tags come from the catalog entry: L1/L2, not every tier.
+    assert '<span class="badge tier-tag">L1</span>' in page.text
+    assert '<span class="badge tier-tag">L2</span>' in page.text
+    assert '<span class="badge tier-tag">L0</span>' not in page.text
+    assert '<span class="badge tier-tag">L3</span>' not in page.text
+
+    # Unknown type values are clamped to "all", never a 500.
+    clamped = library_client.get(
+        "/library", params={"lang": "en", "all_langs": "1", "type": "bogus"}
+    )
+    assert clamped.status_code == 200
+    assert "Wikipedia Medicine (English)" in clamped.text
+
+    # A valid type with no visible entries is a plain-language empty state.
+    empty = library_client.get("/library", params={"lang": "en", "type": "talks"})
+    assert empty.status_code == 200
+    assert "No sources match this filter" in empty.text
+
+
+def test_library_media_card_is_unlinked_and_badged(library_client):
+    es = library_client.get("/library", params={"lang": "es"})
+    assert es.status_code == 200
+    assert "Khan Academy Health (Spanish)" in es.text
+    # Media cards never link anywhere — playback is a future update.
+    assert "/content/media/" not in es.text
+    assert "La reproducción llegará en una actualización futura" in es.text
+
+    en = library_client.get("/library", params={"lang": "en", "all_langs": "1"})
+    assert "Khan Academy Health (Spanish)" in en.text
+    assert "/content/media/" not in en.text
+    assert "Playback arrives with a future update" in en.text
+
+
+def test_library_facet_links_compose_with_lang_and_all_langs(library_client):
+    page = library_client.get("/library", params={"lang": "es", "all_langs": "1"})
+    assert page.status_code == 200
+    # Type facet links preserve lang and all_langs.
+    assert 'href="/library?lang=es&amp;type=guideline&amp;all_langs=1"' in page.text
+    assert 'href="/library?lang=es&amp;type=encyclopedia&amp;all_langs=1"' in page.text
+    # Facets list only types present in the visible set.
+    assert "type=talks" not in page.text
+    assert "type=textbook" not in page.text
+
+    # The language toggle preserves the active type facet.
+    typed = library_client.get("/library", params={"lang": "en", "type": "guideline"})
+    assert 'href="/library?type=guideline&amp;lang=es"' in typed.text
+    # The widen/narrow language link preserves the active type facet too.
+    assert 'href="/library?lang=en&amp;type=guideline&amp;all_langs=1"' in typed.text
+
+
+def test_library_empty_catalog_renders_plain_language_state(db_path):
+    client = make_library_client(db_path, catalog=None, zim_file_names=[])
+    en = client.get("/library", params={"lang": "en"})
+    assert en.status_code == 200
+    assert "no library installed" in en.text
+    nav = nav_of(en.text)
+    assert 'href="/library?lang=en" class="active" aria-current="page"' in nav
+
+    es = client.get("/library", params={"lang": "es"})
+    assert es.status_code == 200
+    assert "biblioteca instalada" in es.text
+
+
+def test_library_tolerates_v2_catalog(db_path):
+    # The on-disk data/zims/zims.json is still schema v2 until Task 9
+    # regenerates it: no type/kind keys. Every card must still render —
+    # faceted under "other", treated as a ZIM, never a 500.
+    v2_catalog = [
+        {
+            "name": "who_guidelines_en_2026-12",
+            "title": "WHO Guidelines (English)",
+            "lang": "en",
+            "tiers": [1, 2],
+            "source": "who-guidelines-en",
+            "license_name": "CC BY-NC-SA 3.0 IGO",
+        }
+    ]
+    client = make_library_client(
+        db_path,
+        v2_catalog,
+        ["who_guidelines_en_2026-12", "hand_copied_en_2026-12"],
+    )
+    page = client.get("/library", params={"lang": "en"})
+    assert page.status_code == 200
+    assert '<span class="badge badge-type">Other</span>' in page.text
+    assert 'href="/content/who_guidelines_en_2026-12/"' in page.text
+    # A hand-copied ZIM with no catalog entry stays loud: slug title,
+    # every tier, "other" type.
+    assert 'href="/content/hand_copied_en_2026-12/"' in page.text
+    assert '<span class="badge tier-tag">L0</span>' in page.text
+    # The "other" facet exists and filters; absent types do not appear.
+    assert 'href="/library?lang=en&amp;type=other"' in page.text
+    assert "type=encyclopedia" not in page.text
+    filtered = client.get("/library", params={"lang": "en", "type": "other"})
+    assert filtered.status_code == 200
+    assert "WHO Guidelines (English)" in filtered.text
+    es = client.get("/library", params={"lang": "es", "all_langs": "1"})
+    assert '<span class="badge badge-type">Otros</span>' in es.text
+
+
+def test_library_content_type_ids_match_manifest():
+    from compendium.manifest import CONTENT_TYPES
+    from compendium.web.app import CONTENT_TYPE_IDS
+
+    assert set(CONTENT_TYPE_IDS) == CONTENT_TYPES
 
 
 def test_search_matches_en_and_es(client):
