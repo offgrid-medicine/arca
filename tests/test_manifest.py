@@ -535,6 +535,72 @@ sources:
     assert by_name["plain-http-source"].payload == "api"
 
 
+# --- Wave 2, Task 2: Kiwix catalog wave (zim-download sources) ---
+
+WAVE2_ZIM_SOURCES = {
+    "borden-military-medicine": ("public-domain-us-gov", ["en"], [2, 3]),
+    "fas-military-medicine": ("public-domain-us-gov", ["en"], [1, 2]),
+    "nhs-medicines-az": ("ogl-3.0", ["en"], [0, 1, 2, 3]),
+    "cdc-travelers-health": ("public-domain-us-gov", ["en"], [0, 1, 2]),
+    "mdwiki": ("cc-by-sa-4.0", ["en"], [2, 3]),
+    "wikibooks-en": ("cc-by-sa-4.0", ["en"], [0, 1, 2]),
+    "wikibooks-es": ("cc-by-sa-4.0", ["es"], [0, 1, 2]),
+    "wikivet": ("cc-by-nc-nd-3.0", ["en"], [1, 2]),
+    "medical-sciences-se": ("cc-by-sa-4.0", ["en"], [2, 3]),
+    "ted-medicine": ("cc-by-nc-nd-4.0", ["mul"], [0, 1, 2, 3]),
+    "ted-surgery": ("cc-by-nc-nd-4.0", ["mul"], [3]),
+}
+
+WAVE2_ND_SOURCES = {"wikivet", "ted-medicine", "ted-surgery"}
+
+
+def test_wave2_kiwix_license_keys_on_allowlist():
+    from compendium.manifest import load_licenses
+
+    licenses = load_licenses(REPO_ROOT / "licenses.yaml")
+    expected = {
+        "ogl-3.0": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+        "cc-by-nc-nd-3.0": "https://creativecommons.org/licenses/by-nc-nd/3.0/",
+        "cc-by-nc-nd-4.0": "https://creativecommons.org/licenses/by-nc-nd/4.0/",
+    }
+    for key, url in expected.items():
+        entry = licenses[key]
+        assert entry["redistribution"] is True, key
+        assert entry["spdx_or_url"] == url, key
+        assert entry["name"], key
+
+
+def test_wave2_zim_sources_present_titled_and_gated():
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    for name, (license_key, languages, tiers) in WAVE2_ZIM_SOURCES.items():
+        source = by_name[name]
+        assert source.payload == "zim", name
+        assert source.fetch_method == "zim-download", name
+        assert source.license == license_key, name
+        assert source.languages == languages, name
+        assert source.tiers == tiers, name
+        assert source.url.startswith("https://download.kiwix.org/zim/"), name
+        assert source.redistributable is True, name
+        assert source.placeholder is False, name
+        assert source.title, f"{name}: wave-2 entries must carry a display title"
+        note = source.license_note or ""
+        assert "2026-12-05" in note or "2026-12-06" in note, (
+            f"{name}: license_note must record the verification date"
+        )
+        assert "http" in note, f"{name}: license_note must cite the terms URL"
+
+
+def test_wave2_nd_sources_declare_verbatim_shipping():
+    # CC BY-NC-ND forbids derivatives: wikivet and the TED ZIMs must ship
+    # byte-verbatim, and their license_note must say so.
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    for name in WAVE2_ND_SOURCES:
+        note = (by_name[name].license_note or "").lower()
+        assert "verbatim" in note, name
+
+
 def test_repo_manifest_payloads_set_on_every_entry():
     sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
     by_name = {source.name: source for source in sources}

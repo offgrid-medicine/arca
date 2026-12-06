@@ -558,3 +558,42 @@ def test_zim_filename_wave1_convention():
         zim_filename(src("cdc-principles-epidemiology"))
         == "publichealth_cdc_principles_epidemiology_en_2026-12.zim"
     )
+
+
+def test_zim_payload_sources_never_reach_zimwriterfs(tmp_path, monkeypatch):
+    # Review Focus 5 (wave 2): ready-made ZIM downloads (payload: zim) are
+    # fetched by the fetch-zim lane and must never enter the zims build
+    # stage — no staging directory, no zimwriterfs invocation.
+    import compendium.zim
+    from compendium.manifest import Source
+    from compendium.pipeline import _build_source_zims
+
+    def explode(*args, **kwargs):
+        raise AssertionError("zim-payload source reached the ZIM build stage")
+
+    monkeypatch.setattr(compendium.zim, "build_pdf_zim", explode)
+    source = Source(
+        name="borden-military-medicine",
+        license="public-domain-us-gov",
+        url=(
+            "https://download.kiwix.org/zim/zimit/"
+            "medcoe.army.mil_en_borden_2026-12c.zim"
+        ),
+        languages=["en"],
+        tiers=[2, 3],
+        fetch_method="zim-download",
+        expected_sha256=None,
+        redistributable=True,
+        payload="zim",
+    )
+    built = _build_source_zims(
+        [source],
+        staging_root=tmp_path / "staging",
+        zims_dir=tmp_path / "zims",
+        manifest_path=REPO_ROOT / "manifest.yaml",
+        licenses_path=LICENSES,
+        skip_fetch=False,
+        skip_zim=False,
+    )
+    assert built == []
+    assert not (tmp_path / "staging" / source.name).exists()

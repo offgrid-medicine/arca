@@ -390,3 +390,243 @@ sources:
       MedlinePlus.gov", quoted 2026-12-05); NLM-produced, US federal
       (public-domain-us-gov). Blocked only on format: bulk is XML, the
       wave-1 pipeline stages PDFs. No PDF transport exists to mirror.
+
+  # --- Wave 2, Task 2: Kiwix catalog wave (ready-made ZIM downloads) ---
+  # Every entry here is a ready-made ZIM from download.kiwix.org (the
+  # canonical host; it 301-redirects to a load balancer, then to a mirror —
+  # the fetcher follows redirects). Dated filenames rotate as Kiwix
+  # re-scrapes; the current dated file is resolvable via the OPDS catalog
+  # (https://opds.library.kiwix.org/catalog/v2/entries?q=...). All URLs
+  # below re-verified live 2026-12-05 (206 on range request; byte sizes in
+  # each license_note). sha256 pins are backfilled from the live fetch.
+  # ND-licensed sources (wikivet, ted-*) ship BYTE-VERBATIM: the ND clause
+  # permits redistribution of unmodified copies only.
+
+  # Highest-value single wave-2 addition: trauma/surgery/disaster
+  # medicine. Borden Institute textbooks are works of the US Army Medical
+  # Center of Excellence (federal government works).
+  - name: borden-military-medicine
+    title: "Borden Institute: Textbooks of Military Medicine"
+    payload: zim
+    license: public-domain-us-gov
+    url: https://download.kiwix.org/zim/zimit/medcoe.army.mil_en_borden_2026-12c.zim
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: zim-download
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      medcoe.army.mil_en_borden_2026-12c.zim: 1ef26f34bc177f35cffe634e8552d0ef53327cad91beb4a8116b37f023e029cf
+    license_note: >-
+      Kiwix zimit scrape of medcoe.army.mil (Borden Institute, US Army
+      Medical Center of Excellence). The textbooks are US federal
+      government works — public domain under 17 U.S.C. 105
+      (https://www.usa.gov/government-copyright, verified 2026-12-05). URL
+      verified live 2026-12-05: 301 -> load balancer -> mirror redirect
+      chain, final 200, 6124912298 bytes.
+
+  - name: fas-military-medicine
+    title: "FAS: Military Medicine"
+    payload: zim
+    license: public-domain-us-gov
+    url: https://download.kiwix.org/zim/zimit/irp.fas.org_en_military-medicine_2026-10.zim
+    languages: [en]
+    tiers: [1, 2]
+    fetch_method: zim-download
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      irp.fas.org_en_military-medicine_2026-10.zim: 9fc5e5d0302504f57a33e0d3aad9c94761cfd6caab22354ed04b9e9bad2ff57f
+    license_note: >-
+      Kiwix zimit scrape of the Federation of American Scientists'
+      military-medicine document collection (irp.fas.org), a mirror of US
+      military/government publications that are federal government works —
+      public domain under 17 U.S.C. 105
+      (https://www.usa.gov/government-copyright, verified 2026-12-05). URL
+      verified live 2026-12-05: 206 on range request, 64986090 bytes.
+
+  - name: nhs-medicines-az
+    title: "NHS Medicines A to Z"
+    payload: zim
+    license: ogl-3.0
+    url: https://download.kiwix.org/zim/zimit/nhs.uk_en_medicines_2026-09b.zim
+    languages: [en]
+    tiers: [0, 1, 2, 3]
+    fetch_method: zim-download
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      nhs.uk_en_medicines_2026-09b.zim: 349f7bc833aa1cfedd1cdd10fbb9ae575aac63b22e17639bfaee6568b6668b62
+    license_note: >-
+      Kiwix zimit scrape of the NHS "Medicines A to Z" pages. NHS website
+      terms and conditions §3.3
+      (https://www.nhs.uk/our-policies/terms-and-conditions/, verified
+      2026-12-05): "Copyright and database rights in NHS Website Content
+      are released free-of-charge under the current version of the Open
+      Government Licence ("OGL")" — OGL v3.0 terms:
+      https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/.
+      URL verified live 2026-12-05: 206 on range request, 15322705 bytes.
+
+  - name: cdc-travelers-health
+    title: "CDC Travelers' Health"
+    payload: zim
+    license: public-domain-us-gov
+    url: https://download.kiwix.org/zim/zimit/wwwnc.cdc.gov_en_all_2024-11.zim
+    languages: [en]
+    tiers: [0, 1, 2]
+    fetch_method: zim-download
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      wwwnc.cdc.gov_en_all_2024-11.zim: 45c1c8d79a38a814098be41044a42d4ac7cc3dfa5cdfe398e9974e08d80591dc
+    license_note: >-
+      Kiwix zimit scrape of wwwnc.cdc.gov (CDC Travelers' Health, incl. the
+      Yellow Book content that has no PDF form). CDC web content is a US
+      federal government work — public domain under 17 U.S.C. 105
+      (https://www.usa.gov/government-copyright, verified 2026-12-05). URL
+      verified live 2026-12-05: 206 on range request, 178326622 bytes.
+
+  # mdwiki ZIMs live under the "other" collection (resolved via the OPDS
+  # catalog 2026-12-05 after the brief's mdwiki/ path 404ed).
+  - name: mdwiki
+    title: "MDWiki Medical Encyclopedia"
+    payload: zim
+    license: cc-by-sa-4.0
+    url: https://download.kiwix.org/zim/other/mdwiki_en_all_maxi_2025-11.zim
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: zim-download
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      mdwiki_en_all_maxi_2025-11.zim: ee51df7860dbcab8c628aad32cf9972726ab708d784cdaf3e217d596920edf80
+    license_note: >-
+      MDWiki (mdwiki.org), a curated medical encyclopedia, is licensed CC
+      BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/); license
+      recorded in the Kiwix OPDS catalog entry for
+      mdwiki_en_all_maxi_2025-11, verified 2026-12-05. URL verified live
+      2026-12-05: 206 on range request, 2302838768 bytes.
+
+  - name: wikibooks-en
+    title: "Wikibooks (English)"
+    payload: zim
+    license: cc-by-sa-4.0
+    url: https://download.kiwix.org/zim/wikibooks/wikibooks_en_all_maxi_2026-10.zim
+    languages: [en]
+    tiers: [0, 1, 2]
+    fetch_method: zim-download
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      wikibooks_en_all_maxi_2026-10.zim: 835014cde2c385f80a6388847fb8962429966a3a64a03b58552f1684cc83e7c8
+    license_note: >-
+      Wikibooks text is licensed CC BY-SA 4.0
+      (https://creativecommons.org/licenses/by-sa/4.0/; Wikimedia Terms of
+      Use, verified 2026-12-05). URL verified live 2026-12-05: 206 on range
+      request, 4739739728 bytes.
+
+  - name: wikibooks-es
+    title: "Wikibooks (español)"
+    payload: zim
+    license: cc-by-sa-4.0
+    url: https://download.kiwix.org/zim/wikibooks/wikibooks_es_all_maxi_2026-10.zim
+    languages: [es]
+    tiers: [0, 1, 2]
+    fetch_method: zim-download
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      wikibooks_es_all_maxi_2026-10.zim: 6ae18f3900f975c7cfa28be7bd7ae4860b6106891c93f1b0539c515f80bbbc2c
+    license_note: >-
+      Wikilibros (Spanish Wikibooks) text is licensed CC BY-SA 4.0
+      (https://creativecommons.org/licenses/by-sa/4.0/; Wikimedia Terms of
+      Use, verified 2026-12-05). URL verified live 2026-12-05: 206 on range
+      request, 281408291 bytes.
+
+  # wikivet ZIMs live under the "other" collection (resolved via the OPDS
+  # catalog 2026-12-05 after the brief's zimit/ path 404ed). ND license:
+  # the ZIM ships byte-verbatim.
+  - name: wikivet
+    title: "WikiVet"
+    payload: zim
+    license: cc-by-nc-nd-3.0
+    url: https://download.kiwix.org/zim/other/wikivet.net_en_all_maxi_2026-07a.zim
+    languages: [en]
+    tiers: [1, 2]
+    fetch_method: zim-download
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      wikivet.net_en_all_maxi_2026-07a.zim: e61ac3cd607bfb85ea2256d0c75b5d741149421d8b1bf486a569c347adcab66a
+    license_note: >-
+      WikiVet (en.wikivet.net), veterinary education wiki. Its MediaWiki
+      API reports the site license as "Creative Commons Attribution
+      Non-Commercial No-Derivatives 3.0 License"
+      (http://creativecommons.org/licenses/by-nc-nd/3.0/), verified
+      2026-12-05. ND permits non-commercial redistribution of UNMODIFIED
+      copies only: this ZIM ships byte-verbatim, no re-packaging or
+      derivatives. URL verified live 2026-12-05: 206 on range request,
+      56980345 bytes.
+
+  - name: medical-sciences-se
+    title: "Medical Sciences Stack Exchange"
+    payload: zim
+    license: cc-by-sa-4.0
+    url: https://download.kiwix.org/zim/stack_exchange/medicalsciences.stackexchange.com_en_all_2026-10.zim
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: zim-download
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      medicalsciences.stackexchange.com_en_all_2026-10.zim: 14542ddfa6a9b354fa3e0468b3ff49ee2544defce175270209f4014d34f2feec
+    license_note: >-
+      Medical Sciences Stack Exchange Q&A; all Stack Exchange user content
+      is CC BY-SA (posts since 2018-05-02 under CC BY-SA 4.0,
+      https://creativecommons.org/licenses/by-sa/4.0/; Stack Exchange Terms
+      of Service §3, verified 2026-12-05). URL verified live 2026-12-05:
+      206 on range request, 60659941 bytes.
+
+  # TED ZIMs: multilingual (mul) — talks carry subtitles in many languages.
+  # ND license: the ZIMs ship byte-verbatim.
+  - name: ted-medicine
+    title: "TED Talks: Medicine"
+    payload: zim
+    license: cc-by-nc-nd-4.0
+    url: https://download.kiwix.org/zim/ted/ted_mul_medicine_2026-09.zim
+    languages: [mul]
+    tiers: [0, 1, 2, 3]
+    fetch_method: zim-download
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      ted_mul_medicine_2026-09.zim: 17874a59d18f39accaf4f24c989218df6f677865b3c6759dd2fb302b6c4af282
+    license_note: >-
+      Kiwix scrape of TED medicine talks (multilingual). TED Talks usage
+      policy (https://www.ted.com/about/our-organization/our-policies-terms/ted-talks-usage-policy,
+      verified 2026-12-05): talks are shared under "Creative Commons ...
+      (CC BY–NC–ND 4.0 International)" for personal non-commercial use. ND
+      permits redistribution of UNMODIFIED copies only: this ZIM ships
+      byte-verbatim, no re-packaging or derivatives. URL verified live
+      2026-12-05: 206 on range request, 3607249475 bytes.
+
+  - name: ted-surgery
+    title: "TED Talks: Surgery"
+    payload: zim
+    license: cc-by-nc-nd-4.0
+    url: https://download.kiwix.org/zim/ted/ted_mul_surgery_2026-09.zim
+    languages: [mul]
+    tiers: [3]
+    fetch_method: zim-download
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      ted_mul_surgery_2026-09.zim: 2e4b505a6eebfa9a6c9425d2497afa54bf7c402c465a064fa71be44a5db74966
+    license_note: >-
+      Kiwix scrape of TED surgery talks (multilingual). TED Talks usage
+      policy (https://www.ted.com/about/our-organization/our-policies-terms/ted-talks-usage-policy,
+      verified 2026-12-05): talks are shared under "Creative Commons ...
+      (CC BY–NC–ND 4.0 International)" for personal non-commercial use. ND
+      permits redistribution of UNMODIFIED copies only: this ZIM ships
+      byte-verbatim, no re-packaging or derivatives. URL verified live
+      2026-12-05: 206 on range request, 271279024 bytes.

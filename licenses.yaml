@@ -40,3 +40,18 @@ cc0-1.0:
   name: CC0 1.0
   spdx_or_url: https://creativecommons.org/publicdomain/zero/1.0/
   redistribution: true
+# Wave 2 (Kiwix catalog): OGL covers NHS content; the ND licenses permit
+# non-commercial redistribution of UNMODIFIED copies only — sources under
+# them ship byte-verbatim (no re-packaging, no derivatives).
+ogl-3.0:
+  name: Open Government Licence v3.0
+  spdx_or_url: https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+  redistribution: true
+cc-by-nc-nd-3.0:
+  name: CC BY-NC-ND 3.0
+  spdx_or_url: https://creativecommons.org/licenses/by-nc-nd/3.0/
+  redistribution: true
+cc-by-nc-nd-4.0:
+  name: CC BY-NC-ND 4.0
+  spdx_or_url: https://creativecommons.org/licenses/by-nc-nd/4.0/
+  redistribution: true
