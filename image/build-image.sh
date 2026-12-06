@@ -42,9 +42,10 @@ KIWIX_TOOLS_SHA256="a9898fc5363437327350db669bbc03dcc7ecfd498dae727d7184bebe7701
 
 # How much to grow the image file before mounting. Stock Pi OS Lite leaves
 # only ~1.2-1.5 GB free in the rootfs; the wave-1 content payload (~3.4 GiB
-# of ZIMs) plus the venv and apt packages needs ~4.5 GB more, so 8G leaves
-# comfortable headroom for logs and future content.
-IMAGE_GROW_SIZE="8G"
+# of ZIMs) plus the venv and apt packages needs ~4.5 GB more, and the wave-2
+# content lanes grow the payload further — 40G leaves comfortable headroom
+# for logs and future content.
+IMAGE_GROW_SIZE="40G"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"

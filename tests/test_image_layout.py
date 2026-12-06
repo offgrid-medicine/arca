@@ -86,8 +86,8 @@ def test_build_script_grows_the_image_before_mounting():
     # image file, root partition, and filesystem are grown before mount.
     text = BUILD_SCRIPT.read_text(encoding="utf-8")
 
-    assert re.search(r'^IMAGE_GROW_SIZE="\d+G"', text, re.MULTILINE), (
-        "image growth must be a variable with a size like 8G"
+    assert re.search(r'^IMAGE_GROW_SIZE="40G"', text, re.MULTILINE), (
+        "image growth must be 40G — headroom for the wave-2 content payload"
     )
     assert "truncate -s" in text
     assert re.search(r"parted .*resizepart 2", text), (

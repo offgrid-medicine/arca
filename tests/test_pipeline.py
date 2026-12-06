@@ -369,18 +369,25 @@ def test_zims_stage_builds_pdf_zim_and_skips_placeholder(
     assert wiki_entry["sha256"] == ZIM_SHA256
     assert wiki_entry["provenance"] == "cached"
 
-    # The zim catalog (zims.json) maps every servable ZIM to a human title
-    # and language for the hub; raw slugs never reach the page.
+    # The zim catalog (zims.json schema v2) maps every servable ZIM to a
+    # human title, language, audience tiers, source, and license name for
+    # the hub; raw slugs never reach the page.
     catalog = json.loads((content / "zims" / "zims.json").read_text())
     by_name = {entry["name"]: entry for entry in catalog}
     assert by_name["openstax_microbiology_en_2026-12"] == {
         "name": "openstax_microbiology_en_2026-12",
         "title": "OpenStax Microbiology",
         "lang": "en",
+        "tiers": [2, 3],
+        "source": "openstax-microbiology",
+        "license_name": "CC BY-NC-SA 4.0",
     }
     wiki = by_name[Path(ZIM_NAME).stem]
-    assert wiki["title"] != Path(ZIM_NAME).stem
+    assert wiki["title"] == "Wikipedia Medicine (English)"
     assert wiki["lang"] == "en"
+    assert wiki["tiers"] == [0, 1, 2, 3, 4]
+    assert wiki["source"] == "wikipedia-en-medicine"
+    assert wiki["license_name"] == "CC BY-SA 4.0"
 
 
 def test_zims_stage_skip_zim_stages_nothing_builds_nothing(pdf_content_dir, capsys):
@@ -390,6 +397,39 @@ def test_zims_stage_skip_zim_stages_nothing_builds_nothing(pdf_content_dir, caps
     assert not list((content / "zims").glob("openstax_*.zim"))
     bundle = json.loads((content / "bundle-manifest.json").read_text())
     assert all("openstax" not in a["path"] for a in bundle["artifacts"])
+
+
+def test_skip_zim_run_leaves_existing_zims_json_untouched(pdf_content_dir, capsys):
+    # zims.json is the hub's metadata source of truth; a --skip-zim run
+    # only sees partial state (no downloads, no builds), so it must NEVER
+    # rewrite the catalog — the previous full-run catalog stays intact.
+    content, manifest_path = pdf_content_dir
+    catalog_path = content / "zims" / "zims.json"
+    sentinel = json.dumps(
+        [
+            {
+                "name": "openstax_microbiology_en_2026-12",
+                "title": "OpenStax Microbiology",
+                "lang": "en",
+                "tiers": [2, 3],
+                "source": "openstax-microbiology",
+                "license_name": "CC BY-NC-SA 4.0",
+            }
+        ],
+        indent=2,
+    )
+    catalog_path.write_text(sentinel)
+
+    assert run(content, manifest_path) == 0  # --skip-fetch --skip-zim
+    out = capsys.readouterr().out
+    assert catalog_path.read_text() == sentinel
+    assert "zims.json" in out and "--skip-zim" in out
+
+    # And a run that never had a catalog does not fabricate a partial one.
+    catalog_path.unlink()
+    assert run(content, manifest_path) == 0
+    capsys.readouterr()
+    assert not catalog_path.exists()
 
 
 def test_zims_stage_reports_pin_backfill_and_verification(

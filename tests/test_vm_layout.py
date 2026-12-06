@@ -119,6 +119,15 @@ def test_build_vm_hostfwd_triple_and_boot_shape():
     assert re.search(r"ssh .*-p 2222", text), "build-vm.sh must print the ssh command"
 
 
+def test_build_vm_disk_size_has_wave2_headroom():
+    # Wave 2 grows the content payload well past the wave-1 ~2.2 GiB; the
+    # overlay disk is sized 40G so re-provisions and new ZIM lanes fit.
+    text = BUILD_VM.read_text(encoding="utf-8")
+    assert re.search(r'^VM_DISK_SIZE="40G"', text, re.MULTILINE), (
+        "build-vm.sh must size the VM overlay disk at 40G"
+    )
+
+
 def test_build_vm_ssh_key_and_stop_path():
     text = BUILD_VM.read_text(encoding="utf-8")
 

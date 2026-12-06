@@ -64,9 +64,10 @@ SEED_ISO="${VM_DIR}/seed.iso"
 PIDFILE="${VM_DIR}/arca-vm.pid"
 MONITOR_SOCK="${VM_DIR}/arca-vm.monitor"
 
-# Room for the content payload (~2.2 GiB of ZIMs) plus packages and logs;
-# cloud-init's growpart expands the guest rootfs to fill it on first boot.
-VM_DISK_SIZE="8G"
+# Room for the content payload (wave-1 ~2.2 GiB of ZIMs, growing with the
+# wave-2 lanes) plus packages and logs; cloud-init's growpart expands the
+# guest rootfs to fill it on first boot.
+VM_DISK_SIZE="40G"
 
 preflight() {
     local missing=0

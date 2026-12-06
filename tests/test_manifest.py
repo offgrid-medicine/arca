@@ -339,6 +339,91 @@ sources:
         load_manifest(manifest_path, licenses_path)
 
 
+def test_title_key_round_trip(tmp_path):
+    # Optional human display title (wave 2): used for hub/ZIM display;
+    # absent -> None and consumers fall back to the derived slug.
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: titled-source
+    title: WHO Guidelines (English)
+    license: cc-by-sa-4.0
+    url: https://example.com/doc.pdf
+    languages: [en]
+    tiers: [2]
+    fetch_method: http
+    redistributable: true
+    payload: pdf
+  - name: untitled-source
+    license: cc-by-sa-4.0
+    url: https://example.com/other.pdf
+    languages: [en]
+    tiers: [2]
+    fetch_method: http
+    redistributable: true
+    payload: pdf
+""",
+    )
+    sources = load_manifest(manifest_path, licenses_path)
+    assert sources[0].title == "WHO Guidelines (English)"
+    assert sources[1].title is None
+
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: bad-title-source
+    title: 42
+    license: cc-by-sa-4.0
+    url: https://example.com/doc.pdf
+    languages: [en]
+    tiers: [2]
+    fetch_method: http
+    redistributable: true
+""",
+    )
+    with pytest.raises(ManifestError, match="bad-title-source"):
+        load_manifest(manifest_path, licenses_path)
+
+
+def test_payload_fetch_method_consistency(tmp_path):
+    # Consistency ruling: only the two existing pairs are constrained —
+    # payload zim requires fetch_method zim-download, payload pdf requires
+    # fetch_method http. payload api + fetch_method http stays valid.
+    def manifest_with(payload, fetch_method):
+        return f"""\
+sources:
+  - name: inconsistent-source
+    license: cc-by-sa-4.0
+    url: https://example.com/content
+    languages: [en]
+    tiers: [2]
+    fetch_method: {fetch_method}
+    redistributable: true
+    payload: {payload}
+"""
+
+    for payload, fetch_method in (("zim", "http"), ("pdf", "zim-download")):
+        manifest_path, licenses_path = write_files(
+            tmp_path, manifest_with(payload, fetch_method)
+        )
+        with pytest.raises(ManifestError, match="inconsistent-source"):
+            load_manifest(manifest_path, licenses_path)
+
+    for payload, fetch_method in (
+        ("zim", "zim-download"),
+        ("pdf", "http"),
+        ("api", "http"),
+    ):
+        manifest_path, licenses_path = write_files(
+            tmp_path, manifest_with(payload, fetch_method)
+        )
+        (source,) = load_manifest(manifest_path, licenses_path)
+        assert source.payload == payload
+        assert source.fetch_method == fetch_method
+
+
 HEX_A = "a" * 64
 HEX_B = "b" * 64
 

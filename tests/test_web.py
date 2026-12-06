@@ -141,10 +141,26 @@ def test_hub_without_zims_renders_no_kiwix_links(db_path):
     assert "/formulary?lang=en" in page.text
 
 
-def test_hub_tier_mapping_by_zim_name_prefix(db_path):
-    # The prefix mapping mirrors manifest.yaml tiers: Wikipedia serves every
-    # tier, WHO guidelines L2-L4, OpenStax L2-L3, CDC public health L3-L4.
-    # Unknown prefixes are linked from every tier so nothing is unreachable.
+def tier_cards(page_text: str) -> dict[str, str]:
+    cards = {}
+    for tier in ("L0", "L1", "L2", "L3", "L4"):
+        match = re.search(
+            rf'<section class="tier-card" id="tier-{tier}">(.*?)</section>',
+            page_text,
+            re.DOTALL,
+        )
+        assert match, f"no card for {tier}"
+        cards[tier] = match.group(1)
+    return cards
+
+
+def test_hub_tier_mapping_from_zim_meta_not_name_prefix(db_path):
+    # Hub tier chips are driven by zims.json (schema v2) tiers, which the
+    # pipeline copies from each source's manifest `tiers` — never by the
+    # ZIM's name. A ZIM whose meta declares tiers the old prefix map would
+    # not have chosen must appear exactly under its declared tiers, and a
+    # ZIM with NO catalog entry renders under EVERY tier with its raw name
+    # (loud, never hidden).
     zims = [
         "wikipedia_en_medicine_maxi_2026-10",
         "who_guidelines_en_2026-12",
@@ -152,34 +168,56 @@ def test_hub_tier_mapping_by_zim_name_prefix(db_path):
         "publichealth_cdc_principles_epidemiology_en_2026-12",
         "mystery_bundle_en_2026-12",
     ]
-    app = create_app(db_path, kiwix_base_url="http://localhost:8080", zim_names=zims)
+    zim_meta = {
+        "wikipedia_en_medicine_maxi_2026-10": {
+            "title": "Wikipedia Medicine (English)",
+            "lang": "en",
+            "tiers": [0, 1, 2, 3, 4],
+        },
+        # Deliberately NOT the old prefix mapping (L2-L4): meta wins.
+        "who_guidelines_en_2026-12": {
+            "title": "WHO Guidelines (English)",
+            "lang": "en",
+            "tiers": [1, 2],
+        },
+        "openstax_microbiology_en_2026-12": {
+            "title": "OpenStax Microbiology",
+            "lang": "en",
+            "tiers": [2, 3],
+        },
+        "publichealth_cdc_principles_epidemiology_en_2026-12": {
+            "title": "CDC Principles of Epidemiology (SS1978)",
+            "lang": "en",
+            "tiers": [3, 4],
+        },
+        # mystery_bundle_en_2026-12: no catalog entry at all.
+    }
+    app = create_app(
+        db_path,
+        kiwix_base_url="http://localhost:8080",
+        zim_names=zims,
+        zim_meta=zim_meta,
+    )
     page = TestClient(app).get("/", params={"lang": "en"})
     assert page.status_code == 200
-
-    cards = {}
-    for tier in ("L0", "L1", "L2", "L3", "L4"):
-        match = re.search(
-            rf'<section class="tier-card" id="tier-{tier}">(.*?)</section>',
-            page.text,
-            re.DOTALL,
-        )
-        assert match, f"no card for {tier}"
-        cards[tier] = match.group(1)
+    cards = tier_cards(page.text)
 
     for tier in ("L0", "L1", "L2", "L3", "L4"):
         assert "wikipedia_en_medicine_maxi_2026-10" in cards[tier]
-        assert "mystery_bundle_en_2026-12" in cards[tier]
-    for tier in ("L0", "L1"):
-        assert "who_guidelines_en_2026-12" not in cards[tier]
-        assert "openstax_microbiology_en_2026-12" not in cards[tier]
-    for tier in ("L2", "L3", "L4"):
+        # No meta -> every tier, raw slug as link text (loud, not hidden).
+        assert ">mystery_bundle_en_2026-12</a>" in cards[tier]
+    for tier in ("L1", "L2"):
         assert "who_guidelines_en_2026-12" in cards[tier]
+    for tier in ("L0", "L3", "L4"):
+        assert "who_guidelines_en_2026-12" not in cards[tier]
     for tier in ("L2", "L3"):
         assert "openstax_microbiology_en_2026-12" in cards[tier]
-    assert "openstax_microbiology_en_2026-12" not in cards["L4"]
-    assert "publichealth_cdc_principles_epidemiology_en_2026-12" not in cards["L2"]
+    for tier in ("L0", "L1", "L4"):
+        assert "openstax_microbiology_en_2026-12" not in cards[tier]
     for tier in ("L3", "L4"):
         assert "publichealth_cdc_principles_epidemiology_en_2026-12" in cards[tier]
+    for tier in ("L0", "L1", "L2"):
+        assert "publichealth_cdc_principles_epidemiology_en_2026-12" not in cards[tier]
 
 
 def test_hub_zim_links_prefer_page_language(db_path):
@@ -207,6 +245,7 @@ def test_zim_metadata_from_dir_reads_zims_json(tmp_path):
     import json
 
     (tmp_path / "who_guidelines_en_2026-12.zim").write_bytes(b"z")
+    (tmp_path / "legacy_v1_entry.zim").write_bytes(b"z")
     (tmp_path / "zims.json").write_text(
         json.dumps(
             [
@@ -214,7 +253,16 @@ def test_zim_metadata_from_dir_reads_zims_json(tmp_path):
                     "name": "who_guidelines_en_2026-12",
                     "title": "WHO Guidelines (English)",
                     "lang": "en",
-                }
+                    "tiers": [2, 3, 4],
+                    "source": "who-guidelines-en",
+                    "license_name": "CC BY-NC-SA 3.0 IGO",
+                },
+                {
+                    # schema v1 entry (older bundles): still understood.
+                    "name": "legacy_v1_entry",
+                    "title": "Legacy",
+                    "lang": "es",
+                },
             ]
         )
     )
@@ -222,7 +270,10 @@ def test_zim_metadata_from_dir_reads_zims_json(tmp_path):
     assert meta["who_guidelines_en_2026-12"] == {
         "title": "WHO Guidelines (English)",
         "lang": "en",
+        "tiers": [2, 3, 4],
     }
+    # v1 entries carry no tiers; the hub renders them under every tier.
+    assert meta["legacy_v1_entry"] == {"title": "Legacy", "lang": "es", "tiers": None}
     # No zims.json -> empty metadata (hub falls back to slugs).
     assert zim_metadata_from_dir(tmp_path / "missing") == {}
 

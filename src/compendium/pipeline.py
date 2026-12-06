@@ -16,7 +16,9 @@ failure exits non-zero naming the stage. ``--skip-fetch`` disables all
 network access (DailyMed/Wikidata then answer from their on-disk caches)
 and is strict about staged content: a pdf source with missing staged
 files fails the zims stage loudly instead of downloading or silently
-skipping. ``--skip-zim`` skips the multi-GB ZIM downloads and ZIM builds.
+skipping. ``--skip-zim`` skips the multi-GB ZIM downloads and ZIM builds
+and leaves the zims.json catalog untouched (a skipped run only sees
+partial state and must never clobber the catalog a full run wrote).
 """
 
 import argparse
@@ -43,8 +45,9 @@ BUDGET_GB = 64.0
 # see the manifest.yaml header): <prefix>_<slug>_<lang>_<edition>.zim.
 ZIM_EDITION = "2026-12"
 
-# Human titles for pipeline-built ZIMs and the zims.json catalog; unknown
-# sources fall back to the manifest source name.
+# Human titles for pipeline-built ZIMs and the zims.json catalog; a
+# manifest `title` key on the source wins, unknown sources fall back to
+# the manifest source name.
 ZIM_TITLES = {
     "wikipedia-en-medicine": "Wikipedia Medicine (English)",
     "wikipedia-es-medicine": "Wikipedia Medicina (español)",
@@ -285,6 +288,18 @@ def _zim_creator(source_name: str) -> str:
     return source_name
 
 
+def _source_title(source: Source) -> str:
+    """Display title: manifest ``title`` key, then the wave-1 table, then
+    the source name (the derived slug)."""
+    return source.title or ZIM_TITLES.get(source.name, source.name)
+
+
+def _license_name(source: Source, licenses: dict[str, dict]) -> str:
+    """Human-readable license name for the zims.json catalog."""
+    entry = licenses.get(source.license) or {}
+    return entry.get("name") or source.license
+
+
 def _zim_attribution(source: Source, licenses: dict[str, dict]) -> str:
     """ZIM index-footer attribution: the source's license NAME and URL.
 
@@ -318,7 +333,8 @@ def _build_source_zims(
     fetch cache keys on filename within a directory, so a shared dir would
     alias files across sources). Placeholder sources are logged-skipped
     (ruling R7). Returns one record per built ZIM: path, source name,
-    sha256, and the staging FetchResults (per-file provenance).
+    display title, audience tiers, license name, sha256, and the staging
+    FetchResults (per-file provenance).
     """
     built = []
     license_map = load_licenses(licenses_path)
@@ -334,6 +350,12 @@ def _build_source_zims(
         if skip_zim:
             _log("zims", f"{source.name}: ZIM build skipped (--skip-zim)")
             continue
+        record_meta = {
+            "source": source.name,
+            "title": _source_title(source),
+            "tiers": source.tiers,
+            "license_name": _license_name(source, license_map),
+        }
         if source.name == "hesperian-guides":
             # Hesperian's per-chapter index pages need a bespoke scraper,
             # not URL staging. Only reachable once the R7 placeholder lifts.
@@ -343,7 +365,7 @@ def _build_source_zims(
                 built.append(
                     {
                         "path": zim_path,
-                        "source": source.name,
+                        **record_meta,
                         "sha256": _sha256_file(zim_path),
                         # hesperian_<anchor>_<lang>.zim
                         "lang": zim_path.stem.rsplit("_", 1)[-1],
@@ -398,10 +420,9 @@ def _build_source_zims(
         else:
             from compendium.zim import build_pdf_zim
 
-            title = ZIM_TITLES.get(source.name, source.name)
             build_pdf_zim(
                 pdfs,
-                title,
+                record_meta["title"],
                 source.languages[0],
                 out_path,
                 creator=_zim_creator(source.name),
@@ -415,7 +436,7 @@ def _build_source_zims(
         built.append(
             {
                 "path": out_path,
-                "source": source.name,
+                **record_meta,
                 "sha256": _sha256_file(out_path),
                 "lang": source.languages[0],
                 "inputs": results,
@@ -594,25 +615,39 @@ def run_pipeline(args) -> int:
         f"{len(drugs)} drug rows",
     )
 
-    # --- zim catalog (hub titles + language markers) ---
-    zim_catalog = [
-        {
-            "name": result.path.stem,
-            "title": ZIM_TITLES.get(source.name, source.name),
-            "lang": source.languages[0],
-        }
-        for source, result in zim_results
-    ] + [
-        {
-            "name": record["path"].stem,
-            "title": ZIM_TITLES.get(record["source"], record["source"]),
-            "lang": record["lang"],
-        }
-        for record in built_zims
-    ]
+    # --- zim catalog (hub titles + tiers + language markers) ---
+    # zims.json schema v2 is the hub's single metadata source. It is
+    # written ONLY when the zims stage actually ran: a --skip-zim run sees
+    # partial state (no downloads, no builds) and must never clobber the
+    # catalog a full run wrote.
     zims_json_path = zims_dir / "zims.json"
-    zims_json_path.write_text(json.dumps(zim_catalog, indent=2) + "\n")
-    _log("bundle", f"zim catalog ({len(zim_catalog)} ZIMs) -> {zims_json_path}")
+    if args.skip_zim:
+        _log("bundle", f"zim catalog left untouched (--skip-zim): {zims_json_path}")
+    else:
+        license_map = load_licenses(args.licenses)
+        zim_catalog = [
+            {
+                "name": result.path.stem,
+                "title": _source_title(source),
+                "lang": source.languages[0],
+                "tiers": source.tiers,
+                "source": source.name,
+                "license_name": _license_name(source, license_map),
+            }
+            for source, result in zim_results
+        ] + [
+            {
+                "name": record["path"].stem,
+                "title": record["title"],
+                "lang": record["lang"],
+                "tiers": record["tiers"],
+                "source": record["source"],
+                "license_name": record["license_name"],
+            }
+            for record in built_zims
+        ]
+        zims_json_path.write_text(json.dumps(zim_catalog, indent=2) + "\n")
+        _log("bundle", f"zim catalog ({len(zim_catalog)} ZIMs) -> {zims_json_path}")
 
     # --- bundle manifest ---
     artifacts = [

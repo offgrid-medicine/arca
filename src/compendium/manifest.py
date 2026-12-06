@@ -20,6 +20,7 @@ PAYLOADS = {"pdf", "zim", "api"}
 
 SOURCE_KEYS = {
     "name",
+    "title",
     "license",
     "url",
     "urls",
@@ -52,6 +53,9 @@ class Source:
     # True marks an entry whose content does not yet match its declared
     # metadata (e.g. wrong language); later tasks must replace or resolve it.
     placeholder: bool = False
+    # Human display title for the hub and ZIM catalog; None falls back to
+    # the derived slug (the source name) at the consumer.
+    title: str | None = None
     # Ordered fallback chain (official host first, preservation mirrors
     # after); ``None`` normalizes to ``[url]`` so single-URL sources keep
     # working unchanged.
@@ -190,11 +194,21 @@ def _parse_source(entry: object, allowed: set[str]) -> Source:
     placeholder = entry.get("placeholder", False)
     if not isinstance(placeholder, bool):
         raise fail("'placeholder' must be a boolean")
+    title = entry.get("title")
+    if title is not None and not isinstance(title, str):
+        raise fail("'title' must be a string or null")
     payload = entry.get("payload")
     if payload is None:
         payload = _infer_payload(fetch_method, urls)
     elif payload not in PAYLOADS:
         raise fail(f"'payload' must be one of {sorted(PAYLOADS)}, got {payload!r}")
+    # Payload/fetch-method consistency, constrained to the two existing
+    # pairs only (ruling): other payloads — api today, future lanes — are
+    # not restricted here.
+    if payload == "zim" and fetch_method != "zim-download":
+        raise fail("'payload: zim' requires 'fetch_method: zim-download'")
+    if payload == "pdf" and fetch_method != "http":
+        raise fail("'payload: pdf' requires 'fetch_method: http'")
 
     return Source(
         name=name,
@@ -206,6 +220,7 @@ def _parse_source(entry: object, allowed: set[str]) -> Source:
         expected_sha256=expected_sha256,
         redistributable=True,
         placeholder=placeholder,
+        title=title,
         urls=urls,
         license_note=license_note,
         payload=payload,

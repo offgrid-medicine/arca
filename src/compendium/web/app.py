@@ -50,26 +50,21 @@ LANGS = ("en", "es")
 
 TIER_IDS = ("L0", "L1", "L2", "L3", "L4")
 
-# Audience-tier mapping for hub cards, by ZIM name prefix. This mirrors the
-# `tiers` lists in manifest.yaml for each source family (Wikipedia serves
-# every tier; WHO guidelines L2-L4; OpenStax L2-L3; FDA public health L2-L3;
-# CDC public health L3-L4; Hesperian L1-L2). ZIMs matching no prefix are
-# linked from EVERY tier so a new source family is never unreachable.
-ZIM_TIER_PREFIXES = (
-    ("wikipedia_", TIER_IDS),
-    ("who_guidelines_", ("L2", "L3", "L4")),
-    ("openstax_", ("L2", "L3")),
-    ("publichealth_fda_", ("L2", "L3")),
-    ("publichealth_cdc_", ("L3", "L4")),
-    ("hesperian_", ("L1", "L2")),
-)
 
+def _tiers_for_zim(name: str, zim_meta: dict[str, dict]) -> set[str]:
+    """Audience tiers for a ZIM, from the zims.json catalog (schema v2).
 
-def _tiers_for_zim(zim_name: str) -> tuple[str, ...]:
-    for prefix, tiers in ZIM_TIER_PREFIXES:
-        if zim_name.startswith(prefix):
-            return tiers
-    return TIER_IDS
+    The catalog's ``tiers`` are copied from each source's manifest entry —
+    the single source of truth. A ZIM with no catalog entry (hand-copied,
+    older bundle, new source family) renders under EVERY tier with its raw
+    name so new content is loud, never unreachable.
+    """
+    tiers = (zim_meta.get(name) or {}).get("tiers")
+    if isinstance(tiers, list):
+        ids = {f"L{t}" for t in tiers if isinstance(t, int)} & set(TIER_IDS)
+        if ids:
+            return ids
+    return set(TIER_IDS)
 
 
 def zim_names_from_dir(zims_dir: Path) -> list[str]:
@@ -81,11 +76,13 @@ def zim_names_from_dir(zims_dir: Path) -> list[str]:
 
 
 def zim_metadata_from_dir(zims_dir: Path) -> dict[str, dict]:
-    """ZIM display metadata (title, lang) from the pipeline's ``zims.json``.
+    """ZIM display metadata from the pipeline's ``zims.json`` catalog.
 
-    The pipeline writes ``zims.json`` next to the ZIMs it builds/downloads;
-    when it is absent (hand-copied ZIMs, older bundles) the hub falls back
-    to the raw slug and renders no language marker.
+    Schema v2 entries carry ``title``, ``lang``, and ``tiers`` (audience
+    tier integers from the manifest); v1 entries (title/lang only) are
+    still understood — their ZIMs render under every tier. When the file
+    is absent (hand-copied ZIMs, older bundles) the hub falls back to the
+    raw slug and renders no language marker.
     """
     zims_dir = Path(zims_dir)
     catalog = zims_dir / "zims.json"
@@ -98,9 +95,11 @@ def zim_metadata_from_dir(zims_dir: Path) -> dict[str, dict]:
     meta = {}
     for entry in entries if isinstance(entries, list) else []:
         if isinstance(entry, dict) and isinstance(entry.get("name"), str):
+            tiers = entry.get("tiers")
             meta[entry["name"]] = {
                 "title": entry.get("title") or entry["name"],
                 "lang": entry.get("lang"),
+                "tiers": tiers if isinstance(tiers, list) else None,
             }
     return meta
 
@@ -282,8 +281,8 @@ def create_app(
     # Hub cards link only to ZIMs actually present; with no set provided
     # (e.g. --zims-dir not given) no kiwix links are rendered at all.
     zim_names = list(zim_names or [])
-    # Display metadata (human title, language) from the pipeline's
-    # zims.json; ZIMs without an entry render their slug and no marker.
+    # Display metadata (human title, language, tiers) from the pipeline's
+    # zims.json; ZIMs without an entry render their slug under every tier.
     zim_meta = dict(zim_meta or {})
     package_dir = Path(__file__).parent
     templates = Jinja2Templates(directory=package_dir / "templates")
@@ -351,7 +350,9 @@ def create_app(
             return None
 
         def zim_links(tier: str) -> list[dict]:
-            names = [name for name in zim_names if tier in _tiers_for_zim(name)]
+            names = [
+                name for name in zim_names if tier in _tiers_for_zim(name, zim_meta)
+            ]
             # ZIMs matching the page language first; the rest stay reachable.
             names.sort(key=lambda name: (zim_language(name) != lang, name))
             links = []
