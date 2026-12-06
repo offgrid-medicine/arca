@@ -16,7 +16,7 @@ _SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 
 FETCH_METHODS = {"http", "zim-download"}
 
-PAYLOADS = {"pdf", "zim", "api"}
+PAYLOADS = {"pdf", "zim", "api", "xml"}
 
 SOURCE_KEYS = {
     "name",
@@ -63,9 +63,11 @@ class Source:
     # Free-text licensing/provenance remark (e.g. why a mirror is acceptable).
     license_note: str | None = None
     # What the pipeline stages from this source: "pdf" (staged files, built
-    # into a ZIM), "zim" (a ready-made ZIM download), or "api" (a bespoke
-    # lane: REST/SPARQL APIs, web pages, XML — anything the generic pdf/zim
-    # staging does not consume).
+    # into a ZIM), "zim" (a ready-made ZIM download), "xml" (a structured
+    # XML dataset parsed and rendered into HTML pages built into ZIMs —
+    # the MedlinePlus lane), or "api" (a bespoke lane: REST/SPARQL APIs,
+    # web pages — anything the generic pdf/zim/xml staging does not
+    # consume).
     payload: str = "api"
     # Per-file integrity pins: staged filename -> expected sha256 hex digest.
     # ``fetch_source`` verifies the pin on download AND on cache reuse; a
@@ -202,13 +204,15 @@ def _parse_source(entry: object, allowed: set[str]) -> Source:
         payload = _infer_payload(fetch_method, urls)
     elif payload not in PAYLOADS:
         raise fail(f"'payload' must be one of {sorted(PAYLOADS)}, got {payload!r}")
-    # Payload/fetch-method consistency, constrained to the two existing
+    # Payload/fetch-method consistency, constrained to the known
     # pairs only (ruling): other payloads — api today, future lanes — are
     # not restricted here.
     if payload == "zim" and fetch_method != "zim-download":
         raise fail("'payload: zim' requires 'fetch_method: zim-download'")
     if payload == "pdf" and fetch_method != "http":
         raise fail("'payload: pdf' requires 'fetch_method: http'")
+    if payload == "xml" and fetch_method != "http":
+        raise fail("'payload: xml' requires 'fetch_method: http'")
 
     return Source(
         name=name,

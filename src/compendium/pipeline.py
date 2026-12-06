@@ -7,9 +7,11 @@ runs the whole content build in stage order:
     downloads -> eEML parse -> Wikidata ES labels -> merge -> DailyMed
     labels (INN->USAN aliasing, ruling R5) -> zims stage (manifest-driven:
     every non-placeholder http source with ``payload: pdf`` is staged into
-    its own subdirectory and built into a ZIM; placeholder sources are
-    logged-skipped, ruling R7) -> formulary db build -> bundle manifest
-    printout with per-file sha256 + provenance and a 64 GB budget check.
+    its own subdirectory and built into a ZIM, ``payload: xml`` sources go
+    through the MedlinePlus lane — one source, one ZIM per language;
+    placeholder sources are logged-skipped, ruling R7) -> formulary db
+    build -> bundle manifest printout with per-file sha256 + provenance
+    and a 64 GB budget check.
 
 Every stage logs its source name, version, and artifact path; any stage
 failure exits non-zero naming the stage. ``--skip-fetch`` disables all
@@ -327,7 +329,8 @@ def _build_source_zims(
     transport=None,
 ) -> list[dict]:
     """Manifest-driven zims stage: stage pdf-payload http sources and build
-    one ZIM per source into ``zims_dir``.
+    one ZIM per source into ``zims_dir``; xml-payload sources go through
+    the MedlinePlus lane (one source -> one ZIM per language).
 
     Each staged source gets its OWN subdirectory of ``staging_root`` (the
     fetch cache keys on filename within a directory, so a shared dir would
@@ -339,7 +342,7 @@ def _build_source_zims(
     built = []
     license_map = load_licenses(licenses_path)
     for source in sources:
-        if source.fetch_method != "http" or source.payload != "pdf":
+        if source.fetch_method != "http" or source.payload not in ("pdf", "xml"):
             continue
         if source.placeholder:
             _log(
@@ -349,6 +352,18 @@ def _build_source_zims(
             continue
         if skip_zim:
             _log("zims", f"{source.name}: ZIM build skipped (--skip-zim)")
+            continue
+        if source.payload == "xml":
+            built.extend(
+                _build_xml_source_zims(
+                    source,
+                    staging_root=staging_root,
+                    zims_dir=zims_dir,
+                    license_map=license_map,
+                    skip_fetch=skip_fetch,
+                    transport=transport,
+                )
+            )
             continue
         record_meta = {
             "source": source.name,
@@ -443,6 +458,102 @@ def _build_source_zims(
             }
         )
     return built
+
+
+def _build_xml_source_zims(
+    source: Source,
+    *,
+    staging_root: Path,
+    zims_dir: Path,
+    license_map: dict[str, dict],
+    skip_fetch: bool,
+    transport=None,
+) -> list[dict]:
+    """XML lane: one MedlinePlus topics source -> one ZIM per language.
+
+    The staged XML lives at ``staging/<source>/mplus_topics.xml`` under a
+    stable name (the upstream dated filename rotates). Each language's
+    topics render to offline pages and build into
+    ``medlineplus_<lang>_<edition>.zim``; EN<->ES pages cross-link via
+    the sibling ZIM's stem. Returns one record per built ZIM (same shape
+    as the pdf lane's records, so the zims.json catalog and the bundle
+    manifest pick them up unchanged).
+    """
+    from compendium.medlineplus import (
+        STAGED_FILENAME,
+        ZIM_TITLES,
+        fetch_topics_xml,
+        parse_topics,
+        render_pages,
+    )
+    from compendium.zim import build_html_zim
+
+    if source.name != "nih-medlineplus-topics":
+        raise StageError(
+            "zims", f"{source.name}: no xml lane registered for this source"
+        )
+    staged_dir = staging_root / source.name
+    if skip_fetch and not (staged_dir / STAGED_FILENAME).is_file():
+        raise StageError(
+            "zims",
+            f"{source.name}: --skip-fetch but staged file missing: "
+            f"{staged_dir / STAGED_FILENAME}; run once without --skip-fetch",
+        )
+    result = fetch_topics_xml(source, staged_dir, transport=transport)
+    provenance = "cached" if result.from_cache else result.served_url
+    _log(
+        "zims",
+        f"{source.name}: {result.path.name} sha256:{result.sha256} "
+        f"provenance:{provenance} ({_human(result.bytes)})",
+    )
+    topics = parse_topics(result.path)
+    # The staged file's mtime is the fetch date: it dates the content even
+    # when a later --skip-fetch run rebuilds from cache.
+    fetch_date = (
+        datetime.fromtimestamp(result.path.stat().st_mtime, UTC).date().isoformat()
+    )
+    license_name = _license_name(source, license_map)
+    attribution = (
+        f"Information from MedlinePlus.gov — fetched {fetch_date}. "
+        f"{_zim_attribution(source, license_map)}"
+    )
+    zim_names = {lang: f"medlineplus_{lang}_{ZIM_EDITION}" for lang in source.languages}
+    records = []
+    for lang in source.languages:
+        pages = render_pages(
+            topics,
+            only_lang=lang,
+            fetch_date=fetch_date,
+            license_name=license_name,
+            cross_zim=zim_names,
+        )
+        out_path = build_html_zim(
+            name=zim_names[lang],
+            title=ZIM_TITLES[lang],
+            lang=lang,
+            pages=pages,
+            attribution=attribution,
+            license_name=license_name,
+            out_dir=zims_dir,
+        )
+        _log(
+            "zims",
+            f"{source.name}: built {out_path.name} "
+            f"({len(pages)} pages, {_human(out_path.stat().st_size)})",
+        )
+        records.append(
+            {
+                "path": out_path,
+                "source": source.name,
+                "title": ZIM_TITLES[lang],
+                "tiers": source.tiers,
+                "license_name": license_name,
+                "sha256": _sha256_file(out_path),
+                "lang": lang,
+                "inputs": [result],
+            }
+        )
+    return records
 
 
 def _sha256_file(path: Path) -> str:

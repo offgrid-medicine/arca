@@ -388,9 +388,10 @@ sources:
 
 
 def test_payload_fetch_method_consistency(tmp_path):
-    # Consistency ruling: only the two existing pairs are constrained —
-    # payload zim requires fetch_method zim-download, payload pdf requires
-    # fetch_method http. payload api + fetch_method http stays valid.
+    # Consistency ruling: only the known pairs are constrained —
+    # payload zim requires fetch_method zim-download, payload pdf and
+    # payload xml require fetch_method http. payload api + fetch_method
+    # http stays valid.
     def manifest_with(payload, fetch_method):
         return f"""\
 sources:
@@ -404,7 +405,11 @@ sources:
     payload: {payload}
 """
 
-    for payload, fetch_method in (("zim", "http"), ("pdf", "zim-download")):
+    for payload, fetch_method in (
+        ("zim", "http"),
+        ("pdf", "zim-download"),
+        ("xml", "zim-download"),
+    ):
         manifest_path, licenses_path = write_files(
             tmp_path, manifest_with(payload, fetch_method)
         )
@@ -414,6 +419,7 @@ sources:
     for payload, fetch_method in (
         ("zim", "zim-download"),
         ("pdf", "http"),
+        ("xml", "http"),
         ("api", "http"),
     ):
         manifest_path, licenses_path = write_files(
@@ -604,10 +610,11 @@ def test_wave2_nd_sources_declare_verbatim_shipping():
 def test_repo_manifest_payloads_set_on_every_entry():
     sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
     by_name = {source.name: source for source in sources}
-    assert all(source.payload in {"pdf", "zim", "api"} for source in sources)
+    assert all(source.payload in {"pdf", "zim", "api", "xml"} for source in sources)
     assert by_name["wikipedia-en-medicine"].payload == "zim"
     assert by_name["dailymed-labels"].payload == "api"
     assert by_name["hesperian-guides"].payload == "pdf"
+    assert by_name["nih-medlineplus-topics"].payload == "xml"
     for name in (
         "openstax-anatomy-physiology",
         "openstax-microbiology",

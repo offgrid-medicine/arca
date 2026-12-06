@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<health-topics total="6" date-generated="12/05/2026 02:30:06">
+<health-topic meta-desc="A1C is a blood test for type 2 diabetes and prediabetes." title="A1C" url="https://medlineplus.gov/a1c.html" id="6308" language="English" date-created="12/22/2015">
+<also-called>Glycohemoglobin</also-called>
+<also-called>HbA1C</also-called>
+<full-summary>&lt;p&gt;A1C is a blood test for &lt;a href="https://medlineplus.gov/diabetestype2.html"&gt;type 2 diabetes&lt;/a&gt; and prediabetes. It measures your average blood glucose over the past 3 months. See &lt;a href="https://www.cdc.gov/diabetes/"&gt;CDC guidance&lt;/a&gt; and this &lt;a href="https://medlineplus.gov/ency/article/003482.htm"&gt;encyclopedia article&lt;/a&gt;.&lt;/p&gt;</full-summary>
+<group url="https://medlineplus.gov/laboratorytests.html" id="23">Laboratory Tests</group>
+<group url="https://medlineplus.gov/diabetes.html" id="7">Diabetes</group>
+<language-mapped-topic url="https://medlineplus.gov/spanish/a1c.html" id="7308" language="Spanish">A1C</language-mapped-topic>
+<site title="A1C Test" url="https://www.niddk.nih.gov/health-information/a1c" language-mapped-url="https://www.niddk.nih.gov/health-information/a1c">
+<information-category>Diagnosis and Tests</information-category>
+<organization>National Institute of Diabetes and Digestive and Kidney Diseases</organization>
+</site>
+</health-topic>
+<health-topic meta-desc="Type 2 diabetes is a disease in which your body does not use insulin properly." title="Diabetes Type 2" url="https://medlineplus.gov/diabetestype2.html" id="1175" language="English" date-created="08/17/2000">
+<also-called>Adult-onset diabetes</also-called>
+<full-summary>&lt;p&gt;Type 2 diabetes is a chronic disease. Doctors diagnose it with an &lt;a href="a1c.html"&gt;A1C test&lt;/a&gt;. A &lt;a href="notatopic.html"&gt;missing topic link&lt;/a&gt; should never survive rendering.&lt;/p&gt;</full-summary>
+<group url="https://medlineplus.gov/diabetes.html" id="7">Diabetes</group>
+<language-mapped-topic url="https://medlineplus.gov/spanish/diabetestype2.html" id="2175" language="Spanish">Diabetes tipo 2</language-mapped-topic>
+<site title="Type 2 Diabetes" url="https://www.niddk.nih.gov/health-information/type-2-diabetes" language-mapped-url="https://www.niddk.nih.gov/health-information/type-2-diabetes">
+<information-category>Overview</information-category>
+<organization>National Institute of Diabetes and Digestive and Kidney Diseases</organization>
+</site>
+</health-topic>
+<health-topic meta-desc="Eczema is a condition that causes dry, itchy, inflamed skin." title="Eczema" url="https://medlineplus.gov/eczema.html" id="1215" language="English" date-created="10/05/2006">
+<also-called>Atopic dermatitis</also-called>
+<group url="https://medlineplus.gov/skinnailsandhair.html" id="14">Skin, Nails and Hair</group>
+<language-mapped-topic url="https://medlineplus.gov/spanish/eczema.html" id="2215" language="Spanish">Eccema</language-mapped-topic>
+<site title="Eczema" url="https://www.aad.org/public/diseases/eczema" language-mapped-url="https://www.aad.org/public/diseases/eczema">
+<information-category>Overview</information-category>
+<organization>American Academy of Dermatology</organization>
+</site>
+</health-topic>
+<health-topic meta-desc="La A1C es un análisis de sangre para la diabetes tipo 2 y la prediabetes." title="A1C" url="https://medlineplus.gov/spanish/a1c.html" id="7308" language="Spanish" date-created="12/22/2015">
+<also-called>Hemoglobina glicosilada</also-called>
+<full-summary>&lt;p&gt;La A1C es un análisis de sangre para la &lt;a href="../spanish/diabetestype2.html"&gt;diabetes tipo 2&lt;/a&gt; y la prediabetes. Mide el nivel promedio de glucosa en la sangre durante los últimos 3 meses. Vea también &lt;a href="https://www.mayoclinic.org/es/tests-procedures/a1c-test/about/pac-20384643"&gt;la prueba de A1C en Mayo Clinic&lt;/a&gt;.&lt;/p&gt;&lt;img src="https://medlineplus.gov/images/ManSitting.jpg" alt=""/&gt;</full-summary>
+<group url="https://medlineplus.gov/spanish/laboratorytests.html" id="23">Análisis de laboratorio</group>
+<language-mapped-topic url="https://medlineplus.gov/a1c.html" id="6308" language="English">A1C</language-mapped-topic>
+<site title="Prueba de A1C" url="https://www.niddk.nih.gov/health-information/a1c" language-mapped-url="https://www.niddk.nih.gov/health-information/a1c">
+<information-category>Diagnóstico y pruebas</information-category>
+<organization>Instituto Nacional de la Diabetes y las Enfermedades Digestivas y Renales</organization>
+</site>
+</health-topic>
+<health-topic meta-desc="La diabetes tipo 2 es una enfermedad en la que el cuerpo no usa la insulina adecuadamente." title="Diabetes tipo 2" url="https://medlineplus.gov/spanish/diabetestype2.html" id="2175" language="Spanish" date-created="08/17/2000">
+<also-called>Diabetes de inicio en la adultez</also-called>
+<full-summary>&lt;p&gt;La diabetes tipo 2 es una enfermedad crónica. Los médicos la diagnostican con una &lt;a href="https://medlineplus.gov/spanish/a1c.html"&gt;prueba de A1C&lt;/a&gt;.&lt;/p&gt;</full-summary>
+<group url="https://medlineplus.gov/spanish/diabetes.html" id="7">Diabetes</group>
+<language-mapped-topic url="https://medlineplus.gov/diabetestype2.html" id="1175" language="English">Diabetes Type 2</language-mapped-topic>
+<site title="Diabetes tipo 2" url="https://www.niddk.nih.gov/health-information/type-2-diabetes" language-mapped-url="https://www.niddk.nih.gov/health-information/type-2-diabetes">
+<information-category>Información general</information-category>
+<organization>Instituto Nacional de la Diabetes y las Enfermedades Digestivas y Renales</organization>
+</site>
+</health-topic>
+<health-topic meta-desc="El eccema es una afección que causa piel seca, con comezón e inflamada." title="Eccema" url="https://medlineplus.gov/spanish/eczema.html" id="2215" language="Spanish" date-created="10/05/2006">
+<also-called>Dermatitis atópica</also-called>
+<full-summary>&lt;p&gt;El eccema es una afección que causa piel seca, con comezón e inflamada. Los pacientes con &lt;topic id="2175"&gt;diabetes tipo 2&lt;/topic&gt; y &lt;topic id="9999"&gt;un tema desconocido&lt;/topic&gt; deben consultar a su médico.&lt;/p&gt;</full-summary>
+<group url="https://medlineplus.gov/spanish/skinnailsandhair.html" id="14">Piel, cabello y uñas</group>
+<language-mapped-topic url="https://medlineplus.gov/eczema.html" id="1215" language="English">Eczema</language-mapped-topic>
+<site title="Eccema" url="https://www.aad.org/public/diseases/eczema" language-mapped-url="https://www.aad.org/public/diseases/eczema">
+<information-category>Información general</information-category>
+<organization>Academia Estadounidense de Dermatología</organization>
+</site>
+</health-topic>
+</health-topics>

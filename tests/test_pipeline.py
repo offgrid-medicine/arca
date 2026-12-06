@@ -597,3 +597,96 @@ def test_zim_payload_sources_never_reach_zimwriterfs(tmp_path, monkeypatch):
     )
     assert built == []
     assert not (tmp_path / "staging" / source.name).exists()
+
+
+# --- Wave 2, Task 3: MedlinePlus XML lane (one source -> two ZIMs) -----------
+
+MEDLINEPLUS_SOURCE_YAML = """\
+
+  - name: nih-medlineplus-topics
+    payload: xml
+    license: public-domain-us-gov
+    url: https://medlineplus.gov/xml/mplus_topics_2026-12-05.xml
+    languages: [en, es]
+    tiers: [0, 1, 2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+"""
+
+
+@pytest.fixture
+def medlineplus_content_dir(content_dir):
+    from compendium.medlineplus import STAGED_FILENAME
+
+    content, manifest_path = content_dir
+    manifest_path.write_text(manifest_path.read_text() + MEDLINEPLUS_SOURCE_YAML)
+    # The XML is already staged (a previous run downloaded it), so the zims
+    # stage works from cache without network under --skip-fetch.
+    staged = content / "staging" / "nih-medlineplus-topics"
+    staged.mkdir(parents=True)
+    shutil.copyfile(FIXTURES / "mplus_topics_sample.xml", staged / STAGED_FILENAME)
+    return content, manifest_path
+
+
+def test_zims_stage_builds_both_medlineplus_zims(medlineplus_content_dir, capsys):
+    content, manifest_path = medlineplus_content_dir
+    assert run_without_skip_zim(content, manifest_path) == 0
+    capsys.readouterr()
+
+    en_zim = content / "zims" / "medlineplus_en_2026-12.zim"
+    es_zim = content / "zims" / "medlineplus_es_2026-12.zim"
+    assert en_zim.is_file() and es_zim.is_file()
+
+    # One source -> TWO zims.json entries (schema v2).
+    catalog = json.loads((content / "zims" / "zims.json").read_text())
+    by_name = {entry["name"]: entry for entry in catalog}
+    assert by_name["medlineplus_en_2026-12"] == {
+        "name": "medlineplus_en_2026-12",
+        "title": "MedlinePlus (English)",
+        "lang": "en",
+        "tiers": [0, 1, 2, 3],
+        "source": "nih-medlineplus-topics",
+        "license_name": "Public domain (US government work)",
+    }
+    assert by_name["medlineplus_es_2026-12"] == {
+        "name": "medlineplus_es_2026-12",
+        "title": "MedlinePlus (Español)",
+        "lang": "es",
+        "tiers": [0, 1, 2, 3],
+        "source": "nih-medlineplus-topics",
+        "license_name": "Public domain (US government work)",
+    }
+
+    # Spot-check: the ES ZIM serves a Spanish topic page, offline-clean.
+    from libzim.reader import Archive
+
+    archive = Archive(es_zim)
+    html = bytes(archive.get_entry_by_path("a1c.html").get_item().content).decode()
+    assert "diabetes tipo 2" in html
+    assert 'href="http' not in html
+    assert "Information from MedlinePlus.gov" in html
+
+    # The bundle manifest records both built ZIMs with provenance.
+    bundle = json.loads((content / "bundle-manifest.json").read_text())
+    medlineplus_entries = [a for a in bundle["artifacts"] if "medlineplus" in a["path"]]
+    assert len(medlineplus_entries) == 2
+    for entry in medlineplus_entries:
+        assert len(entry["sha256"]) == 64
+        assert "nih-medlineplus-topics" in entry["provenance"]
+
+
+def test_medlineplus_skip_fetch_with_missing_staged_xml_fails(
+    medlineplus_content_dir, capsys
+):
+    # Offline mode is strict for the xml lane too: a missing staged XML is
+    # a loud stage failure, never a download, never a silent skip.
+    from compendium.medlineplus import STAGED_FILENAME
+
+    content, manifest_path = medlineplus_content_dir
+    (content / "staging" / "nih-medlineplus-topics" / STAGED_FILENAME).unlink()
+
+    assert run_without_skip_zim(content, manifest_path) == 1
+    err = capsys.readouterr().err
+    assert "zims" in err
+    assert STAGED_FILENAME in err

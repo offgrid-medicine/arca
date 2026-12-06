@@ -20,10 +20,10 @@ and logs each one; any stage failure exits non-zero naming the stage:
 1. **manifest** — loads `manifest.yaml` through the license gate in
    `licenses.yaml`. Sources marked `placeholder: true` are skipped and
    the skip is logged (currently: `hesperian-guides`, pending written
-   redistribution permission — see §5 — plus `cdc-yellow-book`,
-   `cdc-field-epi-manual`, and `nih-medlineplus-topics`, which are
-   HTML/XML-only with no redistributable PDF — findings in each source's
-   `license_note` in `manifest.yaml` and in §9).
+   redistribution permission — see §5 — plus `cdc-yellow-book` and
+   `cdc-field-epi-manual`, which are HTML-only with no redistributable
+   PDF — findings in each source's `license_note` in `manifest.yaml` and
+   in §9).
 2. **fetch-eml** — downloads the eEML full-list page
    (`https://list.essentialmeds.org/`, the WHO's machine-readable 23rd
    EML) into `data/sources/who-eml-en.html`.
@@ -38,12 +38,21 @@ and logs each one; any stage failure exits non-zero naming the stage:
    API, throttled to one request per 0.4 s (full run: tens of minutes).
    Cached per drug in `data/cache/dailymed/`; failures are recorded, the
    run always continues.
-7. **zims** — manifest-driven PDF→ZIM builds (`zimwriterfs` required,
-   pinned copy in `data/tools/` or on PATH): every non-placeholder
+7. **zims** — manifest-driven ZIM builds: every non-placeholder
    `payload: pdf` source — the OpenStax textbooks, WHO guideline bundles,
    and FDA/CDC public-health PDFs — is staged into
-   `data/staging/<source>/` and built into a ZIM under `data/zims/`;
-   multi-URL sources fetch through their fallback chains (§9).
+   `data/staging/<source>/` and built into a ZIM under `data/zims/`
+   (`zimwriterfs` required, pinned copy in `data/tools/` or on PATH);
+   multi-URL sources fetch through their fallback chains (§9). The one
+   `payload: xml` source (`nih-medlineplus-topics`, wave 2) goes through
+   the MedlinePlus lane instead: the dated topics XML is staged to
+   `data/staging/nih-medlineplus-topics/mplus_topics.xml` (when the
+   manifest's pinned date 404s, the newest
+   `mplus_topics_YYYY-MM-DD.xml` linked from
+   `https://medlineplus.gov/xml.html` is resolved), parsed, rendered to
+   offline HTML (no external hyperlinks; EN↔ES pages cross-link), and
+   built into TWO ZIMs — `medlineplus_en_2026-12.zim` and
+   `medlineplus_es_2026-12.zim` — via `zimscraperlib` (no zimwriterfs).
 8. **db-build** — writes `data/formulary.db` (drugs, label sections,
    source versions including every ZIM's sha256, failed-label list in
    `meta`).
@@ -214,13 +223,13 @@ rebuild the image. Also remove the license-gate refusal in
   parenthetical qualifiers (e.g. "paracetamol (acetaminophen)") often
   miss the exact Wikidata match.
 - **Hesperian** excluded until permission (§5).
-- **Wave-1 placeholders (HTML/XML-only, no PDF to redistribute).** The
+- **Wave-1 placeholders (HTML-only, no PDF to redistribute).** The
   CDC Yellow Book and the CDC Field Epidemiology Manual publish current
-  editions as HTML-only — no official or archived PDF exists — and
-  MedlinePlus bulk redistribution is terms-clean but XML-only. All three
-  stay `placeholder: true` in `manifest.yaml` pending a non-PDF content
+  editions as HTML-only — no official or archived PDF exists. Both
+  stay `placeholder: true` in `manifest.yaml` pending an HTML content
   lane; the full vetting findings (with live-verification dates) are in
-  each source's `license_note`. See §9.
+  each source's `license_note`. See §9. (The third wave-1 placeholder,
+  MedlinePlus, shipped in wave 2 via the XML lane — §7 step 7.)
 - **Label sections** cover indications, dosage, warnings,
   contraindications, pregnancy, pediatric/geriatric use only; labels
   whose SPL is image-only store no section rows.
@@ -481,9 +490,11 @@ the mirror provably carries the original bytes.
   Elsevier, not redistributable). Findings with verification dates are
   in each source's `license_note` in `manifest.yaml`; both ship once a
   non-PDF (HTML) content lane exists.
-- **MedlinePlus** — bulk redistribution is terms-clean (attribution
-  line required) but the bulk format is XML, not PDF; awaiting a wave-2
-  XML lane.
+- **MedlinePlus** — SHIPPED in wave 2 via the XML lane (§7 step 7):
+  `nih-medlineplus-topics` is a real `payload: xml` source building
+  `medlineplus_en_2026-12.zim` and `medlineplus_es_2026-12.zim` with the
+  required "Information from MedlinePlus.gov" attribution in every page
+  footer and ZIM index.
 - **DailyMed label coverage** — 159 of 650 drugs still unlabeled
   (§6 has the breakdown and the db query).
 - **Spanish names** — 248 of 805 drug rows flagged `missing-es` (§6).

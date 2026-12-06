@@ -6,8 +6,10 @@
 # `payload` declares what the pipeline stages from a source:
 #   pdf — PDF files staged per source and built into a ZIM by the zims stage
 #   zim — a ready-made ZIM download (fetch_method: zim-download)
+#   xml — a structured XML dataset (MedlinePlus topics) parsed, rendered to
+#         offline HTML, and built into per-language ZIMs by the zims stage
 #   api — a bespoke lane the generic staging does not consume (REST/SPARQL
-#         APIs, the eEML web page, and placeholders awaiting an HTML/XML lane)
+#         APIs, the eEML web page, and placeholders awaiting an HTML lane)
 #
 # `sha256` pins integrity PER STAGED FILE (staged filename -> digest), so a
 # multi-file source pins each of its files. fetch_source verifies the pin on
@@ -240,8 +242,9 @@ sources:
   # Vetting rejected/deferred (see each placeholder's license_note for the
   # full findings): CDC Yellow Book and CDC Field Epidemiology Manual are
   # HTML-only today (no official PDF of a current edition exists); NIH
-  # MedlinePlus bulk redistribution is terms-clean but XML-only. All three
-  # are placeholder: true pending a non-PDF content lane.
+  # MedlinePlus bulk redistribution is terms-clean but XML-only. The two
+  # CDC entries stay placeholder: true pending an HTML content lane; the
+  # MedlinePlus entry shipped in wave 2 via the XML lane below.
 
   # Chosen as the FDA public-domain reference: the Bad Bug Book is the
   # standard outbreak-response reference for foodborne pathogens.
@@ -363,33 +366,35 @@ sources:
       is a US federal work, so an HTML-ingest lane can ship it under
       public-domain-us-gov.
 
-  # PLACEHOLDER (findings 2026-12-05): MedlinePlus bulk redistribution is
-  # terms-clean but not PDF-shaped. https://medlineplus.gov/xml.html
-  # (verified live 2026-12-05): "MedlinePlus produces XML data sets that
-  # you are welcome to download and use ... If you use data from
-  # MedlinePlus XML files or build an interface that utilizes the files,
-  # please indicate that the information is from MedlinePlus.gov."
-  # Health-topic XML (EN+ES, updated Tue-Sat) carries NLM-written
-  # summaries, MeSH vocabulary, and site-record metadata — no PDF bulk
-  # exists. Not stageable through the wave-1 PDF pipeline; recommend a
-  # wave-2 XML lane with the attribution line in the ZIM.
+  # Wave 2, Task 3: MedlinePlus shipped via the XML lane (was a wave-1
+  # placeholder — bulk redistribution is terms-clean but XML-only, so no
+  # PDF transport could ever carry it). One source builds TWO ZIMs:
+  # medlineplus_en_2026-12.zim and medlineplus_es_2026-12.zim; ES records
+  # carry full Spanish full-summary text. The dated file rotates as NLM
+  # republishes (Tue-Sat); when the pinned date 404s, the pipeline
+  # resolves the newest mplus_topics_YYYY-MM-DD.xml linked from
+  # https://medlineplus.gov/xml.html. The staged XML is deliberately NOT
+  # sha256-pinned: each rotation is a new file, so the digest is recorded
+  # per run in the bundle manifest instead.
   - name: nih-medlineplus-topics
-    payload: api
+    title: "MedlinePlus Health Topics"
+    payload: xml
     license: public-domain-us-gov
-    url: https://medlineplus.gov/xml.html
+    url: https://medlineplus.gov/xml/mplus_topics_2026-12-05.xml
     languages: [en, es]
     tiers: [0, 1, 2, 3]
     fetch_method: http
     expected_sha256: null
     redistributable: true
-    placeholder: true
     license_note: >-
-      Placeholder, vetted 2026-12-05: redistribution permitted with
-      attribution per medlineplus.gov/xml.html ("welcome to download and
-      use ... please indicate that the information is from
-      MedlinePlus.gov", quoted 2026-12-05); NLM-produced, US federal
-      (public-domain-us-gov). Blocked only on format: bulk is XML, the
-      wave-1 pipeline stages PDFs. No PDF transport exists to mirror.
+      Redistribution permitted with attribution per
+      medlineplus.gov/xml.html ("welcome to download and use ... please
+      indicate that the information is from MedlinePlus.gov", quoted
+      2026-12-05); NLM-produced, US federal (public-domain-us-gov). The
+      attribution line ships in every rendered page footer and in the ZIM
+      index. Pinned dated file verified live 2026-12-05: HTTP 200,
+      30131556 bytes, 1017 English + 1016 Spanish topic records (the
+      header's total="2033" counts both languages together).
 
   # --- Wave 2, Task 2: Kiwix catalog wave (ready-made ZIM downloads) ---
   # Every entry here is a ready-made ZIM from download.kiwix.org (the

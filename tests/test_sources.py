@@ -197,7 +197,6 @@ TASK3_REAL = {"fda-emergency-reference", "cdc-principles-epidemiology"}
 TASK3_PLACEHOLDERS = {
     "cdc-yellow-book",
     "cdc-field-epi-manual",
-    "nih-medlineplus-topics",
 }
 
 
@@ -213,6 +212,16 @@ def test_task3_public_health_entries_present():
         assert by_name[name].placeholder is False, name
     for name in TASK3_PLACEHOLDERS:
         assert by_name[name].placeholder is True, name
+
+
+def test_medlineplus_flipped_from_placeholder_to_real_xml_source():
+    # Wave 2, Task 3: the MedlinePlus XML lane shipped — the wave-1
+    # placeholder is now a real payload: xml source (one source, two ZIMs).
+    source = load_real_sources()["nih-medlineplus-topics"]
+    assert source.placeholder is False
+    assert source.payload == "xml"
+    assert source.fetch_method == "http"
+    assert source.languages == ["en", "es"]
 
 
 def test_task3_real_sources_official_first_then_pinned_wayback():
