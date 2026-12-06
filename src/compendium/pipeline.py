@@ -14,7 +14,9 @@ runs the whole content build in stage order:
 Every stage logs its source name, version, and artifact path; any stage
 failure exits non-zero naming the stage. ``--skip-fetch`` disables all
 network access (DailyMed/Wikidata then answer from their on-disk caches)
-and ``--skip-zim`` skips the multi-GB ZIM downloads and ZIM builds.
+and is strict about staged content: a pdf source with missing staged
+files fails the zims stage loudly instead of downloading or silently
+skipping. ``--skip-zim`` skips the multi-GB ZIM downloads and ZIM builds.
 """
 
 import argparse
@@ -33,7 +35,7 @@ from compendium.eml import MIN_ENTRIES, merge_eml, parse_eeml
 from compendium.esnames import fetch_es_labels
 from compendium.fetch import FetchResult, fetch_source
 from compendium.manifest import Source, load_licenses, load_manifest
-from compendium.sources import stage_pdf_source_results
+from compendium.sources import expected_staged_filenames, stage_pdf_source_results
 
 BUDGET_GB = 64.0
 
@@ -344,13 +346,21 @@ def _build_source_zims(
                 )
             continue
         staged_dir = staging_root / source.name
-        if skip_fetch and not any(staged_dir.glob("*.pdf")):
-            _log(
-                "zims",
-                f"{source.name}: skipped (--skip-fetch, nothing staged in "
-                f"{staged_dir})",
-            )
-            continue
+        if skip_fetch:
+            # Offline mode is strict: never touch the network, and never
+            # silently drop a source — a missing staged file fails the stage.
+            missing = [
+                name
+                for name in expected_staged_filenames(source)
+                if not (staged_dir / name).is_file()
+            ]
+            if missing:
+                raise StageError(
+                    "zims",
+                    f"{source.name}: --skip-fetch but staged file(s) missing: "
+                    f"{', '.join(missing)} (expected in {staged_dir}); "
+                    "run once without --skip-fetch",
+                )
         results = stage_pdf_source_results(source, staged_dir, transport=transport)
         pins = source.sha256 or {}
         for result in results:

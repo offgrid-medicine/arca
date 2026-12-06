@@ -418,6 +418,40 @@ def test_zims_stage_reports_pin_backfill_and_verification(
     )
 
 
+TWO_FILE_SOURCE_YAML = """\
+
+  - name: who-guidelines-en
+    license: who-free-use
+    urls:
+      - "https://iris.example.org/u1/content#who-ipc-en.pdf"
+      - "https://iris.example.org/u2/content#who-bec-en.pdf"
+    languages: [en]
+    tiers: [2, 3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    payload: pdf
+"""
+
+
+def test_skip_fetch_with_missing_staged_files_fails_naming_gap(pdf_content_dir, capsys):
+    # Offline mode is strict: a partially-staged source under --skip-fetch
+    # is a loud stage failure naming the missing files — never a download,
+    # never a silent skip.
+    content, manifest_path = pdf_content_dir
+    manifest_path.write_text(manifest_path.read_text() + TWO_FILE_SOURCE_YAML)
+    staged = content / "staging" / "who-guidelines-en"
+    staged.mkdir(parents=True)
+    (staged / "who-ipc-en.pdf").write_bytes(b"%PDF-1.7 staged")
+    # who-bec-en.pdf is deliberately NOT staged.
+
+    assert run_without_skip_zim(content, manifest_path) == 1
+    err = capsys.readouterr().err
+    assert "zims" in err
+    assert "who-bec-en.pdf" in err
+    assert "who-ipc-en.pdf" not in err
+
+
 def test_zim_attribution_carries_license_name_and_url():
     # The ZIM index footer must name the source's actual license and link
     # it — WHO guidelines are CC BY-NC-SA 3.0 IGO, not "who-free-use".
