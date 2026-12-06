@@ -79,7 +79,12 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import load_pem_public_key
 
-from compendium.manifest import ManifestError, Source, load_manifest
+from compendium.manifest import (
+    ManifestError,
+    Source,
+    load_licenses,
+    load_manifest,
+)
 from compendium.pipeline import license_display_name, source_title, write_zims_json
 
 _KIWIX_HOST = "download.kiwix.org"
@@ -419,10 +424,16 @@ def _superseded_files(zims_dir: Path, filename: str) -> list[Path]:
     )
 
 
-def _regenerate_zims_json(zims_dir: Path, sources: list[Source], state: dict) -> None:
+def _regenerate_zims_json(
+    zims_dir: Path,
+    sources: list[Source],
+    state: dict,
+    licenses: dict[str, dict] | None = None,
+) -> None:
     """Rebuild zims.json after an apply, composing entries from the
     manifest + state for updated sources and PRESERVING entries owned by
     other lanes (pipeline-built ZIMs the updater never touches)."""
+    licenses = licenses or {}
     catalog_path = zims_dir / "zims.json"
     existing = []
     if catalog_path.is_file():
@@ -445,9 +456,10 @@ def _regenerate_zims_json(zims_dir: Path, sources: list[Source], state: dict) ->
                 "lang": source.languages[0],
                 "tiers": source.tiers,
                 "source": source.name,
-                # No licenses map here; the display falls back to the
-                # license key (e.g. "cc-by-sa-4.0").
-                "license_name": license_display_name(source, {}),
+                # No licenses map -> display falls back to the license
+                # key (e.g. "cc-by-sa-4.0"); main always passes the real
+                # map so appliance runs get human-readable names.
+                "license_name": license_display_name(source, licenses),
             }
         )
     write_zims_json(zims_dir, catalog)
@@ -461,6 +473,7 @@ def apply_updates(
     *,
     budget_gb: float,
     smoke=None,
+    licenses: dict[str, dict] | None = None,
 ) -> list[str]:
     """Install strictly-newer catalog ZIMs, atomically and reversibly.
 
@@ -522,7 +535,7 @@ def apply_updates(
             "updated": datetime.now(UTC).date().isoformat(),
         }
         save_state(state, state_path)
-        _regenerate_zims_json(zims_dir, sources, state)
+        _regenerate_zims_json(zims_dir, sources, state, licenses)
         for old_path in superseded:
             old_path.unlink()
         used_bytes = used_bytes - superseded_bytes + target.stat().st_size
@@ -645,6 +658,7 @@ def main(argv=None) -> int:
         return 0
     try:
         sources = load_manifest(args.manifest, args.licenses)
+        license_map = load_licenses(args.licenses) if args.command == "apply" else {}
     except ManifestError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -662,6 +676,7 @@ def main(argv=None) -> int:
                     args.state,
                     client,
                     budget_gb=args.budget_gb,
+                    licenses=license_map,
                 )
         except UpdateError as exc:
             print(f"error: update {args.command} failed: {exc}", file=sys.stderr)

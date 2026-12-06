@@ -521,6 +521,46 @@ def test_zims_json_regenerated_with_schema_v2_keys(tmp_path):
     assert entry["license_name"]
 
 
+def test_apply_zims_json_uses_license_display_name(tmp_path):
+    zims_dir = make_zims_dir(tmp_path)
+    licenses = {
+        "cc-by-sa-4.0": {
+            "spdx_or_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+            "name": "CC BY-SA 4.0",
+            "redistribution": True,
+        }
+    }
+    apply_updates(
+        [make_source()],
+        zims_dir,
+        tmp_path / "updates-state.json",
+        make_apply_client(),
+        budget_gb=64.0,
+        smoke=ok_smoke(),
+        licenses=licenses,
+    )
+    catalog = json.loads((zims_dir / "zims.json").read_text())
+    entry = next(e for e in catalog if e["source"] == "wikipedia-en-medicine")
+    assert entry["license_name"] == "CC BY-SA 4.0"
+
+
+def test_apply_zims_json_license_key_fallback_without_map(tmp_path):
+    # No licenses map (the default): the entry still validates against
+    # schema v2, with the license key as the display-name fallback.
+    zims_dir = make_zims_dir(tmp_path)
+    apply_updates(
+        [make_source()],
+        zims_dir,
+        tmp_path / "updates-state.json",
+        make_apply_client(),
+        budget_gb=64.0,
+        smoke=ok_smoke(),
+    )
+    catalog = json.loads((zims_dir / "zims.json").read_text())
+    entry = next(e for e in catalog if e["source"] == "wikipedia-en-medicine")
+    assert entry["license_name"] == "cc-by-sa-4.0"
+
+
 def test_verify_signature_roundtrip_and_tamper(tmp_path):
     private_key = Ed25519PrivateKey.generate()
     pubkey_path = tmp_path / "updates.pubkey"
