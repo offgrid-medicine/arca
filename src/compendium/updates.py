@@ -449,7 +449,9 @@ def _download_verified(
 ) -> None:
     """Stream ``entry.url`` to ``part_path``, verify the catalog sha256,
     fsync. Any failure deletes the ``.part`` and raises; the previously
-    installed file is never touched here."""
+    installed file is never touched here. Disk errors (the dominant
+    appliance failure mode is a full 40 GB disk) surface as plain
+    :class:`UpdateError`, never a raw traceback."""
     hasher = hashlib.sha256()
     try:
         with client.stream("GET", entry.url) as response:
@@ -461,6 +463,12 @@ def _download_verified(
     except httpx.HTTPError as exc:
         part_path.unlink(missing_ok=True)
         raise UpdateError(f"download failed ({entry.url}): {exc}") from exc
+    except OSError as exc:
+        part_path.unlink(missing_ok=True)
+        raise UpdateError(
+            f"cannot write {part_path.name} while downloading "
+            f"{entry.filename} ({exc}); the disk is likely full"
+        ) from exc
     digest = hasher.hexdigest()
     if digest != entry.sha256:
         part_path.unlink(missing_ok=True)
@@ -468,8 +476,15 @@ def _download_verified(
             f"checksum mismatch for {entry.filename}: catalog sha256 "
             f"{entry.sha256}, downloaded {digest}; refusing to install"
         )
-    with open(part_path, "rb") as f:
-        os.fsync(f.fileno())
+    try:
+        with open(part_path, "rb") as f:
+            os.fsync(f.fileno())
+    except OSError as exc:
+        part_path.unlink(missing_ok=True)
+        raise UpdateError(
+            f"cannot fsync {part_path.name} after downloading "
+            f"{entry.filename} ({exc}); the disk may be full or failing"
+        ) from exc
 
 
 def _superseded_files(zims_dir: Path, filename: str) -> list[Path]:
@@ -478,6 +493,34 @@ def _superseded_files(zims_dir: Path, filename: str) -> list[Path]:
     return sorted(
         path for path in zims_dir.glob(f"{stem}_*.zim") if path.name != filename
     )
+
+
+def _read_existing_catalog(zims_dir: Path) -> list[dict]:
+    """The current zims.json entries, or [] when none exists.
+
+    An EXISTING but unparseable (or non-list) zims.json raises
+    :class:`UpdateError` naming the path — silently treating it as empty
+    would rewrite the catalog with only the updated sources, vanishing
+    every pipeline-built entry from the hub on a device with no pipeline
+    to regenerate it. The operator can delete the file deliberately to
+    rebuild.
+    """
+    catalog_path = zims_dir / "zims.json"
+    if not catalog_path.is_file():
+        return []
+    try:
+        data = json.loads(catalog_path.read_text())
+    except json.JSONDecodeError as exc:
+        raise UpdateError(
+            f"zims.json catalog {catalog_path} is corrupt JSON: {exc}; "
+            "delete it deliberately to rebuild"
+        ) from exc
+    if not isinstance(data, list):
+        raise UpdateError(
+            f"zims.json catalog {catalog_path} is corrupt: expected a "
+            "JSON list of entries; delete it deliberately to rebuild"
+        )
+    return [entry for entry in data if isinstance(entry, dict)]
 
 
 def _regenerate_zims_json(
@@ -490,15 +533,7 @@ def _regenerate_zims_json(
     manifest + state for updated sources and PRESERVING entries owned by
     other lanes (pipeline-built ZIMs the updater never touches)."""
     licenses = licenses or {}
-    catalog_path = zims_dir / "zims.json"
-    existing = []
-    if catalog_path.is_file():
-        try:
-            data = json.loads(catalog_path.read_text())
-        except json.JSONDecodeError:
-            data = None
-        if isinstance(data, list):
-            existing = [entry for entry in data if isinstance(entry, dict)]
+    existing = _read_existing_catalog(zims_dir)
     managed = {
         source.name: source for source in sources if source.name in state["installed"]
     }
@@ -556,6 +591,10 @@ def apply_updates(
     for part_path in zims_dir.glob("*.part"):
         part_path.unlink()
     state = load_state(state_path)
+    # A torn zims.json (power cut during an earlier write) fails loudly
+    # here — before any download or state change — rather than being
+    # silently rewritten with only the updated sources.
+    _read_existing_catalog(zims_dir)
     updates = check_updates(sources, zims_dir, client)
     budget_bytes = budget_gb * 1024**3
     used_bytes = sum(path.stat().st_size for path in zims_dir.glob("*.zim"))

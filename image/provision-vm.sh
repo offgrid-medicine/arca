@@ -176,8 +176,10 @@ copy_payload() {
     # The wheel is tiny and a rebuild can keep the same size: always refresh.
     # The kiwix tarball (21 MB) also always copies — cheap over localhost.
     # The guest re-verifies the tarball's sha256 before installing.
+    # dist/ accumulates builds across runs: pick the NEWEST wheel by mtime
+    # (ls -t) so a stale build is never pushed to the guest.
     local wheel
-    wheel="$(compgen -G "${REPO_ROOT}/dist/compendium-*-py3-none-any.whl" | head -n1)"
+    wheel="$(ls -t "${REPO_ROOT}"/dist/compendium-*-py3-none-any.whl | head -n1)"
     log "  > $(basename "${wheel}") + ${KIWIX_TOOLS_TARBALL} + curriculum.yaml"
     scp "${SCP_OPTS[@]}" "${wheel}" "${VM_DIR}/${KIWIX_TOOLS_TARBALL}" \
         "${REPO_ROOT}/curriculum.yaml" \

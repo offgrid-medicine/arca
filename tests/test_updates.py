@@ -10,6 +10,7 @@ MirrorBrain ``.meta4`` metalink. No test touches the network.
 import base64
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import httpx
@@ -18,6 +19,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from compendium.manifest import Source
+from compendium.pipeline import write_zims_json
 from compendium.updates import (
     CatalogEntry,
     UpdateError,
@@ -469,6 +471,128 @@ def test_default_catalog_updater_skips_without_kiwix_manage(
     )
     _update_kiwix_catalog(tmp_path, entry, OLD_NAME)  # must not raise
     assert "kiwix-manage" in capsys.readouterr().err
+
+
+# --- Final-review fix wave (appliance self-modifying path) ---
+
+
+def test_write_zims_json_is_atomic(tmp_path, monkeypatch):
+    # zims.json is the hub's single metadata source on a device with no
+    # pipeline: a power cut mid-write must never leave a torn file, so
+    # the write goes temp-file + fsync + os.replace (same shape as
+    # save_state).
+    replace_calls = []
+    real_replace = os.replace
+
+    def spy_replace(src, dst):
+        replace_calls.append((Path(src), Path(dst)))
+        return real_replace(src, dst)
+
+    monkeypatch.setattr("compendium.pipeline.os.replace", spy_replace)
+    catalog = [
+        {
+            "name": "a_zim",
+            "title": "A",
+            "lang": "en",
+            "tiers": [0],
+            "source": "s",
+            "license_name": "L",
+        }
+    ]
+    path = write_zims_json(tmp_path, catalog)
+    assert path == tmp_path / "zims.json"
+    assert json.loads(path.read_text()) == catalog
+    # Exactly one os.replace, from a sibling temp file to the final path;
+    # no partial file survives at either name.
+    assert replace_calls == [(tmp_path / "zims.json.tmp", path)]
+    assert list(tmp_path.glob("*.tmp")) == []
+
+
+def test_apply_corrupt_existing_zims_json_fails_before_state_change(tmp_path):
+    # A torn zims.json (power cut during a previous write) must fail the
+    # apply LOUDLY, naming the path, before any download or state change
+    # — never silently rewritten with only the updated sources, which
+    # would vanish every pipeline-built entry from the hub.
+    zims_dir = make_zims_dir(tmp_path)
+    (zims_dir / "zims.json").write_text("{ torn write")
+    state_path = tmp_path / "updates-state.json"
+    calls = []
+    with pytest.raises(UpdateError, match="zims.json"):
+        apply_updates(
+            [make_source()],
+            zims_dir,
+            state_path,
+            make_apply_client(calls),
+            budget_gb=64.0,
+            smoke=ok_smoke(),
+            catalog_updater=noop_catalog,
+        )
+    assert calls == []  # failed before discovery/download
+    assert not state_path.exists()
+    assert (zims_dir / OLD_NAME).read_bytes() == b"previous-zim-bytes"
+    assert (zims_dir / "zims.json").read_text() == "{ torn write"
+
+
+def test_apply_download_oserror_cleans_part_and_raises(tmp_path):
+    # Disk-full is the dominant appliance failure mode on 40 GB disks: an
+    # OSError mid-stream must surface as a plain UpdateError (naming the
+    # likely cause), not a raw traceback — and the .part is cleaned up.
+    zims_dir = make_zims_dir(tmp_path)
+
+    def full_disk_stream():
+        yield b"partial-zim-bytes"
+        raise OSError(28, "No space left on device")
+
+    def handler(request):
+        url = str(request.url)
+        if url == LISTING_URL:
+            return httpx.Response(200, content=fixture_bytes("listing_newer.html"))
+        if url == META4_URL:
+            return httpx.Response(200, content=make_meta4(NEW_SHA256, len(NEW_BYTES)))
+        if url == NEW_URL:
+            return httpx.Response(200, content=full_disk_stream())
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    with pytest.raises(UpdateError, match="disk"):
+        apply_updates(
+            [make_source()],
+            zims_dir,
+            tmp_path / "updates-state.json",
+            client,
+            budget_gb=64.0,
+            smoke=ok_smoke(),
+            catalog_updater=noop_catalog,
+        )
+    assert (zims_dir / OLD_NAME).read_bytes() == b"previous-zim-bytes"
+    assert not (zims_dir / NEW_NAME).exists()
+    assert list(zims_dir.glob("*.part")) == []
+
+
+def test_apply_catalog_failure_restores_previous_library_xml(tmp_path):
+    # Rollback covers the kiwix catalog too: a pre-apply library.xml must
+    # come back byte-identical when the post-swap checks fail.
+    zims_dir = make_zims_dir(tmp_path)
+    library_path = tmp_path / "library.xml"  # zims_dir.parent
+    library_path.write_bytes(b"<library>pre-apply</library>")
+
+    def bad_catalog(zdir, entry, superseded):
+        (zdir.parent / "library.xml").write_bytes(b"<library>torn</library>")
+        raise RuntimeError("kiwix-manage exited 1")
+
+    with pytest.raises(UpdateError, match="smoke"):
+        apply_updates(
+            [make_source()],
+            zims_dir,
+            tmp_path / "updates-state.json",
+            make_apply_client(),
+            budget_gb=64.0,
+            smoke=ok_smoke(),
+            catalog_updater=bad_catalog,
+        )
+    assert library_path.read_bytes() == b"<library>pre-apply</library>"
+    assert (zims_dir / OLD_NAME).read_bytes() == b"previous-zim-bytes"
+    assert not (zims_dir / NEW_NAME).exists()
 
 
 def test_apply_cleans_orphan_part_files(tmp_path):

@@ -327,6 +327,13 @@ install_packages() {
     wheel="$(basename "${WORK_DIR}"/dist/compendium-*-py3-none-any.whl)"
     in_chroot "${APP_DIR}/venv/bin/pip" install --no-cache-dir "${APP_DIR}/${wheel}"
     sudo rm "${ROOTFS_MNT}${APP_DIR}/${wheel}"
+
+    # Post-install sanity, mirroring the VM path's verify_bare probe: a
+    # wheel missing the updater would leave the appliance with no way to
+    # fill itself — fail the image build loudly instead.
+    in_chroot "${APP_DIR}/venv/bin/python" -m compendium.updates check --help \
+        >/dev/null || die \
+        "the installed wheel has no working compendium.updates CLI in the image"
 }
 
 install_content() {

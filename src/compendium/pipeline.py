@@ -47,6 +47,7 @@ import argparse
 import dataclasses
 import hashlib
 import json
+import os
 import shutil
 import sys
 from datetime import UTC, datetime
@@ -362,10 +363,18 @@ def write_zims_json(zims_dir: Path, catalog: list[dict]) -> Path:
 
     Single writer for the catalog: the pipeline's bundle stage and the
     update applier both compose their entry lists and hand them here, so
-    the on-disk shape (indent, trailing newline) never diverges.
+    the on-disk shape (indent, trailing newline) never diverges. The
+    write is atomic (temp file + fsync + ``os.replace``): zims.json is
+    the hub's single metadata source on an appliance with no pipeline to
+    regenerate it, so a power cut mid-write must never leave a torn file.
     """
     path = Path(zims_dir) / "zims.json"
-    path.write_text(json.dumps(catalog, indent=2) + "\n")
+    tmp_path = path.with_name(path.name + ".tmp")
+    with open(tmp_path, "w") as f:
+        f.write(json.dumps(catalog, indent=2) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp_path, path)
     return path
 
 

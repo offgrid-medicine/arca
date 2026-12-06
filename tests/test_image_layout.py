@@ -270,6 +270,16 @@ def test_update_timer_is_daily_randomized_and_persistent():
     assert "WantedBy=timers.target" in timer
 
 
+def test_build_script_probes_the_updater_after_the_wheel_install():
+    # The Pi image path has no post-install updater sanity check (the VM
+    # path has verify_bare): a wheel missing compendium.updates must fail
+    # the image build loudly, inside the chroot, right after pip install.
+    text = BUILD_SCRIPT.read_text(encoding="utf-8")
+    body = text.split("install_packages()", 1)[1].split("\n}", 1)[0]
+    assert "compendium.updates check --help" in body
+    assert "in_chroot" in body.split("compendium.updates check --help")[0]
+
+
 def test_build_script_installs_and_enables_the_update_timer():
     text = BUILD_SCRIPT.read_text(encoding="utf-8")
     body = text.split("install_units()", 1)[1].split("\n}", 1)[0]

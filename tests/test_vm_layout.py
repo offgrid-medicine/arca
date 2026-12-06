@@ -259,6 +259,15 @@ def test_provision_vm_script_syntax_strict_mode_and_args():
     assert "zims.json" in text
 
 
+def test_provision_vm_selects_the_newest_wheel():
+    # dist/ accumulates builds; compgen|head -n1 picks an ARBITRARY
+    # (possibly stale) wheel. Provisioning must select the newest by
+    # mtime so the guest never gets a stale build (final review).
+    text = PROVISION_VM.read_text(encoding="utf-8")
+    assert 'wheel="$(compgen' not in text
+    assert 'ls -t "${REPO_ROOT}"/dist/compendium-*-py3-none-any.whl' in text
+
+
 def test_provision_vm_gates_on_cloud_init_before_installing():
     text = PROVISION_VM.read_text(encoding="utf-8")
 
