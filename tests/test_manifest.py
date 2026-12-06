@@ -751,6 +751,31 @@ def test_wave2_nd_sources_declare_verbatim_shipping():
         assert "verbatim" in note, name
 
 
+def test_wikem_pinned_catalog_entry():
+    # Wave 3, Task 5 (ruling W3-R5): Kiwix removed WikEM from its catalog,
+    # so the compliant artifact is the 2020-06 Kiwix-built ZIM served via
+    # archive.org — pinned (never OPDS-refreshed), edition dated in the
+    # title, and shipped WITHOUT scraping wikem.org (ToU requires written
+    # consent for automated bulk harvesting).
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    source = by_name["wikem"]
+    assert source.license == "cc-by-sa-4.0"
+    assert source.update_policy == "pinned"
+    assert source.fetch_method == "zim-download"
+    assert source.payload == "zim"
+    assert source.redistributable is True
+    assert source.placeholder is False
+    # Staleness is a user-facing safety label: the edition date rides in
+    # the title wherever the source appears.
+    assert source.title is not None and "2020 edition" in source.title
+    note = source.license_note or ""
+    # Both CC BY-SA versions (copyright page 4.0 vs Terms of Use 3.0).
+    assert "4.0" in note and "3.0" in note
+    # The consent clause: no scraping without written consent.
+    assert "consent" in note.lower()
+
+
 def test_repo_manifest_payloads_set_on_every_entry():
     sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
     by_name = {source.name: source for source in sources}

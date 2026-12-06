@@ -811,6 +811,37 @@ sources:
       byte-verbatim, no re-packaging or derivatives. URL verified live
       2026-12-05: 206 on range request, 271279024 bytes.
 
+  # --- Wave 3, Task 5: WikEM (pinned archive.org artifact, ruling W3-R5) ---
+  # Kiwix REMOVED WikEM from its catalog, so this is not a catalog ZIM:
+  # the artifact is the last Kiwix-built WikEM ZIM (2020-06), fetched via
+  # archive.org as transport and pinned — never OPDS-refreshed. No scrape
+  # of wikem.org (ToU requires written consent; request drafted in
+  # runbook §5c).
+  - name: wikem
+    title: WikEM — Emergency Medicine Wiki (2020 edition)
+    license: cc-by-sa-4.0
+    url: https://archive.org/download/wikem_en_all_maxi_2020-06.zim/wikem_en_all_maxi_2020-06.zim
+    languages: [en]
+    tiers: [1, 2]
+    fetch_method: zim-download
+    payload: zim
+    expected_sha256: dc3062a6b785c88f75a303fc149584b8ce02e4ca553cdba1d033873c006892bb   # pinned from first fetch 2026-12-06; IA sha1 32c4be46b8983bb8f89a9efcb803eabfdfa439fc, 62,896,704 bytes
+    redistributable: true
+    update_policy: pinned
+    sha256:
+      wikem_en_all_maxi_2020-06.zim: dc3062a6b785c88f75a303fc149584b8ce02e4ca553cdba1d033873c006892bb
+    license_note: >-
+      Content CC BY-SA: copyright page says 4.0, Terms of Use say 3.0
+      (both accessed 2026-12-06); the stricter reading governs and both
+      permit redistribution with attribution + share-alike. WikEM ToU
+      prohibits automated bulk harvesting without written consent, so
+      ARCA ships ONLY this pre-built Kiwix ZIM (2020-06, the newest
+      obtainable — Kiwix removed WikEM from its catalog; fetched via
+      archive.org as transport) and does not scrape wikem.org; consent
+      request for a fresh dump/scrape drafted in runbook section 5c.
+      Edition date shown in the title wherever the source appears.
+      Trademark: never imply WikEM endorsement.
+
   # --- Wave 2, Task 5: MIT OpenCourseWare course-zip lane ---
   # Every course here is hand-picked and per-course vetted (controller
   # ruling W2-R7: course URLs stay manifest-listed — no sitemap/API

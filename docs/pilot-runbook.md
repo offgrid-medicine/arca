@@ -270,6 +270,63 @@ license key MSF's grant specifies (a new `licenses.yaml` entry recording
 the written permission), build through the HTML scrape or PDF lane as
 the granted form dictates, and update §10's exclusions table.
 
+### 5c. WikEM (OpenEM Foundation)
+
+WikEM's content is CC BY-SA (copyright page says 4.0, Terms of Use say
+3.0 — the stricter reading governs and both permit redistribution), but
+its Terms of Use **prohibit automated bulk harvesting without written
+consent**. Kiwix removed WikEM from its catalog, so the newest
+obtainable artifact is the 2020-06 Kiwix-built ZIM, which ARCA ships
+via archive.org as transport, clearly labeled "2020 edition" (ruling
+W3-R5). That edition is years old; a fresh scrape or official dump is
+the only compliant path to current content.
+
+**Action:** email the OpenEM Foundation (WikEM's steward,
+openem.org). Draft:
+
+> Subject: Consent request — offline redistribution and fresh dump of
+> WikEM content (non-commercial medical appliance)
+>
+> Dear OpenEM Foundation team,
+>
+> We are building ARCA, a non-commercial, fully offline medical
+> reference appliance (a small computer on a local Wi-Fi/LAN, no
+> internet access) intended for rural clinics with poor connectivity.
+> It is distributed at cost, not sold, and carries no advertising.
+>
+> We currently ship the pre-built Kiwix ZIM of WikEM
+> (wikem_en_all_maxi_2020-06, obtained via archive.org) — the newest
+> artifact we could obtain, since WikEM is no longer in the Kiwix
+> catalog. A 2020 snapshot of emergency-medicine guidance is better
+> than none, but our users deserve current content.
+>
+> We therefore request written consent, per your Terms of Use, for
+> EITHER of the following, whichever you prefer:
+>
+> 1. A fresh scrape of wikem.org using mwoffliner (the standard Kiwix
+>    MediaWiki scraper), rate-limited and scheduled at your
+>    convenience; or
+> 2. An official content dump or current ZIM export, if one exists.
+>
+> The content would be packaged as a Kiwix ZIM and served read-only on
+> the appliance's local network. In full compliance with CC BY-SA we
+> would provide clear attribution to WikEM and the OpenEM Foundation on
+> every surface where the content appears, license our redistribution
+> under the same share-alike terms, and make no claim of endorsement by
+> WikEM or OpenEM. We are happy to share the packaging code and a
+> sample build, and to comply with any further conditions you set.
+>
+> Thank you for maintaining a reference the emergency-medicine
+> community relies on — this project exists to carry it to clinics
+> that cannot reach it online.
+>
+> [Name, project contact, address]
+
+When consent arrives: rerun the scrape/dump through the pipeline,
+re-pin `expected_sha256` on the `wikem` manifest entry, update the
+title's edition label, and record the grant in the entry's
+`license_note`.
+
 ## 6. Known coverage gaps (pilot)
 
 - **DailyMed label coverage.** US labels exist under USAN names; EML
@@ -658,8 +715,6 @@ Deferred with verdicts (wave-3 candidates, researched, not shipped):
 - **StatPearls** — content is CC BY-NC-ND (clean for verbatim shipping)
   but there is no bulk transport; ingest would be hand-rolled via
   NCBI E-utilities after a ToS re-check.
-- **WikEM** — CC BY-SA, but no ready-made ZIM; needs a self-scrape via
-  mwoffliner (Docker) — wave 3.
 - **wikivoyage** — license-clean (CC BY-SA) but poor value per GB for a
   medical appliance.
 - **LibreTexts** — per-book license audit needed; some books are
@@ -686,6 +741,17 @@ OPDS acquisition links resolved:
 - `mdwiki/…` → `other/mdwiki_en_all_maxi_2025-11.zim`
 - `zimit/wikivet…` → `other/wikivet.net_en_all_maxi_2026-07a.zim`
 - `nhs.uk…` (no collection) → `zimit/nhs.uk_en_medicines_2026-09b.zim`
+
+**Pinned posture (WikEM).** Not every ZIM tracks its upstream: the
+`wikem` entry (wave 3, ruling W3-R5) carries `update_policy: pinned`
+because there is no upstream left to track — Kiwix removed WikEM from
+its catalog, so the bundle ships the last Kiwix-built artifact
+(`wikem_en_all_maxi_2020-06.zim`, fetched via archive.org as transport)
+with its sha256 pinned in the manifest and the edition date ("2020
+edition") in the title, so staleness is a user-facing safety label
+rather than a silent property. Pinned entries are never rotated or
+OPDS-refreshed; the path to fresher WikEM content is written consent
+for a new scrape/dump (§5c), not a URL refresh.
 
 ### Disk sizing (40G)
 
