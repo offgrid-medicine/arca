@@ -194,9 +194,14 @@ video itself staged in the media store.
   restart smoke check), then delete. Any failure: previous file untouched,
   non-zero exit, plain-language log.
 - **Own-lane content** (MedlinePlus XML, CDC HTML, formulary, StatPearls,
-  Khan) updates by re-running the pipeline stages with their caches —
-  `update apply` invokes the same stage functions, never a second code
-  path.
+  Khan) — **deferred to the next wave (ruling W3-R9, 2026-12-06):** the
+  plan never carried this bullet into a task; implementing on-appliance
+  pipeline stages properly (paths, hub-db bootstrap, hours-long fetches)
+  is its own chunk. This wave: `update apply` refreshes catalog ZIMs
+  only; own-lane content ships baked in pre-sourced images; bare
+  appliances get the full ZIM library but no formulary/hub-db until the
+  follow-up. When implemented: re-run the pipeline's own stage functions
+  on-device, never a second code path.
 - **Layer-2 readiness:** `updates.py` verifies a minisign signature on a
   fetched `bundle-manifest.json` *if* `updates.pubkey` exists beside the
   config; absent key = layer 1 only. Documented, tested, dormant.
