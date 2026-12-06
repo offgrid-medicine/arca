@@ -390,8 +390,8 @@ sources:
 def test_payload_fetch_method_consistency(tmp_path):
     # Consistency ruling: only the known pairs are constrained —
     # payload zim requires fetch_method zim-download, payload pdf, xml,
-    # and html require fetch_method http. payload api + fetch_method
-    # http stays valid.
+    # html, and ocw-zip require fetch_method http. payload api +
+    # fetch_method http stays valid.
     def manifest_with(payload, fetch_method):
         link_regex = (
             "\n    link_regex: '^/manual/[^/]+\\.html$'" if payload == "html" else ""
@@ -413,6 +413,7 @@ sources:
         ("pdf", "zim-download"),
         ("xml", "zim-download"),
         ("html", "zim-download"),
+        ("ocw-zip", "zim-download"),
     ):
         manifest_path, licenses_path = write_files(
             tmp_path, manifest_with(payload, fetch_method)
@@ -425,6 +426,7 @@ sources:
         ("pdf", "http"),
         ("xml", "http"),
         ("html", "http"),
+        ("ocw-zip", "http"),
         ("api", "http"),
     ):
         manifest_path, licenses_path = write_files(
@@ -657,7 +659,8 @@ def test_repo_manifest_payloads_set_on_every_entry():
     sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
     by_name = {source.name: source for source in sources}
     assert all(
-        source.payload in {"pdf", "zim", "api", "xml", "html"} for source in sources
+        source.payload in {"pdf", "zim", "api", "xml", "html", "ocw-zip"}
+        for source in sources
     )
     assert by_name["wikipedia-en-medicine"].payload == "zim"
     assert by_name["dailymed-labels"].payload == "api"

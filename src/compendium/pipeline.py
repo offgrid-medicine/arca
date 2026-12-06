@@ -10,7 +10,8 @@ runs the whole content build in stage order:
     its own subdirectory and built into a ZIM, ``payload: xml`` sources go
     through the MedlinePlus lane — one source, one ZIM per language,
     ``payload: html`` sources go through the CDC HTML scrape lane — one
-    manual index, one ZIM;
+    manual index, one ZIM, ``payload: ocw-zip`` sources go through the MIT
+    OCW course-zip lane — one course zip, one ZIM;
     placeholder sources are logged-skipped, ruling R7) -> formulary db
     build -> bundle manifest printout with per-file sha256 + provenance
     and a 64 GB budget check.
@@ -29,9 +30,10 @@ import argparse
 import dataclasses
 import hashlib
 import json
+import shutil
 import sys
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 import httpx
@@ -68,6 +70,7 @@ ZIM_TITLES = {
 # ZIM creator (attribution) by source-name prefix.
 _ZIM_CREATORS = (
     ("openstax-", "OpenStax (Rice University)"),
+    ("ocw-", "MIT OpenCourseWare"),
     ("who-", "World Health Organization"),
     ("fda-", "U.S. Food and Drug Administration"),
     ("cdc-", "U.S. Centers for Disease Control and Prevention"),
@@ -334,7 +337,9 @@ def _build_source_zims(
     """Manifest-driven zims stage: stage pdf-payload http sources and build
     one ZIM per source into ``zims_dir``; xml-payload sources go through
     the MedlinePlus lane (one source -> one ZIM per language); html-payload
-    sources go through the CDC HTML scrape lane (one manual -> one ZIM).
+    sources go through the CDC HTML scrape lane (one manual -> one ZIM);
+    ocw-zip-payload sources go through the MIT OCW course-zip lane (one
+    course zip -> one ZIM).
 
     Each staged source gets its OWN subdirectory of ``staging_root`` (the
     fetch cache keys on filename within a directory, so a shared dir would
@@ -350,6 +355,7 @@ def _build_source_zims(
             "pdf",
             "xml",
             "html",
+            "ocw-zip",
         ):
             continue
         if source.placeholder:
@@ -376,6 +382,18 @@ def _build_source_zims(
         if source.payload == "html":
             built.append(
                 _build_html_source_zims(
+                    source,
+                    staging_root=staging_root,
+                    zims_dir=zims_dir,
+                    license_map=license_map,
+                    skip_fetch=skip_fetch,
+                    transport=transport,
+                )
+            )
+            continue
+        if source.payload == "ocw-zip":
+            built.append(
+                _build_ocw_source_zims(
                     source,
                     staging_root=staging_root,
                     zims_dir=zims_dir,
@@ -651,6 +669,101 @@ def _build_html_source_zims(
         "sha256": _sha256_file(out_path),
         "lang": source.languages[0],
         "inputs": [],
+    }
+
+
+def _build_ocw_source_zims(
+    source: Source,
+    *,
+    staging_root: Path,
+    zims_dir: Path,
+    license_map: dict[str, dict],
+    skip_fetch: bool,
+    transport=None,
+) -> dict:
+    """MIT OCW course-zip lane: one course zip -> one ZIM of course PDFs.
+
+    The zip is fetched through the generic fetcher under its own filename
+    (so the manifest's ``sha256:`` map pins it per file) into
+    ``staging/<source>/``, its PDFs are extracted with the Review Focus 4
+    guards (safe names only, ``*.pdf`` only, per-course cap), and they
+    build into ``ocw_<slug>_<lang>_<edition>.zim`` via the existing PDF
+    ZIM lane. ``--skip-fetch`` rebuilds from the staged zip and fails
+    loudly when it is missing. A ZIM newer than its staged zip is left
+    untouched. Returns one record (same shape as the pdf lane's), so the
+    zims.json catalog and the bundle manifest pick it up unchanged.
+    """
+    from compendium.ocw import extract_course_pdfs
+    from compendium.zim import build_pdf_zim
+
+    staged_dir = staging_root / source.name
+    zip_name = PurePosixPath(urlsplit(source.url).path).name
+    zip_path = staged_dir / zip_name
+    if skip_fetch and not zip_path.is_file():
+        raise StageError(
+            "zims",
+            f"{source.name}: --skip-fetch but staged zip missing: {zip_path}; "
+            "run once without --skip-fetch",
+        )
+    out_path = zims_dir / zim_filename(source)
+    result = None
+    if (
+        out_path.exists()
+        and zip_path.is_file()
+        and out_path.stat().st_mtime >= zip_path.stat().st_mtime
+    ):
+        _log(
+            "zims",
+            f"{source.name}: {out_path.name} up to date "
+            f"({_human(out_path.stat().st_size)})",
+        )
+    else:
+        file_source = dataclasses.replace(source, name=zip_name)
+        result = fetch_source(file_source, staged_dir, transport=transport)
+        provenance = "cached" if result.from_cache else result.served_url
+        pin_status = (
+            "pin verified"
+            if source.sha256 and zip_name in source.sha256
+            else "UNPINNED (digest recorded; backfill into the manifest's "
+            "'sha256:' map)"
+        )
+        _log(
+            "zims",
+            f"{source.name}: {zip_name} sha256:{result.sha256} {pin_status} "
+            f"provenance:{provenance} ({_human(result.bytes)})",
+        )
+        pdf_dir = staged_dir / "pdfs"
+        if pdf_dir.exists():
+            shutil.rmtree(pdf_dir)  # rebuild from the zip, never stale files
+        pdfs = extract_course_pdfs(result.path, pdf_dir)
+        _log("zims", f"{source.name}: extracted {len(pdfs)} PDFs from {zip_name}")
+        build_pdf_zim(
+            pdfs,
+            _source_title(source),
+            source.languages[0],
+            out_path,
+            creator=_zim_creator(source.name),
+            attribution=_zim_attribution(source, license_map),
+        )
+        _log(
+            "zims",
+            f"{source.name}: built {out_path.name} ({_human(out_path.stat().st_size)})",
+        )
+    # The zip is the lane's single input; on the up-to-date path re-read
+    # it from cache so the record reports the same provenance shape.
+    if result is None:
+        result = fetch_source(
+            dataclasses.replace(source, name=zip_name), staged_dir, transport=transport
+        )
+    return {
+        "path": out_path,
+        "source": source.name,
+        "title": _source_title(source),
+        "tiers": source.tiers,
+        "license_name": _license_name(source, license_map),
+        "sha256": _sha256_file(out_path),
+        "lang": source.languages[0],
+        "inputs": [result],
     }
 
 

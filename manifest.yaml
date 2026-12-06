@@ -11,6 +11,9 @@
 #   html — an HTML-only manual (CDC Yellow Book, Field Epidemiology Manual)
 #          scraped from its index page via `link_regex` and built into one
 #          ZIM per manual by the zims stage
+#   ocw-zip — an MIT OpenCourseWare course zip whose PDFs are extracted
+#          (safe names only, *.pdf only, per-course cap) and built into one
+#          ZIM per course by the zims stage
 #   api — a bespoke lane the generic staging does not consume (REST/SPARQL
 #         APIs, the eEML web page)
 #
@@ -658,3 +661,273 @@ sources:
       permits redistribution of UNMODIFIED copies only: this ZIM ships
       byte-verbatim, no re-packaging or derivatives. URL verified live
       2026-12-05: 206 on range request, 271279024 bytes.
+
+  # --- Wave 2, Task 5: MIT OpenCourseWare course-zip lane ---
+  # Every course here is hand-picked and per-course vetted (controller
+  # ruling W2-R7: course URLs stay manifest-listed — no sitemap/API
+  # enumeration — because the license gate requires a per-course audit
+  # trail). OCW terms (https://ocw.mit.edu/pages/privacy-and-terms-of-use/,
+  # vetted 2026-12-05): course materials are CC BY-NC-SA 4.0 — "Share —
+  # copy and redistribute the material in any medium or format ... Adapt —
+  # remix, transform, and build upon the material"; NC is use-based:
+  # "Determination of commercial vs. non-commercial purpose is based on
+  # the use, not the user". The MIT name and logo are trademark-restricted
+  # (attribution text only, never branding). Each course page's JSON-LD
+  # license was verified CC BY-NC-SA 4.0 and its citation/credits block
+  # checked 2026-12-06 (findings in each license_note). Videos are never
+  # included in OCW course zips (upstream policy), so every course ZIM is
+  # PDFs-only. Zip URLs live-verified 2026-12-06 (206 on range request,
+  # PK zip magic; byte sizes in each license_note). sha256 pins are
+  # backfilled from the live fetch.
+
+  - name: ocw-intro-biology
+    title: "MIT OCW: Introductory Biology 7.016"
+    payload: ocw-zip
+    license: cc-by-nc-sa-4.0
+    url: https://ocw.mit.edu/courses/7-016-introductory-biology-fall-2018/7.016-fall-2018.zip
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      7.016-fall-2018.zip: 3b95d93122b2263e288181bc4690add2143e3eec6aa8300ca7fcfb9de560fb62
+    license_note: >-
+      MIT OCW 7.016 Introductory Biology (Fall 2018). OCW terms
+      (https://ocw.mit.edu/pages/privacy-and-terms-of-use/, vetted
+      2026-12-05): CC BY-NC-SA 4.0 — "Share — copy and redistribute the
+      material in any medium or format ... Adapt — remix, transform, and
+      build upon the material"; NC is use-based ("Determination of
+      commercial vs. non-commercial purpose is based on the use, not the
+      user"); MIT name/logo trademark-restricted (attribution text only).
+      Course page JSON-LD license verified CC BY-NC-SA 4.0 and citation
+      block checked 2026-12-06: no third-party-credited course items
+      listed. Videos are not in OCW zips (upstream policy) — PDFs only.
+      Zip verified live 2026-12-06: 206 on range request, PK magic,
+      28501001 bytes.
+
+  - name: ocw-pharmacology
+    title: "MIT OCW: Principles of Pharmacology"
+    payload: ocw-zip
+    license: cc-by-nc-sa-4.0
+    url: https://ocw.mit.edu/courses/hst-151-principles-of-pharmacology-spring-2005/hst.151-spring-2005.zip
+    languages: [en]
+    tiers: [3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      hst.151-spring-2005.zip: 8ee6456bca07882e38e695d4e6f4eec7be0637660b472e74bc626e710f5b7fc1
+    license_note: >-
+      MIT OCW HST.151 Principles of Pharmacology (Spring 2005). OCW terms
+      (https://ocw.mit.edu/pages/privacy-and-terms-of-use/, vetted
+      2026-12-05): CC BY-NC-SA 4.0 — "Share — copy and redistribute the
+      material in any medium or format ... Adapt — remix, transform, and
+      build upon the material"; NC is use-based ("Determination of
+      commercial vs. non-commercial purpose is based on the use, not the
+      user"); MIT name/logo trademark-restricted (attribution text only).
+      Course page JSON-LD license verified CC BY-NC-SA 4.0 and citation
+      block checked 2026-12-06: the only third-party credit is the course
+      home page hero photo (Bill Branson, National Cancer Institute
+      Visuals Online) — a JPG, not staged by this PDF-only lane. Videos
+      are not in OCW zips (upstream policy) — PDFs only. Zip verified
+      live 2026-12-06: 206 on range request, PK magic, 22431596 bytes.
+
+  - name: ocw-quantitative-physiology
+    title: "MIT OCW: Quantitative Physiology"
+    payload: ocw-zip
+    license: cc-by-nc-sa-4.0
+    url: https://ocw.mit.edu/courses/hst-542j-quantitative-physiology-organ-transport-systems-spring-2004/hst.542j-spring-2004.zip
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      hst.542j-spring-2004.zip: 200eac84fad26eb7e3dbe95afa4980e67fdf3342bf7a126c707ff4734f110507
+    license_note: >-
+      MIT OCW HST.542J Quantitative Physiology: Organ Transport Systems
+      (Spring 2004). OCW terms
+      (https://ocw.mit.edu/pages/privacy-and-terms-of-use/, vetted
+      2026-12-05): CC BY-NC-SA 4.0 — "Share — copy and redistribute the
+      material in any medium or format ... Adapt — remix, transform, and
+      build upon the material"; NC is use-based ("Determination of
+      commercial vs. non-commercial purpose is based on the use, not the
+      user"); MIT name/logo trademark-restricted (attribution text only).
+      Course page JSON-LD license verified CC BY-NC-SA 4.0 and citation
+      block checked 2026-12-06: no third-party-credited course items
+      listed. Videos are not in OCW zips (upstream policy) — PDFs only.
+      Zip verified live 2026-12-06: 206 on range request, PK magic,
+      21616320 bytes.
+
+  - name: ocw-global-medicine
+    title: "MIT OCW: Introduction to Global Medicine"
+    payload: ocw-zip
+    license: cc-by-nc-sa-4.0
+    url: https://ocw.mit.edu/courses/hst-934j-introduction-to-global-medicine-bioscience-technologies-disparities-strategies-spring-2010/hst.934j-spring-2010.zip
+    languages: [en]
+    tiers: [3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      hst.934j-spring-2010.zip: 04c377ec4954e1cb618d0d7d734b5e4bdeb822fb697154cab380e7ea2b19c439
+    license_note: >-
+      MIT OCW HST.934J Introduction to Global Medicine: Bioscience,
+      Technologies, Disparities, Strategies (Spring 2010). OCW terms
+      (https://ocw.mit.edu/pages/privacy-and-terms-of-use/, vetted
+      2026-12-05): CC BY-NC-SA 4.0 — "Share — copy and redistribute the
+      material in any medium or format ... Adapt — remix, transform, and
+      build upon the material"; NC is use-based ("Determination of
+      commercial vs. non-commercial purpose is based on the use, not the
+      user"); MIT name/logo trademark-restricted (attribution text only).
+      Course page JSON-LD license verified CC BY-NC-SA 4.0 and citation
+      block checked 2026-12-06: the only third-party credit is the course
+      home page hero map (© 2006 SASI Group, University of Sheffield, and
+      Mark Newman, University of Michigan; used with permission) — a JPG,
+      not staged by this PDF-only lane. Videos are not in OCW zips
+      (upstream policy) — PDFs only. Zip verified live 2026-12-06: 206 on
+      range request, PK magic, 19039767 bytes.
+
+  - name: ocw-pathology
+    title: "MIT OCW: Human Pathology"
+    payload: ocw-zip
+    license: cc-by-nc-sa-4.0
+    url: https://ocw.mit.edu/courses/hst-035-principle-and-practice-of-human-pathology-spring-2003/hst.035-spring-2003.zip
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      hst.035-spring-2003.zip: f534167134d488bc6d7a67947fa089a74f76c5dfbf7b8c45d311b8e89e5d6244
+    license_note: >-
+      MIT OCW HST.035 Principle and Practice of Human Pathology (Spring
+      2003). OCW terms
+      (https://ocw.mit.edu/pages/privacy-and-terms-of-use/, vetted
+      2026-12-05): CC BY-NC-SA 4.0 — "Share — copy and redistribute the
+      material in any medium or format ... Adapt — remix, transform, and
+      build upon the material"; NC is use-based ("Determination of
+      commercial vs. non-commercial purpose is based on the use, not the
+      user"); MIT name/logo trademark-restricted (attribution text only).
+      Course page JSON-LD license verified CC BY-NC-SA 4.0 and citation
+      block checked 2026-12-06: the only third-party credit is the course
+      home page hero image (courtesy of Professor Kamran Badizadegan, the
+      course's own instructor) — a JPG, not staged by this PDF-only lane.
+      Videos are not in OCW zips (upstream policy) — PDFs only. Zip
+      verified live 2026-12-06: 206 on range request, PK magic,
+      30129817 bytes.
+
+  - name: ocw-neuroscience
+    title: "MIT OCW: Introduction to Neuroscience"
+    payload: ocw-zip
+    license: cc-by-nc-sa-4.0
+    url: https://ocw.mit.edu/courses/hst-131-introduction-to-neuroscience-fall-2005/hst.131-fall-2005.zip
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      hst.131-fall-2005.zip: 93d08bd155a1e9d006dcee2b7ff886be997682d16e941acccc325a3653af79b0
+    license_note: >-
+      MIT OCW HST.131 Introduction to Neuroscience (Fall 2005). OCW terms
+      (https://ocw.mit.edu/pages/privacy-and-terms-of-use/, vetted
+      2026-12-05): CC BY-NC-SA 4.0 — "Share — copy and redistribute the
+      material in any medium or format ... Adapt — remix, transform, and
+      build upon the material"; NC is use-based ("Determination of
+      commercial vs. non-commercial purpose is based on the use, not the
+      user"); MIT name/logo trademark-restricted (attribution text only).
+      Course page JSON-LD license verified CC BY-NC-SA 4.0 and citation
+      block checked 2026-12-06: the only third-party credit is the course
+      home page hero image (human brain, National Institutes of Health,
+      used with permission) — a JPG, not staged by this PDF-only lane.
+      Videos are not in OCW zips (upstream policy) — PDFs only. Zip
+      verified live 2026-12-06: 206 on range request, PK magic,
+      16014413 bytes.
+
+  - name: ocw-health-info-systems
+    title: "MIT OCW: Health Information Systems"
+    payload: ocw-zip
+    license: cc-by-nc-sa-4.0
+    url: https://ocw.mit.edu/courses/hst-s14-health-information-systems-to-improve-quality-of-care-in-resource-poor-settings-spring-2012/hst.s14-spring-2012.zip
+    languages: [en]
+    tiers: [3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      hst.s14-spring-2012.zip: ad98a76f9eba34c3ddcd812829a0b76a2f743c04beb20c2c3562b36bccfd144e
+    license_note: >-
+      MIT OCW HST.S14 Health Information Systems to Improve Quality of
+      Care in Resource-Poor Settings (Spring 2012), a collaborative
+      offering of Sana, Partners In Health, and the Institute for
+      Healthcare Improvement. OCW terms
+      (https://ocw.mit.edu/pages/privacy-and-terms-of-use/, vetted
+      2026-12-05): CC BY-NC-SA 4.0 — "Share — copy and redistribute the
+      material in any medium or format ... Adapt — remix, transform, and
+      build upon the material"; NC is use-based ("Determination of
+      commercial vs. non-commercial purpose is based on the use, not the
+      user"); MIT name/logo trademark-restricted (attribution text only).
+      Course page JSON-LD license verified CC BY-NC-SA 4.0 and citation
+      block checked 2026-12-06: the only third-party credit is the course
+      home page hero photo (courtesy of Sana) — a JPG, not staged by this
+      PDF-only lane. Videos are not in OCW zips (upstream policy) — PDFs
+      only. Zip verified live 2026-12-06: 206 on range request, PK magic,
+      59148729 bytes.
+
+  - name: ocw-biochemistry
+    title: "MIT OCW: General Biochemistry"
+    payload: ocw-zip
+    license: cc-by-nc-sa-4.0
+    url: https://ocw.mit.edu/courses/7-05-general-biochemistry-spring-2020/7.05-spring-2020.zip
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      7.05-spring-2020.zip: 2ad8411e899366bc513a8c84c764a646b5817dbbf527e97d428c17cc1ee03eb6
+    license_note: >-
+      MIT OCW 7.05 General Biochemistry (Spring 2020). OCW terms
+      (https://ocw.mit.edu/pages/privacy-and-terms-of-use/, vetted
+      2026-12-05): CC BY-NC-SA 4.0 — "Share — copy and redistribute the
+      material in any medium or format ... Adapt — remix, transform, and
+      build upon the material"; NC is use-based ("Determination of
+      commercial vs. non-commercial purpose is based on the use, not the
+      user"); MIT name/logo trademark-restricted (attribution text only).
+      Course page JSON-LD license verified CC BY-NC-SA 4.0 and citation
+      block checked 2026-12-06: no third-party-credited course items
+      listed. Videos are not in OCW zips (upstream policy) — the zip
+      carries lecture-transcript PDFs instead, which this lane stages
+      along with the problem sets and exams. Zip verified live
+      2026-12-06: 206 on range request, PK magic, 21276935 bytes.
+
+  # OpenLearn (The Open University): license vetted SHIP — OpenLearn course
+  # content is CC BY-NC-SA 4.0 — but the site sits behind a Cloudflare bot
+  # gate that blocks non-browser clients, so the lane cannot fetch it.
+  # placeholder: true keeps it out of built bundles (ruling R7).
+  - name: openlearn-health
+    title: "OpenLearn Health & Medicine"
+    payload: api
+    license: cc-by-nc-sa-4.0
+    url: https://www.open.edu/openlearn/health-sports-psychology/the-science-nutrition-and-healthy-eating/content-section-0
+    languages: [en]
+    tiers: [1, 2]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    placeholder: true
+    license_note: >-
+      OpenLearn (The Open University) free course content is licensed CC
+      BY-NC-SA 4.0 — license vetted SHIP. Transport is the blocker:
+      open.edu/openlearn is Cloudflare bot-gated for non-browser clients —
+      a single polite fetch with a browser User-Agent on 2026-12-06
+      returned HTTP 403 with the Cloudflare challenge page ("Just a
+      moment..."), so the pipeline cannot download course PDFs. Per
+      controller instruction the bot gate is not fought. Manual workaround
+      if this content is wanted before a browser-capable transport exists:
+      a human downloads the course PDF from the course page in a browser
+      (e.g. "The science of nutrition and healthy eating") and stages it
+      under data/staging/openlearn-health/ for the pdf lane. Placeholder
+      until then.

@@ -805,3 +805,159 @@ def test_cdc_html_skip_fetch_with_missing_staged_pages_fails(
     err = capsys.readouterr().err
     assert "zims" in err
     assert "cdc-yellow-book" in err
+
+
+# --- Wave 2, Task 5: MIT OCW course-zip lane (one course -> one ZIM) ---------
+
+OCW_SOURCE_YAML = """\
+
+  - name: ocw-test-course
+    title: "MIT OCW: Test Course"
+    payload: ocw-zip
+    license: cc-by-nc-sa-4.0
+    url: https://ocw.mit.edu/courses/ocw-test-course-fall-2020/ocw.test-fall-2020.zip
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+"""
+
+OCW_ZIP_NAME = "ocw.test-fall-2020.zip"
+OCW_PDF_A = b"%PDF-1.7 fake ocw lecture one"
+OCW_PDF_B = b"%PDF-1.7 fake ocw lecture two"
+
+
+def _ocw_fixture_zip(path):
+    import zipfile
+
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr(
+            "static_resources/0a6e1af21c6654caac02ec9d98edc667_lec1.pdf", OCW_PDF_A
+        )
+        zf.writestr("static_resources/lec2.pdf", OCW_PDF_B)
+        zf.writestr("static_resources/lec1.mp4", b"\x00\x00\x00\x18ftypmp42")
+        zf.writestr("../evil.pdf", b"%PDF-1.7 must never be extracted")
+    return path
+
+
+@pytest.fixture
+def ocw_content_dir(content_dir):
+    content, manifest_path = content_dir
+    manifest_path.write_text(manifest_path.read_text() + OCW_SOURCE_YAML)
+    # The course zip is already staged (a previous run downloaded it), so
+    # the zims stage works from cache under --skip-fetch.
+    staged = content / "staging" / "ocw-test-course"
+    staged.mkdir(parents=True)
+    _ocw_fixture_zip(staged / OCW_ZIP_NAME)
+    return content, manifest_path
+
+
+def test_zims_stage_builds_ocw_zim(ocw_content_dir, monkeypatch, capsys):
+    content, manifest_path = ocw_content_dir
+    built = {}
+
+    def fake_build(pdf_paths, title, lang, out_path, **kwargs):
+        built["pdf_paths"] = [Path(p) for p in pdf_paths]
+        built["title"] = title
+        built["lang"] = lang
+        built["out_path"] = Path(out_path)
+        Path(out_path).write_bytes(b"fake built ocw zim")
+        return Path(out_path)
+
+    monkeypatch.setattr("compendium.zim.build_pdf_zim", fake_build)
+
+    assert run_without_skip_zim(content, manifest_path) == 0
+    out = capsys.readouterr().out
+
+    # The staged zip was extracted (hash prefix stripped, mp4 and the
+    # unsafe entry dropped) and built into one ZIM per course.
+    assert [p.name for p in built["pdf_paths"]] == ["lec1.pdf", "lec2.pdf"]
+    assert built["out_path"].name == "ocw_test_course_en_2026-12.zim"
+    assert built["out_path"].parent == content / "zims"
+    assert built["title"] == "MIT OCW: Test Course"
+    assert built["lang"] == "en"
+    assert "ocw-test-course" in out
+
+    # One zims.json entry (schema v2) for the built course ZIM.
+    catalog = json.loads((content / "zims" / "zims.json").read_text())
+    by_name = {entry["name"]: entry for entry in catalog}
+    assert by_name["ocw_test_course_en_2026-12"] == {
+        "name": "ocw_test_course_en_2026-12",
+        "title": "MIT OCW: Test Course",
+        "lang": "en",
+        "tiers": [2, 3],
+        "source": "ocw-test-course",
+        "license_name": "CC BY-NC-SA 4.0",
+    }
+
+    # The bundle manifest records the built ZIM with provenance.
+    bundle = json.loads((content / "bundle-manifest.json").read_text())
+    entries = [a for a in bundle["artifacts"] if "ocw_test_course" in a["path"]]
+    assert len(entries) == 1
+    assert "ocw-test-course" in entries[0]["provenance"]
+
+
+def test_ocw_skip_fetch_with_missing_staged_zip_fails(ocw_content_dir, capsys):
+    # Offline mode is strict for the ocw lane too: a missing staged zip is
+    # a loud stage failure, never a download, never a silent skip.
+    content, manifest_path = ocw_content_dir
+    shutil.rmtree(content / "staging" / "ocw-test-course")
+
+    assert run_without_skip_zim(content, manifest_path) == 1
+    err = capsys.readouterr().err
+    assert "zims" in err
+    assert "ocw-test-course" in err
+
+
+def test_ocw_lane_downloads_zip_through_fetcher(tmp_path, monkeypatch):
+    # A live (mock-transport) run fetches the zip through fetch_source —
+    # sha256-pin verified, provenance recorded — then extracts and builds.
+    import httpx
+
+    from compendium.manifest import Source, load_licenses
+    from compendium.pipeline import _build_ocw_source_zims
+
+    fixture_zip = _ocw_fixture_zip(tmp_path / "fixture.zip").read_bytes()
+    source = Source(
+        name="ocw-test-course",
+        title="MIT OCW: Test Course",
+        license="cc-by-nc-sa-4.0",
+        url=f"https://ocw.mit.edu/courses/ocw-test-course-fall-2020/{OCW_ZIP_NAME}",
+        languages=["en"],
+        tiers=[2, 3],
+        fetch_method="http",
+        expected_sha256=None,
+        redistributable=True,
+        payload="ocw-zip",
+        sha256={OCW_ZIP_NAME: hashlib.sha256(fixture_zip).hexdigest()},
+    )
+
+    def fake_build(pdf_paths, title, lang, out_path, **kwargs):
+        out_path = Path(out_path)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(b"fake zim")
+        return out_path
+
+    monkeypatch.setattr("compendium.zim.build_pdf_zim", fake_build)
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200, content=fixture_zip)
+    )
+
+    record = _build_ocw_source_zims(
+        source,
+        staging_root=tmp_path / "staging",
+        zims_dir=tmp_path / "zims",
+        license_map=load_licenses(LICENSES),
+        skip_fetch=False,
+        transport=transport,
+    )
+
+    assert (tmp_path / "staging" / "ocw-test-course" / OCW_ZIP_NAME).is_file()
+    assert record["path"].name == "ocw_test_course_en_2026-12.zim"
+    assert record["source"] == "ocw-test-course"
+    assert record["lang"] == "en"
+    assert len(record["sha256"]) == 64
+    (input_result,) = record["inputs"]
+    assert input_result.served_url == source.url
+    assert input_result.sha256 == hashlib.sha256(fixture_zip).hexdigest()

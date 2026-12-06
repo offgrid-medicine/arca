@@ -69,10 +69,11 @@ def stage_pdf_source_results(
     mirror); on a cache hit it reports the first candidate (documented
     approximation — no provenance is persisted for cached files).
     """
-    if source.placeholder or source.payload in ("zim", "xml", "html"):
+    if source.placeholder or source.payload in ("zim", "xml", "html", "ocw-zip"):
         # Placeholders are skipped (ruling R7); sources belonging to the
         # other build lanes (zim downloads, the MedlinePlus XML lane, the
-        # CDC HTML scrape lane) must never be staged through the pdf path.
+        # CDC HTML scrape lane, the MIT OCW course-zip lane) must never be
+        # staged through the pdf path.
         return []
     results = []
     for target, candidates in _group_candidates(source).items():
