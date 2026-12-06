@@ -589,6 +589,102 @@ sources:
     assert by_name["plain-http-source"].payload == "api"
 
 
+def test_update_policy_defaults_track_for_zim_download(tmp_path):
+    # Catalog ZIMs are OPDS-refreshable, so they track updates by default.
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: catalog-zim-source
+    license: cc-by-sa-4.0
+    url: https://download.kiwix.org/zim/wikipedia/wikipedia_en_medicine_maxi_2026-10.zim
+    languages: [en]
+    tiers: [0]
+    fetch_method: zim-download
+    redistributable: true
+""",
+    )
+    (source,) = load_manifest(manifest_path, licenses_path)
+    assert source.update_policy == "track"
+
+
+def test_update_policy_defaults_pinned_for_http(tmp_path):
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: http-source
+    license: cc-by-sa-4.0
+    url: https://example.com/doc.pdf
+    languages: [en]
+    tiers: [2]
+    fetch_method: http
+    redistributable: true
+""",
+    )
+    (source,) = load_manifest(manifest_path, licenses_path)
+    assert source.update_policy == "pinned"
+
+
+def test_update_policy_explicit_pinned_wins(tmp_path):
+    # A human-vetted ZIM can opt out of OPDS replacement.
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: vetted-zim-source
+    license: cc-by-sa-4.0
+    url: https://download.kiwix.org/zim/wikipedia/wikipedia_en_medicine_maxi_2026-10.zim
+    languages: [en]
+    tiers: [0]
+    fetch_method: zim-download
+    redistributable: true
+    update_policy: pinned
+""",
+    )
+    (source,) = load_manifest(manifest_path, licenses_path)
+    assert source.update_policy == "pinned"
+
+
+def test_update_policy_rejects_unknown_value(tmp_path):
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: daily-update-source
+    license: cc-by-sa-4.0
+    url: https://download.kiwix.org/zim/wikipedia/wikipedia_en_medicine_maxi_2026-10.zim
+    languages: [en]
+    tiers: [0]
+    fetch_method: zim-download
+    redistributable: true
+    update_policy: daily
+""",
+    )
+    with pytest.raises(ManifestError, match="daily-update-source.*must be one of"):
+        load_manifest(manifest_path, licenses_path)
+
+
+def test_update_policy_track_requires_zim_download(tmp_path):
+    # Only catalog ZIMs are OPDS-refreshable; http sources cannot track.
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: http-track-source
+    license: cc-by-sa-4.0
+    url: https://example.com/doc.pdf
+    languages: [en]
+    tiers: [2]
+    fetch_method: http
+    redistributable: true
+    update_policy: track
+""",
+    )
+    with pytest.raises(ManifestError, match="http-track-source.*zim-download"):
+        load_manifest(manifest_path, licenses_path)
+
+
 # --- Wave 2, Task 2: Kiwix catalog wave (zim-download sources) ---
 
 WAVE2_ZIM_SOURCES = {

@@ -16,6 +16,8 @@ _SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 
 FETCH_METHODS = {"http", "zim-download"}
 
+UPDATE_POLICIES = {"track", "pinned"}
+
 PAYLOADS = {"pdf", "zim", "api", "xml", "html", "ocw-zip", "video"}
 
 SOURCE_KEYS = {
@@ -34,6 +36,7 @@ SOURCE_KEYS = {
     "license_note",
     "payload",
     "link_regex",
+    "update_policy",
 }
 
 
@@ -84,6 +87,10 @@ class Source:
     # mismatch is a hard FetchError. Files fetched while unpinned are
     # recorded (log + bundle manifest) and backfilled here.
     sha256: dict[str, str] | None = None
+    # track = OPDS may replace this artifact; pinned = human-vetted, updater
+    # ignores it. Only catalog ZIMs (fetch_method "zim-download") are
+    # OPDS-refreshable, so "track" is rejected for any other fetch method.
+    update_policy: str = "pinned"
 
     def __post_init__(self) -> None:
         if self.urls is None:
@@ -188,6 +195,16 @@ def _parse_source(entry: object, allowed: set[str]) -> Source:
             f"'fetch_method' must be one of {sorted(FETCH_METHODS)}, "
             f"got {fetch_method!r}"
         )
+    update_policy = entry.get("update_policy")
+    if update_policy is None:
+        update_policy = "track" if fetch_method == "zim-download" else "pinned"
+    elif update_policy not in UPDATE_POLICIES:
+        raise fail(
+            f"'update_policy' must be one of {sorted(UPDATE_POLICIES)}, "
+            f"got {update_policy!r}"
+        )
+    if update_policy == "track" and fetch_method != "zim-download":
+        raise fail("'update_policy: track' requires 'fetch_method: zim-download'")
     expected_sha256 = entry.get("expected_sha256")
     if expected_sha256 is not None and not isinstance(expected_sha256, str):
         raise fail("'expected_sha256' must be a string or null")
@@ -256,6 +273,7 @@ def _parse_source(entry: object, allowed: set[str]) -> Source:
         payload=payload,
         link_regex=link_regex,
         sha256=sha256,
+        update_policy=update_policy,
     )
 
 
