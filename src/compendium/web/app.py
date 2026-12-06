@@ -341,6 +341,89 @@ def _display_name(row: sqlite3.Row, lang: str) -> str:
     return row["name_en"]
 
 
+def _fts_match_query(q: str) -> str:
+    """Sanitize free text into an FTS5 MATCH expression.
+
+    Every whitespace token becomes a double-quoted literal joined as an
+    implicit AND, so FTS operators (AND/OR/NOT/NEAR) and punctuation lose
+    their special meaning. Tokens with no alphanumeric character are
+    dropped; the last token gets a prefix ``*`` so type-ahead searches
+    ("parac" -> paracetamol) still match.
+    """
+    tokens = [token for token in (raw.replace('"', "") for raw in q.split()) if token]
+    tokens = [token for token in tokens if any(ch.isalnum() for ch in token)]
+    if not tokens:
+        return ""
+    quoted = [f'"{token}"' for token in tokens]
+    quoted[-1] += "*"
+    return " ".join(quoted)
+
+
+def _search_like(conn: sqlite3.Connection, q: str, lang: str) -> list[dict]:
+    like = f"%{q.strip()}%"
+    rows = conn.execute(
+        "SELECT id, name_en, name_es, translation_status FROM drugs "
+        "WHERE name_en LIKE ? OR name_es LIKE ? "
+        "ORDER BY name_en LIMIT 50",
+        (like, like),
+    ).fetchall()
+    return [
+        {
+            "id": row["id"],
+            "name": _display_name(row, lang),
+            "translation_status": row["translation_status"],
+            "snippet": None,
+            "section": None,
+        }
+        for row in rows
+    ]
+
+
+def _search_fts(conn: sqlite3.Connection, match: str, lang: str) -> list[dict]:
+    rows = conn.execute(
+        """
+        SELECT f.drug_id, f.kind, f.section,
+               snippet(formulary_fts, 3, '<b>', '</b>', '…', 24) AS text_snippet,
+               d.name_en, d.name_es, d.translation_status
+        FROM formulary_fts f
+        JOIN drugs d ON d.id = f.drug_id
+        WHERE formulary_fts MATCH ?
+        ORDER BY CASE f.kind WHEN 'drug' THEN 0 ELSE 1 END, rank
+        LIMIT 50
+        """,
+        (match,),
+    ).fetchall()
+    results = []
+    for row in rows:
+        is_section = row["kind"] == "section"
+        results.append(
+            {
+                "id": row["drug_id"],
+                "name": _display_name(row, lang),
+                "translation_status": row["translation_status"],
+                "snippet": row["text_snippet"] if is_section else None,
+                "section": row["section"] if is_section else None,
+            }
+        )
+    return results
+
+
+def search_formulary(conn: sqlite3.Connection, q: str, lang: str) -> list[dict]:
+    """FTS5 search over drug names (EN+ES) and label-section text.
+
+    Results are ranked name hits first, then section hits by FTS rank,
+    capped at 50. Databases built before ``formulary_fts`` existed (and
+    any FTS failure) fall back to the old LIKE-over-names query.
+    """
+    match = _fts_match_query(q)
+    if match:
+        try:
+            return _search_fts(conn, match, lang)
+        except sqlite3.OperationalError:
+            pass  # pre-FTS database or any FTS failure: LIKE fallback
+    return _search_like(conn, q, lang)
+
+
 def create_app(
     db_path: Path,
     kiwix_base_url: str = "http://localhost:8080",
@@ -397,23 +480,6 @@ def create_app(
             "trained_warning_en": TRAINED_WARNING_EN,
             "trained_warning_es": TRAINED_WARNING_ES,
         }
-
-    def search_drugs(conn: sqlite3.Connection, q: str, lang: str) -> list[dict]:
-        like = f"%{q.strip()}%"
-        rows = conn.execute(
-            "SELECT id, name_en, name_es, translation_status FROM drugs "
-            "WHERE name_en LIKE ? OR name_es LIKE ? "
-            "ORDER BY name_en LIMIT 50",
-            (like, like),
-        ).fetchall()
-        return [
-            {
-                "id": row["id"],
-                "name": _display_name(row, lang),
-                "translation_status": row["translation_status"],
-            }
-            for row in rows
-        ]
 
     @app.get("/", response_class=HTMLResponse)
     def hub(request: Request, lang: str = "en"):
@@ -551,7 +617,7 @@ def create_app(
         results: list[dict] = []
         with closing(connect()) as conn:
             if q.strip():
-                results = search_drugs(conn, q, lang)
+                results = search_formulary(conn, q, lang)
             context = base_context(conn, lang)
         other = _other_lang(lang)
         context.update(
@@ -570,7 +636,7 @@ def create_app(
         if not q.strip():
             return []
         with closing(connect()) as conn:
-            return search_drugs(conn, q, lang)
+            return search_formulary(conn, q, lang)
 
     @app.get("/drug/{drug_id}", response_class=HTMLResponse)
     def drug_detail(request: Request, drug_id: int, lang: str = "en"):

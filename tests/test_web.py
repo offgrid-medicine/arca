@@ -35,6 +35,7 @@ SOURCE_VERSIONS = {"eeml": "23rd", "dailymed": "2026-12"}
 ACETAMINOPHEN_ID = 1
 OBSCUREDRUG_ID = 2
 COMBO_DRUG_ID = 3
+PAIN_RELIEF_ID = 4
 
 
 def make_drug(**overrides):
@@ -86,6 +87,16 @@ def db_path(tmp_path):
             forms=[],
             notes=None,
             translation_status="source-es",
+        ),
+        # Name contains "relief", which also appears in acetaminophen's
+        # label text — used to assert name hits rank before section hits.
+        make_drug(
+            name_en="pain relief drops",
+            name_es=None,
+            section="1.1 Analgesics",
+            forms=[],
+            notes=None,
+            translation_status="missing-es",
         ),
     ]
     path = tmp_path / "formulary.db"
@@ -375,6 +386,73 @@ def test_search_matches_en_and_es(client):
     assert page.status_code == 200
     assert f"/drug/{ACETAMINOPHEN_ID}" in page.text
     assert "acetaminophen" in page.text
+
+
+def test_search_result_shape(client):
+    hits = client.get("/api/drugs", params={"q": "acetaminophen"}).json()
+    assert hits, "expected a name hit"
+    assert set(hits[0]) == {"id", "name", "translation_status", "snippet", "section"}
+    # A pure name hit carries no label snippet/section.
+    assert hits[0]["snippet"] is None
+    assert hits[0]["section"] is None
+
+
+def test_search_finds_drug_by_label_section_text(client):
+    # "liver damage" appears only in acetaminophen's warnings section —
+    # no drug name contains it ("what treats X" style query).
+    hits = client.get("/api/drugs", params={"q": "liver damage", "lang": "en"}).json()
+    assert [hit["id"] for hit in hits] == [ACETAMINOPHEN_ID]
+    hit = hits[0]
+    assert hit["name"] == "acetaminophen"
+    assert hit["section"] == "warnings"
+    assert "<b>liver</b>" in hit["snippet"]  # FTS5 snippet() highlight markers
+    assert "<b>damage</b>" in hit["snippet"]
+
+
+def test_search_ranks_name_hits_before_section_hits(client):
+    # "relief" is a token in the drug name "pain relief drops" AND in
+    # acetaminophen's label text ("Relief of mild to moderate pain.").
+    hits = client.get("/api/drugs", params={"q": "relief", "lang": "en"}).json()
+    ids = [hit["id"] for hit in hits]
+    assert PAIN_RELIEF_ID in ids
+    assert ACETAMINOPHEN_ID in ids
+    assert ids.index(PAIN_RELIEF_ID) < ids.index(ACETAMINOPHEN_ID)
+    by_id = {hit["id"]: hit for hit in hits}
+    assert by_id[PAIN_RELIEF_ID]["section"] is None  # name hit
+    assert by_id[ACETAMINOPHEN_ID]["section"] == "indications_and_usage"
+
+
+def test_search_matches_partial_last_token(client):
+    # Type-ahead: the final query token prefix-matches ("parac" -> paracetamol).
+    hits = client.get("/api/drugs", params={"q": "parac", "lang": "es"}).json()
+    assert hits[0]["id"] == ACETAMINOPHEN_ID
+    assert hits[0]["name"] == "paracetamol"
+
+
+def test_search_falls_back_to_like_without_fts_table(db_path):
+    # A pre-FTS database (no formulary_fts table) still searches via LIKE.
+    conn = sqlite3.connect(db_path)
+    conn.execute("DROP TABLE formulary_fts")
+    conn.commit()
+    conn.close()
+    client = TestClient(create_app(db_path))
+    hits = client.get("/api/drugs", params={"q": "paracetamol", "lang": "en"}).json()
+    assert hits[0]["id"] == ACETAMINOPHEN_ID
+    assert hits[0]["name"] == "acetaminophen"
+    assert hits[0]["snippet"] is None
+    assert hits[0]["section"] is None
+    page = client.get("/formulary", params={"q": "obscuredrug", "lang": "en"})
+    assert page.status_code == 200
+    assert f"/drug/{OBSCUREDRUG_ID}" in page.text
+
+
+def test_hostile_fts_input_returns_200_never_500(client):
+    for q in ('AND ( " NEAR', '" OR OR (', "NEAR/3", "*", '"""', "a AND b OR"):
+        api = client.get("/api/drugs", params={"q": q, "lang": "en"})
+        assert api.status_code == 200, q
+        assert isinstance(api.json(), list)
+        page = client.get("/formulary", params={"q": q, "lang": "en"})
+        assert page.status_code == 200, q
 
 
 def test_missing_es_label_visible(client):
