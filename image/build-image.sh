@@ -327,6 +327,14 @@ install_content() {
         sudo install -m 0644 "${zim}" "${ROOTFS_MNT}${APP_DIR}/zims/"
     done
 
+    # The zims.json catalog (hub titles + language markers) ships next to
+    # the ZIMs — the hub's --zims-dir picks it up, same seam as the VM
+    # path. Written only by full pipeline runs, hence the guard.
+    if [[ -f "${CONTENT_DIR}/zims/zims.json" ]]; then
+        sudo install -m 0644 "${CONTENT_DIR}/zims/zims.json" \
+            "${ROOTFS_MNT}${APP_DIR}/zims/zims.json"
+    fi
+
     # library.xml is built here, not copied from the content dir: its
     # entries must point at /opt/compendium/zims inside the image.
     log "building kiwix library catalog"

@@ -276,8 +276,27 @@ def test_no_hesperian_references_in_image_assets():
 def test_build_script_installs_the_schools_curriculum():
     # The Pi image must ship curriculum.yaml next to formulary.db so the
     # hub's schools layer works on the appliance (same gap as the VM path,
-    # found by wave-2 Task 8 live validation).
+    # found by wave-2 Task 8 live validation). Pin the install line itself
+    # (as the VM-side layout test does), not just the filename — a comment
+    # must not satisfy this assertion.
     text = BUILD_SCRIPT.read_text(encoding="utf-8")
-    assert re.search(r"curriculum\.yaml", text), (
-        "build-image.sh must install curriculum.yaml into the image"
-    )
+    body = text.split("install_content()", 1)[1].split("\n}", 1)[0]
+    assert re.search(
+        r'install -m 0644 "\$\{REPO_ROOT\}/curriculum\.yaml"\s*\\\s*'
+        r'"\$\{ROOTFS_MNT\}\$\{APP_DIR\}/curriculum\.yaml"',
+        body,
+    ), "install_content must install curriculum.yaml into the image"
+
+
+def test_install_content_ships_the_zims_json_catalog():
+    # The zims.json catalog (hub titles + language markers) is the hub's
+    # metadata source of truth; the VM path installs it next to the ZIMs,
+    # and the Pi image must do the same or the metadata seam is dead on
+    # the primary artifact. Pin the install line, not just the filename.
+    text = BUILD_SCRIPT.read_text(encoding="utf-8")
+    body = text.split("install_content()", 1)[1].split("\n}", 1)[0]
+    assert re.search(
+        r'install -m 0644 "\$\{CONTENT_DIR\}/zims/zims\.json"\s*\\\s*'
+        r'"\$\{ROOTFS_MNT\}\$\{APP_DIR\}/zims/zims\.json"',
+        body,
+    ), "install_content must install zims.json next to the ZIMs"

@@ -166,6 +166,51 @@ def test_index_with_no_video_files_fails_loudly():
         fetch_video_index(make_source(), transport=transport)
 
 
+@pytest.mark.parametrize(
+    "bad_name",
+    [
+        "../evil.mp4",  # traversal: escapes the staging directory
+        "..",
+        "/abs/evil.mp4",  # absolute path
+        "dir/evil.mp4",  # directory components
+        "a\\evil.mp4",  # backslash separator (Windows traversal)
+        "..\\evil.mp4",
+    ],
+)
+def test_index_rejects_file_names_that_are_not_plain_basenames(bad_name):
+    # IA file names flow into filesystem paths under data/media/<slug>/.
+    # A name that is not a plain basename would let a hostile or malformed
+    # item write outside the course directory — reject it loudly, naming
+    # the offending entry.
+    from compendium.media import MediaError, fetch_video_index
+
+    transport = make_transport(
+        fake_metadata([(bad_name, "MPEG4", MP4_1), *DEFAULT_FILES])
+    )
+    with pytest.raises(MediaError, match="plain basename") as excinfo:
+        fetch_video_index(make_source(), transport=transport)
+    # The error names the offending entry.
+    assert repr(bad_name) in str(excinfo.value)
+
+
+def test_index_accepts_plain_basename_names_with_spaces_and_dots():
+    from compendium.media import fetch_video_index
+
+    transport = make_transport(
+        fake_metadata(
+            [
+                ("MITX 7.016 lec 01 (300k).mp4", "MPEG4", MP4_1),
+                ("MITX 7.016 lec 01 (300k).srt", "SubRip", SRT_1),
+            ]
+        )
+    )
+    files = fetch_video_index(make_source(), transport=transport)
+    assert [f.name for f in files] == [
+        "MITX 7.016 lec 01 (300k).mp4",
+        "MITX 7.016 lec 01 (300k).srt",
+    ]
+
+
 # --- course slug --------------------------------------------------------------
 
 

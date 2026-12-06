@@ -31,7 +31,7 @@ exceed the cap is DEFERRED loudly and recorded, never partially staged.
 
 import json
 from dataclasses import dataclass, replace
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 import httpx
@@ -117,6 +117,28 @@ def download_url(item: str, name: str) -> str:
     return _DOWNLOAD_URL.format(item_id=item, name=name)
 
 
+def _require_plain_basename(source_name: str, name: str) -> None:
+    """Reject an IA file entry whose name is not a plain basename.
+
+    Staged names flow into filesystem paths under ``data/media/<slug>/``;
+    a name with directory parts, an absolute path, or ``..`` segments
+    would let a hostile or malformed item write outside the course
+    directory.
+    """
+    if (
+        not name
+        or "\\" in name
+        or PurePosixPath(name).is_absolute()
+        or ".." in PurePosixPath(name).parts
+        or PurePosixPath(name).name != name
+    ):
+        raise MediaError(
+            f"{source_name}: archive.org file entry name {name!r} is not a "
+            "plain basename — refusing to let it escape the staging "
+            "directory"
+        )
+
+
 def fetch_video_index(
     source: Source, transport: httpx.BaseTransport | None = None
 ) -> list[VideoFile]:
@@ -152,6 +174,7 @@ def fetch_video_index(
     files = []
     for entry in data.get("files") or []:
         name = entry.get("name") or ""
+        _require_plain_basename(source.name, name)
         if entry.get("format") not in _SELECTED_FORMATS:
             continue
         if name.endswith(".ia.mp4"):

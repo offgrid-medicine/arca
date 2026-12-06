@@ -84,6 +84,10 @@ def test_repo_curriculum_validates_against_shipped_zims():
     """The repo's curriculum.yaml must resolve every zim ref against the
     authoritative data/zims/zims.json inventory."""
     zims_json = REPO_ROOT / "data" / "zims" / "zims.json"
+    if not zims_json.is_file():
+        # zims.json is pipeline output (gitignored): a fresh clone has no
+        # inventory to validate against until the pipeline runs.
+        pytest.skip("data/zims/zims.json not built — run the pipeline first")
     zim_names = {entry["name"] for entry in json.loads(zims_json.read_text())}
     curriculum = load_curriculum(REPO_ROOT / "curriculum.yaml")
     validate_curriculum(curriculum, zim_names)
