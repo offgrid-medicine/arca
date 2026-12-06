@@ -37,8 +37,12 @@ the appliance worse off than before the run:
 - the new ZIM streams to ``<name>.part``, is sha256-verified against the
   catalog checksum (mismatch -> ``.part`` deleted, previous file
   untouched), fsynced, then ``os.replace``d into place atomically;
+- the kiwix ``library.xml`` catalog is regenerated (default:
+  ``kiwix-manage`` rebuild, W3-R8; injectable — skipped with a log line
+  when kiwix-manage is absent) so the restart below serves the new ZIM;
 - a smoke check (default: kiwix-serve restart; injectable for tests)
-  runs AFTER the swap — on failure the new file is removed, the previous
+  runs AFTER the swap and catalog regeneration — on failure of either
+  the new file is removed, the previous catalog restored, the previous
   file (never yet deleted) keeps serving, and the state file is
   untouched;
 - only after smoke passes are the state file
@@ -63,11 +67,13 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -369,7 +375,13 @@ def _probe_online(host: str = _KIWIX_HOST, port: int = 443) -> bool:
 def _default_smoke(zims_dir: Path) -> None:
     """Default post-swap smoke check: restart kiwix-serve and confirm it
     came back. Raises :class:`UpdateError` on any failure so the apply
-    path rolls back. Tests inject their own callable."""
+    path rolls back. Tests inject their own callable.
+
+    The restart alone does NOT make an update visible: kiwix-serve serves
+    from ``library.xml``, which the catalog updater
+    (:func:`_update_kiwix_catalog`) regenerates BEFORE this hook runs so
+    the restart picks up the new catalog.
+    """
     try:
         subprocess.run(
             ["systemctl", "restart", "kiwix-serve"],
@@ -386,6 +398,52 @@ def _default_smoke(zims_dir: Path) -> None:
         raise UpdateError(f"kiwix-serve restart smoke check failed: {exc}") from exc
     if result.returncode != 0:
         raise UpdateError("kiwix-serve is not active after restart")
+
+
+def _update_kiwix_catalog(
+    zims_dir: Path, entry: CatalogEntry, superseded: str | None
+) -> None:
+    """Default catalog updater (W3-R8): rebuild ``library.xml`` from the
+    ZIMs directory with ``kiwix-manage``.
+
+    Rebuild (not remove+add) matches how the appliance builds the catalog
+    in ``image/build-image.sh`` (``rm`` + one ``kiwix-manage add`` per
+    ZIM) and avoids depending on kiwix book IDs, which ``kiwix-manage
+    remove`` requires and which are not derivable from filenames. The
+    rebuild goes to a sibling ``.part`` file and is ``os.replace``d into
+    place, so a failed rebuild never leaves a torn catalog. ``superseded``
+    is informational only — the directory scan drops it naturally.
+
+    When ``kiwix-manage`` is absent (dev machine), logs and skips: the
+    smoke hook remains the real gate, and a missing catalog tool must
+    never fail an apply. Non-zero ``kiwix-manage`` exits raise
+    :class:`UpdateError`, which the apply path treats exactly like a
+    smoke failure (rollback).
+    """
+    kiwix_manage = shutil.which("kiwix-manage")
+    if kiwix_manage is None:
+        print(
+            "note: kiwix-manage not found; skipping library.xml "
+            "regeneration (the new ZIM will not be served until the "
+            "catalog is rebuilt)",
+            file=sys.stderr,
+        )
+        return
+    library_path = zims_dir.parent / "library.xml"
+    part_path = library_path.with_name(library_path.name + ".part")
+    part_path.unlink(missing_ok=True)
+    try:
+        for zim_path in sorted(zims_dir.glob("*.zim")):
+            subprocess.run(
+                [kiwix_manage, str(part_path), "add", str(zim_path)],
+                check=True,
+                capture_output=True,
+                timeout=60,
+            )
+    except (OSError, subprocess.SubprocessError) as exc:
+        part_path.unlink(missing_ok=True)
+        raise UpdateError(f"kiwix-manage catalog rebuild failed: {exc}") from exc
+    os.replace(part_path, library_path)
 
 
 def _download_verified(
@@ -473,22 +531,29 @@ def apply_updates(
     *,
     budget_gb: float,
     smoke=None,
+    catalog_updater: Callable[[Path, CatalogEntry, str | None], None] | None = None,
     licenses: dict[str, dict] | None = None,
 ) -> list[str]:
     """Install strictly-newer catalog ZIMs, atomically and reversibly.
 
     Per update: refuse checksum-less entries, refuse over-budget
     projections (both BEFORE downloading), stream to ``<name>.part``,
-    verify sha256, fsync, ``os.replace``, smoke-check (default:
-    kiwix-serve restart; injectable), then — and only then — write the
-    state file, regenerate zims.json, and delete the superseded file.
-    Any failure leaves the previous file serving and raises
-    :class:`UpdateError`. Returns the installed filenames.
+    verify sha256, fsync, ``os.replace``, regenerate the kiwix
+    ``library.xml`` catalog (default: kiwix-manage rebuild, W3-R8;
+    injectable), then smoke-check (default: kiwix-serve restart;
+    injectable) — and only then write the state file, regenerate
+    zims.json, and delete the superseded file. A catalog or smoke failure
+    rolls back: the new file is removed, the previous library.xml is
+    restored, the superseded file (never deleted) keeps serving, and the
+    state file stays unchanged. Any failure raises :class:`UpdateError`.
+    Returns the installed filenames.
     """
     zims_dir = Path(zims_dir)
     state_path = Path(state_path)
     if smoke is None:
         smoke = _default_smoke
+    if catalog_updater is None:
+        catalog_updater = _update_kiwix_catalog
     # Orphan .part files from a crashed run are never resumed or served.
     for part_path in zims_dir.glob("*.part"):
         part_path.unlink()
@@ -517,17 +582,31 @@ def apply_updates(
         _download_verified(client, entry, part_path)
         target = zims_dir / entry.filename
         os.replace(part_path, target)
+        # W3-R8: kiwix-serve serves from library.xml — regenerate it so
+        # the smoke restart below picks up the new catalog. Snapshot the
+        # previous catalog first so a post-swap failure can restore it.
+        library_path = zims_dir.parent / "library.xml"
+        library_backup = (
+            library_path.read_bytes() if library_path.is_file() else None
+        )
+        superseded_name = superseded[-1].name if superseded else None
         try:
+            catalog_updater(zims_dir, entry, superseded_name)
             smoke(zims_dir)
         except Exception as exc:
             # Roll back: the superseded file was never deleted, so removing
-            # the new file restores the pre-apply serving state; the state
-            # file is written only after this point, so it stays unchanged.
+            # the new file and restoring the previous catalog returns to
+            # the pre-apply serving state; the state file is written only
+            # after this point, so it stays unchanged.
             target.unlink(missing_ok=True)
+            if library_backup is not None:
+                library_path.write_bytes(library_backup)
+            elif library_path.is_file():
+                library_path.unlink()
             raise UpdateError(
-                f"source {update.source_name!r}: smoke check failed after "
-                f"installing {entry.filename}; rolled back to the previous "
-                f"file: {exc}"
+                f"source {update.source_name!r}: post-swap catalog/smoke "
+                f"check failed after installing {entry.filename}; rolled "
+                f"back to the previous file: {exc}"
             ) from exc
         state["installed"][update.source_name] = {
             "filename": entry.filename,

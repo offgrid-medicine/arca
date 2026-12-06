@@ -14,7 +14,9 @@ Group=compendium
 # the appliance paths: the license-gated manifest + licenses map and the
 # installed ZIM directory all live under /opt/compendium (the argparse
 # defaults are dev-tree relative and would not resolve here).
-ExecStart=/opt/compendium/venv/bin/python -m compendium.updates apply --if-online --manifest /opt/compendium/manifest.yaml --licenses /opt/compendium/licenses.yaml --zims-dir /opt/compendium/zims --state /opt/compendium/updates-state.json
+# --budget-gb 36: the appliance disk is 40 GB; the 64 GB pipeline default
+# would overfill it once the OS and headroom are accounted for.
+ExecStart=/opt/compendium/venv/bin/python -m compendium.updates apply --if-online --budget-gb 36 --manifest /opt/compendium/manifest.yaml --licenses /opt/compendium/licenses.yaml --zims-dir /opt/compendium/zims --state /opt/compendium/updates-state.json
 # Multi-GB downloads and sha256 passes must never starve the hub or
 # kiwix-serve.
 Nice=19

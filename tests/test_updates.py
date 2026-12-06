@@ -19,7 +19,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from compendium.manifest import Source
 from compendium.updates import (
+    CatalogEntry,
     UpdateError,
+    _update_kiwix_catalog,
     apply_updates,
     catalog_location,
     check_updates,
@@ -325,6 +327,10 @@ def ok_smoke(calls=None):
     return smoke
 
 
+def noop_catalog(zims_dir, entry, superseded):
+    """Injected catalog updater: tests never shell out to kiwix-manage."""
+
+
 def test_apply_happy_path_swaps_and_updates_state(tmp_path):
     zims_dir = make_zims_dir(tmp_path)
     state_path = tmp_path / "updates-state.json"
@@ -336,6 +342,7 @@ def test_apply_happy_path_swaps_and_updates_state(tmp_path):
         make_apply_client(),
         budget_gb=64.0,
         smoke=ok_smoke(smoke_calls),
+        catalog_updater=noop_catalog,
     )
     assert applied == [NEW_NAME]
     assert smoke_calls == [zims_dir]
@@ -386,12 +393,80 @@ def test_apply_smoke_failure_rolls_back(tmp_path):
             make_apply_client(),
             budget_gb=64.0,
             smoke=bad_smoke,
+            catalog_updater=noop_catalog,
         )
     # Rolled back: previous file serves again, new file removed, the
     # superseded file was never deleted, state untouched.
     assert (zims_dir / OLD_NAME).read_bytes() == b"previous-zim-bytes"
     assert not (zims_dir / NEW_NAME).exists()
     assert not state_path.exists()
+
+
+def test_apply_catalog_updater_runs_between_replace_and_smoke(tmp_path):
+    # W3-R8: kiwix-serve serves from library.xml, so the catalog must be
+    # regenerated AFTER the file swap and BEFORE the smoke restart.
+    zims_dir = make_zims_dir(tmp_path)
+    events = []
+
+    def catalog_updater(zdir, entry, superseded):
+        # The swap already happened; the superseded file is not yet deleted.
+        assert (zdir / NEW_NAME).is_file()
+        assert (zdir / OLD_NAME).is_file()
+        events.append(("catalog", entry.filename, superseded))
+
+    def smoke(zdir):
+        events.append(("smoke",))
+
+    apply_updates(
+        [make_source()],
+        zims_dir,
+        tmp_path / "updates-state.json",
+        make_apply_client(),
+        budget_gb=64.0,
+        smoke=smoke,
+        catalog_updater=catalog_updater,
+    )
+    assert events == [("catalog", NEW_NAME, OLD_NAME), ("smoke",)]
+
+
+def test_apply_catalog_failure_rolls_back(tmp_path):
+    # W3-R8: a catalog-updater failure is treated exactly like a smoke
+    # failure — previous file intact, state unchanged, UpdateError.
+    zims_dir = make_zims_dir(tmp_path)
+    state_path = tmp_path / "updates-state.json"
+
+    def bad_catalog(zdir, entry, superseded):
+        raise RuntimeError("kiwix-manage exited 1")
+
+    with pytest.raises(UpdateError, match="smoke"):
+        apply_updates(
+            [make_source()],
+            zims_dir,
+            state_path,
+            make_apply_client(),
+            budget_gb=64.0,
+            smoke=ok_smoke(),
+            catalog_updater=bad_catalog,
+        )
+    assert (zims_dir / OLD_NAME).read_bytes() == b"previous-zim-bytes"
+    assert not (zims_dir / NEW_NAME).exists()
+    assert not state_path.exists()
+
+
+def test_default_catalog_updater_skips_without_kiwix_manage(tmp_path, monkeypatch, capsys):
+    # Dev machines have no kiwix-manage: the default catalog updater logs
+    # and skips, never failing an apply (the smoke hook is the real gate).
+    monkeypatch.setattr("compendium.updates.shutil.which", lambda name: None)
+    entry = CatalogEntry(
+        collection="wikipedia",
+        filename=NEW_NAME,
+        url=NEW_URL,
+        sha256=NEW_SHA256,
+        size=len(NEW_BYTES),
+        date="2027-01",
+    )
+    _update_kiwix_catalog(tmp_path, entry, OLD_NAME)  # must not raise
+    assert "kiwix-manage" in capsys.readouterr().err
 
 
 def test_apply_cleans_orphan_part_files(tmp_path):
@@ -502,6 +577,7 @@ def test_zims_json_regenerated_with_schema_v2_keys(tmp_path):
         make_apply_client(),
         budget_gb=64.0,
         smoke=ok_smoke(),
+        catalog_updater=noop_catalog,
     )
     catalog = json.loads((zims_dir / "zims.json").read_text())
     by_name = {entry["name"]: entry for entry in catalog}
@@ -538,6 +614,7 @@ def test_apply_zims_json_uses_license_display_name(tmp_path):
         budget_gb=64.0,
         smoke=ok_smoke(),
         licenses=licenses,
+        catalog_updater=noop_catalog,
     )
     catalog = json.loads((zims_dir / "zims.json").read_text())
     entry = next(e for e in catalog if e["source"] == "wikipedia-en-medicine")
@@ -555,6 +632,7 @@ def test_apply_zims_json_license_key_fallback_without_map(tmp_path):
         make_apply_client(),
         budget_gb=64.0,
         smoke=ok_smoke(),
+        catalog_updater=noop_catalog,
     )
     catalog = json.loads((zims_dir / "zims.json").read_text())
     entry = next(e for e in catalog if e["source"] == "wikipedia-en-medicine")

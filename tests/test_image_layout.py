@@ -247,6 +247,9 @@ def test_update_service_runs_the_updater_unprivileged():
     assert f"--licenses {APP_DIR}/licenses.yaml" in exec_start
     assert f"--zims-dir {APP_DIR}/zims" in exec_start
     assert f"--state {APP_DIR}/updates-state.json" in exec_start
+    # The appliance disk is 40 GB; the 64 GB pipeline default would
+    # overfill it (OS + headroom), so the unit pins a 36 GiB budget.
+    assert "--budget-gb 36" in exec_start
 
     # Same unprivileged user as the hub unit; multi-GB downloads and
     # sha256 passes must never starve the hub or kiwix-serve.
