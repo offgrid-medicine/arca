@@ -2089,3 +2089,176 @@ def test_search_page_no_external_urls(unified_client):
         for url in url_re.findall(page.text):
             host = re.sub(r"^https?://", "", url).split("/")[0].split(":")[0]
             assert host in {"localhost", "127.0.0.1"}, f"external URL {url}"
+
+
+# --- Design tokens + unified styles (hub-ux Task 8) -------------------------
+#
+# tokens.css is the single source of truth (CSS custom properties); style.css
+# (hub pages) and content.css (injected into proxied kiwix reading pages)
+# both consume it via var(--arca-...). content.css is ADDITIVE on foreign
+# ZIM pages: element selectors + inherited properties only, no layout
+# overrides, no !important — a ZIM keeps its own layout and gains our
+# type/colors. The #arca-topbar block is exempt (it styles our own element).
+# Everything is local: no stylesheet may reference an external URL.
+
+STATIC_DIR = Path(web_app_module.__file__).parent / "static"
+
+
+def read_static(name: str) -> str:
+    return (STATIC_DIR / name).read_text()
+
+
+def css_rules(css: str) -> list[tuple[str, str]]:
+    """(selector, declarations) pairs from a stylesheet.
+
+    Comments are stripped; rules inside @media blocks surface individually
+    (the at-rule prelude is not a selector and never matches the pattern).
+    """
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)
+    return [
+        (match.group(1).strip(), match.group(2))
+        for match in re.finditer(r"([^{}@]+)\{([^{}]*)\}", css)
+    ]
+
+
+def test_no_external_urls_in_any_stylesheet():
+    sheets = sorted(STATIC_DIR.glob("*.css"))
+    assert {sheet.name for sheet in sheets} >= {
+        "tokens.css",
+        "content.css",
+        "style.css",
+    }
+    for sheet in sheets:
+        assert "http" not in sheet.read_text().lower(), sheet.name
+
+
+def test_tokens_css_defines_the_design_system():
+    tokens = read_static("tokens.css")
+    # Palette (the existing hub blue stays the primary), type scale,
+    # spacing scale, radii — all as :root custom properties.
+    for token in (
+        "--arca-color-primary",
+        "--arca-color-ink",
+        "--arca-color-paper",
+        "--arca-font-family",
+        "--arca-text-sm",
+        "--arca-text-base",
+        "--arca-text-lg",
+        "--arca-space-1",
+        "--arca-space-2",
+        "--arca-space-3",
+        "--arca-space-4",
+        "--arca-radius-sm",
+        "--arca-radius-md",
+    ):
+        assert re.search(rf"{re.escape(token)}\s*:", tokens), token
+    # Declared once, in :root, and nowhere redefined downstream.
+    assert tokens.count("--arca-color-primary:") == 1
+
+
+def test_hub_and_content_stylesheets_consume_tokens():
+    # Single source of truth: both stylesheets read the tokens, and neither
+    # redeclares them (a redefinition would fork the palette).
+    for name in ("style.css", "content.css"):
+        css = read_static(name)
+        assert "var(--arca-" in css, name
+        assert not re.search(r"--arca-[\w-]+\s*:", css), name
+
+
+def test_content_css_is_additive_only():
+    # The reading-page payload must never fight a ZIM's own layout:
+    # no !important anywhere, and no layout properties on any selector
+    # that is not our own #arca-topbar element.
+    css = read_static("content.css")
+    assert "!important" not in re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)
+    assert css_rules(css)  # the parser actually sees rules
+    for selector, body in css_rules(css):
+        if "#arca-topbar" in selector:
+            continue
+        for prop in ("position", "float", "display"):
+            assert not re.search(rf"(?<![-\w]){prop}\s*:", body), (
+                f"layout property {prop!r} on non-bar selector {selector!r}"
+            )
+
+
+def test_content_css_styles_are_scoped_to_the_topbar_or_elements():
+    # Selectors in content.css are bare elements (h1, p, a, ...) or scoped
+    # to #arca-topbar; no class/id selectors that could collide with a
+    # ZIM page's own classes.
+    for selector, _body in css_rules(read_static("content.css")):
+        if "#arca-topbar" in selector:
+            continue
+        assert "." not in selector, selector
+        assert "#" not in selector, selector
+
+
+def test_style_css_has_responsive_and_print_rules():
+    css = read_static("style.css")
+    assert "@media print" in css
+    assert re.search(r"@media[^{]*max-width:\s*800px", css)
+    assert re.search(r"@media[^{]*max-width:\s*480px", css)
+
+
+def test_hub_pages_link_tokens_before_style(client):
+    page = client.get("/")
+    assert page.status_code == 200
+    tokens_at = page.text.index('href="/static/tokens.css"')
+    style_at = page.text.index('href="/static/style.css"')
+    assert tokens_at < style_at
+    for path in ("/static/tokens.css", "/static/content.css", "/static/style.css"):
+        response = client.get(path)
+        assert response.status_code == 200, path
+
+
+def test_school_cards_use_honest_card_classes(schools_client):
+    # The school grid was named .tier-cards/.tier-card although schools are
+    # not tiers; renamed to .card-grid/.card (markup and CSS together).
+    for path in ("/", "/schools"):
+        page = schools_client.get(path)
+        assert page.status_code == 200, path
+        assert "tier-card" not in page.text, path
+        assert 'class="card-grid' in page.text, path
+        assert 'class="card school-card"' in page.text, path
+
+
+def test_hub_search_input_has_no_autofocus(client):
+    # autofocus on the hub search yanks keyboard/screen-reader focus past
+    # the nav on every home visit; removed (Task 5 review note).
+    page = client.get("/")
+    assert page.status_code == 200
+    assert "autofocus" not in page.text
+
+
+def test_proxy_injects_content_styles_exactly_once(proxy_client):
+    page = proxy_client.get(ARTICLE_PATH)
+    assert page.status_code == 200
+    # Tokens + content.css ride the top-bar injection point, exactly once.
+    assert page.text.count("--arca-color-primary:") == 1
+    assert page.text.count("<style") == 1
+    # The bar's own styles live in the shared payload now, not in the
+    # template: the injected block styles #arca-topbar and the page type.
+    style_at = page.text.index("<style")
+    payload = page.text[style_at : page.text.index("</style>", style_at)]
+    assert "#arca-topbar" in payload
+    assert "var(--arca-font-family)" in payload
+    # Payload placement: right after <body>, bar first, then the style.
+    body_end = page.text.index(ARTICLE_BODY_TAG) + len(ARTICLE_BODY_TAG)
+    assert page.text[body_end:].startswith('<div id="arca-topbar">')
+    assert page.text.index("<style", body_end) < page.text.index("</style>", body_end)
+
+
+def test_proxy_payload_is_offline_and_language_independent(proxy_client):
+    en = proxy_client.get(ARTICLE_PATH)
+    es = proxy_client.get(ARTICLE_PATH, params={"lang": "es"})
+    for page in (en, es):
+        style_at = page.text.index("<style")
+        payload = page.text[style_at : page.text.index("</style>", style_at)]
+        assert "http" not in payload.lower()
+
+    # The CSS payload is identical in both languages (only the bar copy
+    # differs) — it is built once at startup, not per request.
+    def payload_of(text: str) -> str:
+        start = text.index("<style")
+        return text[start : text.index("</style>", start)]
+
+    assert payload_of(en.text) == payload_of(es.text)

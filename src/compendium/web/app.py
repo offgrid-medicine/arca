@@ -910,6 +910,17 @@ def create_app(
             validate_curriculum(curriculum, known_zims)
     package_dir = Path(__file__).parent
     templates = Jinja2Templates(directory=package_dir / "templates")
+    # The reading-page style payload (hub-ux Task 8): design tokens +
+    # content.css concatenated once into a single inline <style> block that
+    # rides the top-bar injection into every proxied page. Built at startup
+    # because it is language-independent; tokens must ride along because
+    # proxied pages never load the hub's /static stylesheets.
+    injected_styles = (
+        "<style>\n"
+        + (package_dir / "static" / "tokens.css").read_text()
+        + (package_dir / "static" / "content.css").read_text()
+        + "</style>"
+    )
     # Snippets (formulary FTS and kiwix) are raw text + <b> markers; the
     # filter escapes everything and restores only the markers.
     templates.env.filters["highlight"] = _snippet_html
@@ -1263,12 +1274,16 @@ def create_app(
         return templates.TemplateResponse(request, "drug.html", context)
 
     def injection_payload(request: Request, lang: str) -> str:
-        # Everything the proxy inserts after <body>. Task 3 injects the top
-        # bar; Task 8's design-token content.css payload lands here too.
-        return templates.get_template("_topbar.html").render(
-            lang=lang,
-            t=lambda key: STRINGS[key][lang],
-            toggle_url=topbar_toggle_url(request, lang),
+        # Everything the proxy inserts after <body>: the top bar, then the
+        # shared style payload (built once above) — one injection point, so
+        # reading pages need no <link> back to the hub and stay offline.
+        return (
+            templates.get_template("_topbar.html").render(
+                lang=lang,
+                t=lambda key: STRINGS[key][lang],
+                toggle_url=topbar_toggle_url(request, lang),
+            )
+            + injected_styles
         )
 
     @app.get("/content/{path:path}")

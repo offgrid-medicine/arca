@@ -1,0 +1,57 @@
+/* ==========================================================================
+   ARCA design tokens — the single source of truth for the whole appliance.
+
+   Every stylesheet in the product consumes these custom properties via
+   var(--arca-…): style.css (hub pages) links this file directly, and the
+   /content/ proxy inlines this file ahead of content.css into every
+   reading page. Future content packs build on this file — it is the
+   foundation of the product's visual identity. Add nothing here that is
+   specific to a single page; page-level rules belong in style.css /
+   content.css. Values only, never selectors beyond :root.
+
+   Palette: the appliance blue is the primary identity/action color, with
+   semantic warn/ok/info pairs for badges and notices. Type: system font
+   stack only — the offline rule forbids webfonts. Spacing, type size, and
+   radii are scales: pick the nearest step, do not invent values. --arca-
+   touch is the minimum touch target for interactive elements.
+   ========================================================================== */
+:root {
+  /* palette */
+  --arca-color-primary: #0b5394;
+  --arca-color-primary-dark: #083a68;
+  --arca-color-primary-contrast: #ffffff;
+  --arca-color-ink: #1a1a1a;
+  --arca-color-paper: #fdfdfd;
+  --arca-color-muted: #555555;
+  --arca-color-border: #cccccc;
+  --arca-color-surface: #f0f2f5;
+  --arca-color-warn-bg: #fff3cd;
+  --arca-color-warn-border: #b58900;
+  --arca-color-warn-ink: #856404;
+  --arca-color-ok-bg: #d4edda;
+  --arca-color-ok-ink: #155724;
+  --arca-color-info-bg: #e2e3f0;
+  --arca-color-info-ink: #333a56;
+
+  /* type */
+  --arca-font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --arca-text-sm: 0.875rem;
+  --arca-text-base: 1rem;
+  --arca-text-lg: 1.25rem;
+  --arca-text-xl: 1.5rem;
+  --arca-leading: 1.5;
+
+  /* spacing scale */
+  --arca-space-1: 0.25rem;
+  --arca-space-2: 0.5rem;
+  --arca-space-3: 1rem;
+  --arca-space-4: 1.5rem;
+  --arca-space-5: 2.5rem;
+
+  /* radii */
+  --arca-radius-sm: 4px;
+  --arca-radius-md: 8px;
+
+  /* minimum touch target */
+  --arca-touch: 44px;
+}
