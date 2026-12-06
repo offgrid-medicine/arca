@@ -100,3 +100,28 @@ def test_repo_curriculum_validates_against_shipped_zims():
         assert 4 <= len(school.modules) <= 6
         for module in school.modules:
             assert module.checklist, f"{module.id} needs a checklist"
+
+
+def test_repo_curriculum_has_no_identical_en_es_fields():
+    """Copy-paste guard: an `en` value must never duplicate its `es`
+    counterpart (a Spanish note pasted into the English field)."""
+    curriculum = load_curriculum(REPO_ROOT / "curriculum.yaml")
+
+    def assert_distinct(where, value):
+        en, es = value.get("en"), value.get("es")
+        assert isinstance(en, str) and isinstance(es, str), (
+            f"{where}: missing en/es text"
+        )
+        assert en.strip() != es.strip(), f"{where}: identical en/es text"
+
+    for school in curriculum.schools:
+        assert_distinct(f"school {school.id} title", school.title)
+        assert_distinct(f"school {school.id} summary", school.summary)
+        for module in school.modules:
+            where = f"school {school.id}, module {module.id}"
+            assert_distinct(f"{where} title", module.title)
+            assert_distinct(f"{where} summary", module.summary)
+            for item in module.items:
+                assert_distinct(f"{where} item {item.ref} note", item.note)
+            for i, entry in enumerate(module.checklist, start=1):
+                assert_distinct(f"{where} checklist item {i}", entry)
