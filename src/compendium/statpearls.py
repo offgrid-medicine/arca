@@ -6,9 +6,11 @@ NBK430685, accessed 2026-12-06): "permits others to distribute the work,
 provided that the article is not altered or used commercially." The ND
 clause is binding on this lane: chapter article HTML ships UNALTERED —
 the only transformations applied are stripping page chrome
-(script/style/nav/form/iframe) and neutralizing ``href``/``src``
-attributes that point off-page (the offline rule: generated pages contain
-no external hyperlinks). Content is never reworded, abridged, or
+(script/style/nav/form/iframe) and neutralizing attributes that point
+off-page (``href`` unless an in-page ``#anchor``, ``src``, ``srcset``,
+``poster``, ``xlink:href``, URL-valued ``data-*``, and inline ``style``
+containing ``url(``) — the offline rule: generated pages contain no
+external hyperlinks. Content is never reworded, abridged, or
 annotated, and every rendered page carries the attribution footer.
 
 The lane has two pieces:
@@ -54,6 +56,7 @@ can never silently ship an empty or chrome-only chapter.
 
 import json
 import logging
+import os
 import re
 import time
 import xml.etree.ElementTree as ET
@@ -89,6 +92,14 @@ NBK_RE = re.compile(r"NBK\d+")
 # Page chrome stripped from the extracted article container (the offline
 # rule and the ZIM's no-active-content posture; article text is untouched).
 _STRIP_TAGS = ("script", "style", "nav", "form", "iframe")
+
+# Attributes neutralized wherever they appear inside the article: href is
+# handled separately (in-page #anchors survive); these never do.
+_STRIP_ATTRS = ("src", "srcset", "poster", "xlink:href")
+
+# A data-* attribute whose value looks like a URL (scheme: or //) points
+# at remote content (lazy-load images etc.) and is neutralized too.
+_URLISH_VALUE = re.compile(r"\s*([a-z][a-z0-9+.-]*:|//)", re.IGNORECASE)
 
 # The enumeration snapshot that makes offline (--skip-fetch) rebuilds
 # possible without an esearch call.
@@ -278,11 +289,13 @@ def extract_article(page_html: str, nbk: str):
     """Extract the chapter article from a Bookshelf page, offline-cleaned.
 
     Returns the ``div.main-content`` element with chrome stripped and
-    off-page ``href``/``src``/``srcset`` attributes removed — the ONLY
-    transformations the ND license permits. Tests apply this same
-    function to the fixture page to pin "no other alteration". A page
-    without the container (redesign, bot gate, error page) raises
-    :class:`StatPearlsError` naming the NBK.
+    off-page references removed — the ONLY transformations the ND license
+    permits: ``href`` (unless an in-page ``#anchor``), ``src``, ``srcset``,
+    ``poster``, and ``xlink:href`` attributes, ``data-*`` attributes whose
+    value looks like a URL, and inline ``style`` attributes containing
+    ``url(``. Tests apply this same function to the fixture page to pin
+    "no other alteration". A page without the container (redesign, bot
+    gate, error page) raises :class:`StatPearlsError` naming the NBK.
     """
     soup = BeautifulSoup(page_html, "html.parser")
     article = soup.find("div", class_="main-content")
@@ -296,8 +309,14 @@ def extract_article(page_html: str, nbk: str):
         href = tag.get("href")
         if href is not None and not href.strip().startswith("#"):
             del tag["href"]
-        for attr in ("src", "srcset"):
+        for attr in _STRIP_ATTRS:
             if tag.get(attr) is not None:
+                del tag[attr]
+        style = tag.get("style")
+        if style is not None and "url(" in style.lower():
+            del tag["style"]
+        for attr in list(tag.attrs):
+            if attr.startswith("data-") and _URLISH_VALUE.match(str(tag[attr])):
                 del tag[attr]
     return article
 
@@ -389,7 +408,18 @@ def _cached_article(cache_dir: Path, chapter: ChapterRef):
 def _fetch_article(client: httpx.Client, cache_dir: Path, chapter: ChapterRef):
     cache_file = cache_dir / f"{chapter.nbk}.html"
     if cache_file.is_file():
-        return extract_article(cache_file.read_text(encoding="utf-8"), chapter.nbk)
+        try:
+            return extract_article(cache_file.read_text(encoding="utf-8"), chapter.nbk)
+        except StatPearlsError:
+            # A truncated entry (mid-write kill) must not poison every
+            # future run: drop it and fall through to re-fetch.
+            logger.warning(
+                "chapter %s: cached page at %s has no article container; "
+                "discarding and re-fetching",
+                chapter.nbk,
+                cache_file,
+            )
+            cache_file.unlink()
     url = BOOKS_URL.format(nbk=chapter.nbk)
     delay = _RETRY_BACKOFF
     for attempt in range(_MAX_RETRIES + 1):
@@ -415,8 +445,16 @@ def _fetch_article(client: httpx.Client, cache_dir: Path, chapter: ChapterRef):
             time.sleep(delay)
             delay *= 2
             continue
-        cache_file.write_text(response.text, encoding="utf-8")
+        _write_cache(cache_file, response.text)
         return article
+
+
+def _write_cache(cache_file: Path, text: str) -> None:
+    """Atomic cache write: temp file + rename, so a mid-write kill can
+    never leave a truncated <NBK>.html at the final path."""
+    tmp = cache_file.with_name(cache_file.name + ".part")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, cache_file)
 
 
 def _render_page(chapter: ChapterRef, article, fetch_date: str) -> HtmlPage:

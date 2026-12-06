@@ -196,6 +196,31 @@ def test_extract_article_strips_chrome_inside_container():
     assert "fig1.jpg" not in html
 
 
+def test_extract_article_neutralizes_urlish_attributes():
+    # Offline-rule enforcement beyond href/src/srcset: xlink:href (inline
+    # SVG), poster, URL-valued data-* attributes, and inline styles
+    # containing url(...) must not survive extraction.
+    page = (
+        "<html><body><div class='main-content'>"
+        "<svg><a xlink:href='https://evil.example/x'><text>svg link</text></a></svg>"
+        "<video poster='https://evil.example/p.jpg'></video>"
+        "<div data-src='https://evil.example/lazy.jpg' data-note='keep me'>lazy</div>"
+        "<p style='background: url(https://evil.example/bg.png)'>styled</p>"
+        "<p style='color: red'>kept style</p>"
+        "</div></body></html>"
+    )
+    html = extract_article(page, "NBK1").decode_contents()
+    assert "xlink:href" not in html
+    assert "poster" not in html
+    assert "evil.example" not in html
+    assert "url(" not in html
+    assert "data-note" in html  # non-URL data-* attributes survive
+    assert "color: red" in html  # non-url() styles survive
+    assert "svg link" in html
+    assert "lazy" in html
+    assert "styled" in html
+
+
 def test_scrape_missing_article_container_fails_loudly(tmp_path, monkeypatch):
     monkeypatch.setattr("compendium.statpearls.time.sleep", lambda _: None)
     transport = make_transport(chapter="<html><body><p>gated</p></body></html>")
@@ -249,6 +274,41 @@ def test_scrape_uses_cache_no_second_request(tmp_path):
     # across both runs.
     assert len(chapter_requests) == 1
     assert [p.html for p in second] == [p.html for p in first]
+
+
+def test_truncated_cache_entry_is_refetched_online(tmp_path):
+    # A mid-write kill leaves a truncated <NBK>.html; the next online run
+    # must heal it (delete + re-fetch), never fail on it forever.
+    fixture = (FIXTURES / "chapter_NBK537131.html").read_text()
+    (tmp_path / "NBK537131.html").write_text(fixture[:500])  # head only, no container
+    requests = []
+    pages = scrape(tmp_path, transport=make_transport(record=requests))
+    assert len(pages) == 1
+    chapter_requests = [
+        r for r in requests if re.fullmatch(r"/books/NBK\d+/", r.url.path)
+    ]
+    assert len(chapter_requests) == 1  # the truncated entry was re-fetched
+    healed = (tmp_path / "NBK537131.html").read_text()
+    assert healed == fixture
+    assert "Dermoscopy" in pages[0].html
+
+
+def test_cache_writes_are_atomic(tmp_path, monkeypatch):
+    # Cache entries land via temp-file + rename: the final path is never
+    # written directly, and no .part file survives a successful run.
+    writes = []
+    real_write_text = Path.write_text
+
+    def spy(self, *args, **kwargs):
+        writes.append(self.name)
+        return real_write_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", spy)
+    scrape(tmp_path)
+    assert "NBK537131.html.part" in writes
+    assert "NBK537131.html" not in writes  # final path only via os.replace
+    assert not list(tmp_path.glob("*.part"))
+    assert "main-content" in (tmp_path / "NBK537131.html").read_text()
 
 
 def test_attribution_footer_present(tmp_path):
