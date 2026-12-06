@@ -78,8 +78,7 @@ KHAN_BUDGET_BYTES = 8 * 1024**3
 # curriculum)", v5, published 2026-01-23 — access spike 2026-12-06).
 KHAN_CHANNEL_ID = "c9d7f950ab6b5a1199e3d6c10d7f0103"
 KHAN_CHANNEL_DB_URL = (
-    "https://studio.learningequality.org/content/databases/"
-    f"{KHAN_CHANNEL_ID}.sqlite3"
+    f"https://studio.learningequality.org/content/databases/{KHAN_CHANNEL_ID}.sqlite3"
 )
 KHAN_STORAGE_BASE_URL = "https://studio.learningequality.org/content/storage"
 
@@ -977,8 +976,7 @@ def _stage_khan(
                 # honest provenance on live runs either way.
                 from_cache=skip_fetch,
                 served_url=(
-                    f"{KHAN_STORAGE_BASE_URL}/"
-                    f"{path.name[0]}/{path.name[1]}/{path.name}"
+                    f"{KHAN_STORAGE_BASE_URL}/{path.name[0]}/{path.name[1]}/{path.name}"
                 ),
             )
         )
@@ -1003,8 +1001,7 @@ def _stage_khan(
         "bytes": staged_bytes,
         "detail": (
             f"Kolibri Studio channel {KHAN_CHANNEL_ID} (Khan Academy "
-            "English - US curriculum)"
-            + ("; media budget cutoff hit" if cutoff else "")
+            "English - US curriculum)" + ("; media budget cutoff hit" if cutoff else "")
         ),
     }
 
@@ -1012,9 +1009,7 @@ def _stage_khan(
     # are picked up as transcripts. The channel db's mtime dates the
     # content even when a later --skip-fetch run rebuilds from cache.
     fetch_date = (
-        datetime.fromtimestamp(db_result.path.stat().st_mtime, UTC)
-        .date()
-        .isoformat()
+        datetime.fromtimestamp(db_result.path.stat().st_mtime, UTC).date().isoformat()
     )
     pages = render_lessons(kept, fetch_date=fetch_date, media_dir=media_root)
     license_map = load_licenses(licenses_path)

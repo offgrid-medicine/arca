@@ -696,9 +696,11 @@ def test_install_in_guest_bare_drops_marker_skips_content_keeps_updater_inputs()
     # keeps its ZIMs, and overwriting the catalog would silently drop them
     # from the served library while verify_bare still passes.
     guard_at = bare_branch.index('[[ -f "${APP_DIR}/library.xml" ]]')
-    write_at = bare_branch.index('> "${APP_DIR}/library.xml"') if (
-        '> "${APP_DIR}/library.xml"' in bare_branch
-    ) else bare_branch.index('>"${APP_DIR}/library.xml"')
+    write_at = (
+        bare_branch.index('> "${APP_DIR}/library.xml"')
+        if ('> "${APP_DIR}/library.xml"' in bare_branch)
+        else bare_branch.index('>"${APP_DIR}/library.xml"')
+    )
     assert guard_at < write_at, (
         "the empty-catalog write must be guarded by an existing-catalog check"
     )

@@ -154,9 +154,7 @@ def parse_listing(html: bytes, stem_prefix: str) -> list[tuple[str, str]]:
     directory-index page, in document order, deduplicated. Links to
     other stems, ``.meta4`` sidecars, and directories are ignored."""
     soup = BeautifulSoup(html, "html.parser")
-    pattern = re.compile(
-        re.escape(stem_prefix) + r"_(\d{4}-\d{2})[a-z]?\.zim"
-    )
+    pattern = re.compile(re.escape(stem_prefix) + r"_(\d{4}-\d{2})[a-z]?\.zim")
     matches = []
     for anchor in soup.find_all("a", href=True):
         name = unquote(urlsplit(anchor["href"]).path).rsplit("/", 1)[-1]
@@ -586,9 +584,7 @@ def apply_updates(
         # the smoke restart below picks up the new catalog. Snapshot the
         # previous catalog first so a post-swap failure can restore it.
         library_path = zims_dir.parent / "library.xml"
-        library_backup = (
-            library_path.read_bytes() if library_path.is_file() else None
-        )
+        library_backup = library_path.read_bytes() if library_path.is_file() else None
         superseded_name = superseded[-1].name if superseded else None
         try:
             catalog_updater(zims_dir, entry, superseded_name)
@@ -673,9 +669,7 @@ def _print_table(updates: list[AvailableUpdate]) -> None:
         for update in updates
     ]
     header = ("source", "installed", "available", "size")
-    widths = [
-        max(len(row[column]) for row in [header, *rows]) for column in range(4)
-    ]
+    widths = [max(len(row[column]) for row in [header, *rows]) for column in range(4)]
     for row in [header, *rows]:
         print("  ".join(cell.ljust(widths[i]) for i, cell in enumerate(row)).rstrip())
     for update in updates:

@@ -453,7 +453,9 @@ def test_apply_catalog_failure_rolls_back(tmp_path):
     assert not state_path.exists()
 
 
-def test_default_catalog_updater_skips_without_kiwix_manage(tmp_path, monkeypatch, capsys):
+def test_default_catalog_updater_skips_without_kiwix_manage(
+    tmp_path, monkeypatch, capsys
+):
     # Dev machines have no kiwix-manage: the default catalog updater logs
     # and skips, never failing an apply (the smoke hook is the real gate).
     monkeypatch.setattr("compendium.updates.shutil.which", lambda name: None)

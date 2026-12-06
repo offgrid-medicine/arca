@@ -1292,12 +1292,60 @@ def _build_khan_channel_db(path: Path) -> Path:
         nodes,
     )
     files = [
-        ("f1", _khan_md5(KHAN_MP4_A), "mp4", len(KHAN_MP4_A), "low_res_video", "vid-a", None),
-        ("f2", KHAN_VTT_EN_CHECKSUM, "vtt", len(KHAN_VTT_EN), "video_subtitle", "vid-a", "en"),
-        ("f3", _khan_md5(KHAN_MP4_B), "mp4", len(KHAN_MP4_B), "low_res_video", "vid-b", None),
-        ("f4", _khan_md5(KHAN_MP4_D), "mp4", len(KHAN_MP4_D), "low_res_video", "vid-d", None),
-        ("f5", _khan_md5(KHAN_MP4_C), "mp4", len(KHAN_MP4_C), "low_res_video", "vid-c", None),
-        ("f6", _khan_md5(KHAN_PERSEUS), "perseus", len(KHAN_PERSEUS), "exercise", "ex-a", None),
+        (
+            "f1",
+            _khan_md5(KHAN_MP4_A),
+            "mp4",
+            len(KHAN_MP4_A),
+            "low_res_video",
+            "vid-a",
+            None,
+        ),
+        (
+            "f2",
+            KHAN_VTT_EN_CHECKSUM,
+            "vtt",
+            len(KHAN_VTT_EN),
+            "video_subtitle",
+            "vid-a",
+            "en",
+        ),
+        (
+            "f3",
+            _khan_md5(KHAN_MP4_B),
+            "mp4",
+            len(KHAN_MP4_B),
+            "low_res_video",
+            "vid-b",
+            None,
+        ),
+        (
+            "f4",
+            _khan_md5(KHAN_MP4_D),
+            "mp4",
+            len(KHAN_MP4_D),
+            "low_res_video",
+            "vid-d",
+            None,
+        ),
+        (
+            "f5",
+            _khan_md5(KHAN_MP4_C),
+            "mp4",
+            len(KHAN_MP4_C),
+            "low_res_video",
+            "vid-c",
+            None,
+        ),
+        (
+            "f6",
+            _khan_md5(KHAN_PERSEUS),
+            "perseus",
+            len(KHAN_PERSEUS),
+            "exercise",
+            "ex-a",
+            None,
+        ),
     ]
     conn.executemany(
         "INSERT INTO content_file (id, checksum, extension, file_size, preset,"
@@ -1411,9 +1459,10 @@ def test_khan_stage_builds_zim_and_stages_media(khan_content_dir, capsys):
     assert f"{_khan_md5(KHAN_MP4_D)}.mp4" not in names
     assert f"{_khan_md5(KHAN_PERSEUS)}.perseus" not in names
     for entry in khan_media:
-        assert entry["sha256"] == hashlib.sha256(
-            Path(entry["path"]).read_bytes()
-        ).hexdigest()
+        assert (
+            entry["sha256"]
+            == hashlib.sha256(Path(entry["path"]).read_bytes()).hexdigest()
+        )
 
     # The built ZIM is a bundle artifact with lane provenance.
     zim_entry = next(
