@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<metalink xmlns="urn:ietf:params:xml:ns:metalink">
+  <generator>MirrorBrain/2.19.0</generator>
+  <file name="wikipedia_en_medicine_maxi_2027-01.zim">
+    <size>1864210320</size>
+
+    <hash type="md5">799b12e06311c53d7ae9a0e3201f0eb1</hash>
+    <hash type="sha-1">f49aa98f4fb8d07809c27386939676742d0dd37a</hash>
+    <pieces length="4194304" type="sha-1">
+      <hash>fec17c79dc812a2e518ba73b95c036015324e36b</hash>
+      <hash>c1235cd42ecdfaf25c9a852196b031f79794cff8</hash>
+    </pieces>
+
+    <url location="nl" priority="3">https://ftp.nluug.nl/pub/kiwix/zim/wikipedia/wikipedia_en_medicine_maxi_2027-01.zim</url>
+  </file>
+</metalink>

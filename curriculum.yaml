@@ -265,6 +265,16 @@ schools:
               es: Anatomía y Fisiología de OpenStax, un libro de texto
                 universitario completo. Solo en inglés — trabájelo capítulo
                 por capítulo, empezando por la organización del cuerpo.
+          - kind: zim
+            ref: khan_academy_en_all_2026-12
+            note:
+              en: Khan Academy. English only — use the Biology videos and
+                transcripts as a gentler on-ramp before the OpenStax
+                chapters, and replay any concept that did not land.
+              es: Khan Academy. Solo en inglés — use los videos y
+                transcripciones de Biología como una introducción más
+                suave antes de los capítulos de OpenStax, y repita
+                cualquier concepto que no haya quedado claro.
         checklist:
           - en: Names the major organ systems and one function of each.
             es: Nombra los principales sistemas de órganos y una función de
@@ -381,6 +391,17 @@ schools:
                 en inglés — consulte cada medicamento antes de
                 administrarlo — indicación, forma de dosificación, efectos
                 secundarios, interacciones.
+          - kind: zim
+            ref: khan_academy_en_all_2026-12
+            note:
+              en: Khan Academy. English only — the Arithmetic and
+                Pre-algebra videos build the numeracy behind dose
+                calculation (ratios, unit conversion, percentages);
+                practice until the math is automatic.
+              es: Khan Academy. Solo en inglés — los videos de Aritmética
+                y Pre-álgebra construyen la base numérica del cálculo de
+                dosis (razones, conversión de unidades, porcentajes);
+                practique hasta que el cálculo sea automático.
           - kind: formulary
             ref: formulary
             note:
@@ -643,6 +664,27 @@ schools:
               es: Medical Sciences Stack Exchange. Solo en inglés —
                 preguntas y respuestas resueltas que muestran cómo razonan
                 los clínicos.
+          - kind: zim
+            ref: statpearls_en_all_2026-12
+            note:
+              en: StatPearls, the point-of-care reference. English only —
+                peer-reviewed chapters that answer "how do I manage this
+                patient" faster than a textbook.
+              es: StatPearls, la referencia de punto de atención. Solo en
+                inglés — capítulos revisados por pares que responden
+                "¿cómo manejo a este paciente?" más rápido que un libro de
+                texto.
+          - kind: zim
+            ref: wikem_en_all_maxi_2020-06
+            note:
+              en: WikEM (2020 edition), the emergency medicine wiki.
+                English only — quick emergency-medicine lookups; remember
+                the content is from 2020, so confirm time-sensitive
+                details against current guidelines.
+              es: WikEM (edición 2020), la wiki de medicina de urgencias.
+                Solo en inglés — consultas rápidas de urgencias; recuerde
+                que el contenido es de 2020, así que confirme los datos
+                sensibles al tiempo con guías actuales.
           - kind: formulary
             ref: formulary
             note:

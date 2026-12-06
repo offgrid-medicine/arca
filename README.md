@@ -15,8 +15,11 @@ OpenStax textbooks, WHO guidelines, FDA/CDC references) plus the Kiwix
 catalog wave (Borden military medicine, NHS medicines, MDWiki, Wikibooks,
 WikiVet, TED, and more), bilingual MedlinePlus, the CDC Yellow Book and
 Field Epidemiology Manual, eight MIT OCW courses, WHO/PAHO training
-PDFs, and four bilingual schools curricula — see
-`docs/pilot-runbook.md` §9–§10 for the full coverage report, per-source
+PDFs, and four bilingual schools curricula. Wave 3 grew the catalog to
+37 ZIMs — StatPearls, Khan Academy (lessons + staged videos), and WikEM
+(2020 edition) — and added the automatic update machinery (daily
+`arca-update.timer`, atomic apply with rollback) — see
+`docs/pilot-runbook.md` §9–§12 for the full coverage report, per-source
 provenance, license conditions, and the considered-and-excluded list.
 
 ## Quickstart

@@ -427,6 +427,138 @@ sources:
       30131556 bytes, 1017 English + 1016 Spanish topic records (the
       header's total="2033" counts both languages together).
 
+  # --- Wave 3, Task 2: StatPearls lane (verbatim chapters, ND license) ---
+  # payload: api — a bespoke lane (E-utilities enumeration + Bookshelf
+  # chapter pages), not generic staging. The pipeline's statpearls stage
+  # (after the MedlinePlus stage) enumerates chapters, fetches each at
+  # <=3 rps with tool/email params, caches raw pages under
+  # data/cache/statpearls/ (resumable), and builds
+  # statpearls_en_all_<YYYY-MM>.zim with chapter article HTML UNALTERED
+  # (CC BY-NC-ND 4.0: chrome strip + href/src neutralization only).
+  - name: statpearls
+    title: StatPearls
+    license: cc-by-nc-nd-4.0
+    url: https://www.ncbi.nlm.nih.gov/books/NBK430685/
+    languages: [en]
+    tiers: [1, 2]
+    fetch_method: http
+    payload: api
+    expected_sha256: null
+    redistributable: true
+    update_policy: pinned
+    license_note: >-
+      Book page NBK430685 (accessed 2026-12-06): "This book is distributed
+      under the terms of the Creative Commons Attribution-NonCommercial-
+      NoDerivatives 4.0 International (CC BY-NC-ND 4.0) ... which permits
+      others to distribute the work, provided that the article is not
+      altered or used commercially." Chapters ship verbatim; E-utilities
+      usage policy honored (tool+email params, <=3 rps).
+
+  # --- Wave 3, Task 4: Khan Academy channel lane (ruling W3-R4) ---
+  # payload: api — a bespoke lane: the pipeline's khan stage downloads the
+  # official Kolibri Studio channel database, keeps ONLY nodes whose
+  # denormalized license_name is exactly "CC BY-NC-SA" (THE compliance
+  # filter — partner "Special Permissions" content, including ALL
+  # exercises, is dropped), renders offline lesson pages into
+  # khan_academy_en_all_<YYYY-MM>.zim, and stages verified video/subtitle
+  # files under data/media/khan/ capped at KHAN_BUDGET_BYTES (8 GiB).
+  # Topic list amended by ruling W3-R4 (the channel's "Health & Medicine"
+  # topic no longer exists; medical content lives under Biology), in
+  # priority order: Biology, Arithmetic, Pre-algebra, Algebra 1. Topic
+  # selectors (source name -> channel topic_path prefix) live in
+  # pipeline.KHAN_TOPIC_SELECTORS, verified against channel v5 (2026-12-06).
+  - name: khan-biology
+    title: Khan Academy — Biology
+    license: cc-by-nc-sa-4.0
+    url: https://www.khanacademy.org/science/biology
+    languages: [en]
+    tiers: [1, 2]
+    fetch_method: http
+    payload: api
+    expected_sha256: null
+    redistributable: true
+    update_policy: pinned
+    license_note: >-
+      Khan Academy ToS (2026-01-30), section 8.3.2: items not otherwise
+      identified are "Creative Commons Attribution-NonCommercial-
+      ShareAlike 4.0"; section 8.3 default forbids redistribution, so the
+      lane filters to nodes whose channel license_name is exactly
+      "CC BY-NC-SA" (partner/"Special Permissions" content — including
+      ALL exercises — excluded; ruling W3-R4). Mandatory notice shipped
+      on every page: "All Khan Academy content is available for free at
+      www.khanacademy.org". Content consumed from the official Kolibri
+      Studio channel c9d7f950ab6b5a1199e3d6c10d7f0103 (v5, published
+      2026-01-23). Accessed 2026-12-06.
+
+  - name: khan-arithmetic
+    title: Khan Academy — Arithmetic
+    license: cc-by-nc-sa-4.0
+    url: https://www.khanacademy.org/math/arithmetic
+    languages: [en]
+    tiers: [1, 2]
+    fetch_method: http
+    payload: api
+    expected_sha256: null
+    redistributable: true
+    update_policy: pinned
+    license_note: >-
+      Khan Academy ToS (2026-01-30), section 8.3.2: items not otherwise
+      identified are "Creative Commons Attribution-NonCommercial-
+      ShareAlike 4.0"; section 8.3 default forbids redistribution, so the
+      lane filters to nodes whose channel license_name is exactly
+      "CC BY-NC-SA" (partner/"Special Permissions" content — including
+      ALL exercises — excluded; ruling W3-R4). Mandatory notice shipped
+      on every page: "All Khan Academy content is available for free at
+      www.khanacademy.org". Content consumed from the official Kolibri
+      Studio channel c9d7f950ab6b5a1199e3d6c10d7f0103 (v5, published
+      2026-01-23). Accessed 2026-12-06.
+
+  - name: khan-pre-algebra
+    title: Khan Academy — Pre-algebra
+    license: cc-by-nc-sa-4.0
+    url: https://www.khanacademy.org/math/pre-algebra
+    languages: [en]
+    tiers: [1, 2]
+    fetch_method: http
+    payload: api
+    expected_sha256: null
+    redistributable: true
+    update_policy: pinned
+    license_note: >-
+      Khan Academy ToS (2026-01-30), section 8.3.2: items not otherwise
+      identified are "Creative Commons Attribution-NonCommercial-
+      ShareAlike 4.0"; section 8.3 default forbids redistribution, so the
+      lane filters to nodes whose channel license_name is exactly
+      "CC BY-NC-SA" (partner/"Special Permissions" content — including
+      ALL exercises — excluded; ruling W3-R4). Mandatory notice shipped
+      on every page: "All Khan Academy content is available for free at
+      www.khanacademy.org". Content consumed from the official Kolibri
+      Studio channel c9d7f950ab6b5a1199e3d6c10d7f0103 (v5, published
+      2026-01-23). Accessed 2026-12-06.
+
+  - name: khan-algebra-1
+    title: Khan Academy — Algebra 1
+    license: cc-by-nc-sa-4.0
+    url: https://www.khanacademy.org/math/algebra
+    languages: [en]
+    tiers: [1, 2]
+    fetch_method: http
+    payload: api
+    expected_sha256: null
+    redistributable: true
+    update_policy: pinned
+    license_note: >-
+      Khan Academy ToS (2026-01-30), section 8.3.2: items not otherwise
+      identified are "Creative Commons Attribution-NonCommercial-
+      ShareAlike 4.0"; section 8.3 default forbids redistribution, so the
+      lane filters to nodes whose channel license_name is exactly
+      "CC BY-NC-SA" (partner/"Special Permissions" content — including
+      ALL exercises — excluded; ruling W3-R4). Mandatory notice shipped
+      on every page: "All Khan Academy content is available for free at
+      www.khanacademy.org". Content consumed from the official Kolibri
+      Studio channel c9d7f950ab6b5a1199e3d6c10d7f0103 (v5, published
+      2026-01-23). Accessed 2026-12-06.
+
   # --- Wave 2, Task 2: Kiwix catalog wave (ready-made ZIM downloads) ---
   # Every entry here is a ready-made ZIM from download.kiwix.org (the
   # canonical host; it 301-redirects to a load balancer, then to a mirror —
@@ -678,6 +810,37 @@ sources:
       permits redistribution of UNMODIFIED copies only: this ZIM ships
       byte-verbatim, no re-packaging or derivatives. URL verified live
       2026-12-05: 206 on range request, 271279024 bytes.
+
+  # --- Wave 3, Task 5: WikEM (pinned archive.org artifact, ruling W3-R5) ---
+  # Kiwix REMOVED WikEM from its catalog, so this is not a catalog ZIM:
+  # the artifact is the last Kiwix-built WikEM ZIM (2020-06), fetched via
+  # archive.org as transport and pinned — never OPDS-refreshed. No scrape
+  # of wikem.org (ToU requires written consent; request drafted in
+  # runbook §5c).
+  - name: wikem
+    title: WikEM — Emergency Medicine Wiki (2020 edition)
+    license: cc-by-sa-4.0
+    url: https://archive.org/download/wikem_en_all_maxi_2020-06.zim/wikem_en_all_maxi_2020-06.zim
+    languages: [en]
+    tiers: [1, 2]
+    fetch_method: zim-download
+    payload: zim
+    expected_sha256: dc3062a6b785c88f75a303fc149584b8ce02e4ca553cdba1d033873c006892bb   # pinned from first fetch 2026-12-06; IA sha1 32c4be46b8983bb8f89a9efcb803eabfdfa439fc, 62,896,704 bytes
+    redistributable: true
+    update_policy: pinned
+    sha256:
+      wikem_en_all_maxi_2020-06.zim: dc3062a6b785c88f75a303fc149584b8ce02e4ca553cdba1d033873c006892bb
+    license_note: >-
+      Content CC BY-SA: copyright page says 4.0, Terms of Use say 3.0
+      (both accessed 2026-12-06); the stricter reading governs and both
+      permit redistribution with attribution + share-alike. WikEM ToU
+      prohibits automated bulk harvesting without written consent, so
+      ARCA ships ONLY this pre-built Kiwix ZIM (2020-06, the newest
+      obtainable — Kiwix removed WikEM from its catalog; fetched via
+      archive.org as transport) and does not scrape wikem.org; consent
+      request for a fresh dump/scrape drafted in runbook section 5c.
+      Edition date shown in the title wherever the source appears.
+      Trademark: never imply WikEM endorsement.
 
   # --- Wave 2, Task 5: MIT OpenCourseWare course-zip lane ---
   # Every course here is hand-picked and per-course vetted (controller

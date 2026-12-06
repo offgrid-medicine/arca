@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE eSearchResult PUBLIC "-//NLM//DTD esearch 20060628//EN" "https://eutils.ncbi.nlm.nih.gov/eutils/dtd/20060628/esearch.dtd">
+<eSearchResult><Count>1</Count><RetMax>1</RetMax><RetStart>0</RetStart><IdList>
+<Id>4713298</Id>
+</IdList><TranslationSet/><TranslationStack>   <TermSet>    <Term>"statpearls"[book]</Term>    <Field>book</Field>    <Count>113838</Count>    <Explode>N</Explode>   </TermSet>   <TermSet>    <Term>chapter[All Fields]</Term>    <Field>All Fields</Field>    <Count>211256</Count>    <Explode>N</Explode>   </TermSet>   <OP>AND</OP>   <TermSet>    <Term>dermoscopy[Title]</Term>    <Field>Title</Field>    <Count>14</Count>    <Explode>N</Explode>   </TermSet>   <OP>AND</OP>  </TranslationStack><QueryTranslation>"statpearls"[book] AND chapter[All Fields] AND dermoscopy[Title]</QueryTranslation><ErrorList><FieldNotFound>rtype</FieldNotFound></ErrorList></eSearchResult>

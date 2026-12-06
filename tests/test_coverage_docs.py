@@ -273,3 +273,55 @@ def test_readme_reflects_the_wave2_library():
     # README's library summary no longer describes only the wave-1 bundle.
     assert "wave-2" in text or "wave 2" in text
     assert "34" in text  # 34 ZIMs in the wave-2 catalog
+
+
+# --- Wave-3 coverage docs (sources wave 3, Task 10) -------------------------
+#
+# The wave-3 runbook section must name the three new sources (with WikEM's
+# edition label), record the validated bundle total against the 64 GB
+# budget, carry the per-source artifact table, and document the W3-R6
+# update discovery (listing + meta4) and the daily timer. The stale
+# OPDS-based refresh text is superseded: OPDS survives only as a
+# historical note.
+
+
+def test_runbook_documents_the_wave3_library():
+    text = RUNBOOK.read_text(encoding="utf-8").lower()
+
+    # The three wave-3 sources, with WikEM's edition label wherever it
+    # appears (staleness is a user-facing safety label, ruling W3-R5).
+    assert "statpearls" in text
+    assert "khan academy" in text
+    assert "wikem" in text and "2020 edition" in text
+
+    # Validated wave-3 bundle total against the 64 GB budget.
+    assert "64 gb" in text
+    assert "within" in text
+
+    # The artifact table carries sha256 prefixes from bundle-manifest.json.
+    assert "sha256" in text
+
+
+def test_runbook_documents_wave3_update_discovery_and_timer():
+    text = RUNBOOK.read_text(encoding="utf-8").lower()
+
+    # W3-R6 discovery: directory listing + .meta4 metalink, not OPDS.
+    assert "listing" in text
+    assert "meta4" in text
+    assert "update_policy" in text and "pinned" in text
+
+    # The operator surface: check/apply and the daily timer.
+    assert "compendium.updates" in text
+    assert "arca-update.timer" in text
+
+    # OPDS is demoted to a historical note.
+    assert "opds" in text and "historical" in text
+
+
+def test_readme_reflects_the_wave3_library():
+    text = README.read_text(encoding="utf-8").lower()
+
+    assert "37" in text  # 37 ZIMs after wave 3
+    assert "statpearls" in text
+    assert "khan" in text
+    assert "wikem" in text and "2020 edition" in text

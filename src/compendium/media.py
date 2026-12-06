@@ -174,9 +174,13 @@ def fetch_video_index(
     files = []
     for entry in data.get("files") or []:
         name = entry.get("name") or ""
-        _require_plain_basename(source.name, name)
         if entry.get("format") not in _SELECTED_FORMATS:
+            # Unselected formats never touch the filesystem — IA's
+            # auto-generated derivatives (e.g. .thumbs/*.jpg) legitimately
+            # carry directory parts, so the path-safety check below runs
+            # only on entries that can actually be staged.
             continue
+        _require_plain_basename(source.name, name)
         if name.endswith(".ia.mp4"):
             continue  # IA's on-the-fly duplicate of the same derivative
         if not name.lower().endswith((".mp4", ".srt")):

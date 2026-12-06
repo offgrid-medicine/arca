@@ -29,6 +29,9 @@ INSTALL_IN_GUEST = IMAGE_DIR / "vm" / "install-in-guest.sh"
 SMOKE_TEST = IMAGE_DIR / "smoke-test.sh"
 HUB_UNIT = IMAGE_DIR / "compendium-hub.service"
 KIWIX_UNIT = IMAGE_DIR / "kiwix-serve.service"
+UPDATE_SERVICE = IMAGE_DIR / "systemd" / "arca-update.service"
+UPDATE_TIMER = IMAGE_DIR / "systemd" / "arca-update.timer"
+POLKIT_RULE = IMAGE_DIR / "polkit" / "50-arca-update.rules"
 USER_DATA_TMPL = IMAGE_DIR / "vm" / "user-data.tmpl"
 META_DATA_TMPL = IMAGE_DIR / "vm" / "meta-data.tmpl"
 
@@ -256,6 +259,15 @@ def test_provision_vm_script_syntax_strict_mode_and_args():
     assert "zims.json" in text
 
 
+def test_provision_vm_selects_the_newest_wheel():
+    # dist/ accumulates builds; compgen|head -n1 picks an ARBITRARY
+    # (possibly stale) wheel. Provisioning must select the newest by
+    # mtime so the guest never gets a stale build (final review).
+    text = PROVISION_VM.read_text(encoding="utf-8")
+    assert 'wheel="$(compgen' not in text
+    assert 'ls -t "${REPO_ROOT}"/dist/compendium-*-py3-none-any.whl' in text
+
+
 def test_provision_vm_gates_on_cloud_init_before_installing():
     text = PROVISION_VM.read_text(encoding="utf-8")
 
@@ -419,6 +431,74 @@ def test_reprovision_prunes_stale_guest_zims():
     assert "rm -f" in content_fn[prune_at:catalog_at]
 
 
+# --- Update timer (sources-wave3 Task 8) ------------------------------------
+
+
+def test_provision_vm_ships_update_units_and_updater_inputs():
+    for path in (UPDATE_SERVICE, UPDATE_TIMER, POLKIT_RULE):
+        assert path.is_file(), f"missing {path.relative_to(REPO_ROOT)}"
+
+    text = PROVISION_VM.read_text(encoding="utf-8")
+    # The payload must carry the timer units, the polkit rule, and the
+    # updater's license-gated inputs (manifest + licenses map).
+    for name in (
+        "arca-update.service",
+        "arca-update.timer",
+        "50-arca-update.rules",
+        "manifest.yaml",
+        "licenses.yaml",
+    ):
+        assert name in text, f"provision-vm.sh does not push {name}"
+
+
+def test_install_in_guest_installs_and_enables_the_update_timer():
+    text = INSTALL_IN_GUEST.read_text(encoding="utf-8")
+    units_fn = text.split("install_units()", 1)[1].split("\n}", 1)[0]
+
+    # Both units are installed and the TIMER is enabled (the service is
+    # pulled in by the timer, never enabled on its own).
+    assert "arca-update.service" in units_fn
+    assert "arca-update.timer" in units_fn
+    assert re.search(r"systemctl enable[^|&\n]*arca-update\.timer", units_fn), (
+        "install_units must enable arca-update.timer"
+    )
+    # The timer is started so a long-running guest picks it up without a
+    # reboot (same reasoning as the restart of the service units).
+    assert re.search(r"systemctl (restart|start)[^|&\n]*arca-update\.timer", units_fn)
+
+    # The updater runs unprivileged; its post-swap smoke check restarts
+    # kiwix-serve via systemctl, which needs the scoped polkit rule and
+    # the polkit daemon in the guest.
+    assert "50-arca-update.rules" in units_fn
+    assert "/etc/polkit-1/rules.d" in units_fn
+    assert "polkitd" in text, (
+        "install_packages must install polkitd so the update service's "
+        "kiwix-serve restart can be authorized"
+    )
+
+
+def test_install_in_guest_installs_the_updater_manifest_and_licenses():
+    # `compendium.updates apply --manifest /opt/compendium/manifest.yaml`
+    # fails without the license-gated manifest + licenses map in the
+    # guest; the installer must place them under APP_DIR.
+    text = INSTALL_IN_GUEST.read_text(encoding="utf-8")
+    content_fn = text.split("install_content()", 1)[1].split("\n}", 1)[0]
+    assert "manifest.yaml" in content_fn
+    assert "licenses.yaml" in content_fn
+
+
+def test_update_polkit_rule_scopes_the_restart_to_kiwix_serve():
+    # The update service runs as the unprivileged compendium user; the
+    # rule must authorize exactly `systemctl restart kiwix-serve` and
+    # nothing broader.
+    rule = POLKIT_RULE.read_text(encoding="utf-8")
+    assert "org.freedesktop.systemd1.manage-units" in rule
+    assert "kiwix-serve.service" in rule
+    assert "compendium" in rule
+    assert "restart" in rule
+    assert "Result.YES" in rule
+
+
 # --- Task 3: operator docs ----------------------------------------------------
 
 RUNBOOK = REPO_ROOT / "docs" / "pilot-runbook.md"
@@ -492,3 +572,167 @@ def test_appliance_ships_and_serves_the_schools_curriculum():
     assert re.search(
         r"curriculum\.yaml.*APP_DIR|APP_DIR.*curriculum\.yaml", installer
     ), "install-in-guest.sh must install curriculum.yaml under /opt/compendium"
+
+
+# --- Bare-appliance variant (sources-wave3 Task 9) ---------------------------
+
+BARE_MARKER = "/etc/arca/bare"
+
+
+def test_build_vm_bare_flag_records_the_image_shape():
+    text = BUILD_VM.read_text(encoding="utf-8")
+
+    # --bare is a first-class flag next to --stop, in usage and parsing.
+    assert re.search(r"usage: \$0 \[.*--bare", text), (
+        "build-vm.sh usage must document --bare"
+    )
+    assert re.search(r"--bare\)", text), "build-vm.sh must parse --bare"
+
+    # The chosen shape is recorded under data/vm/ so provision-vm.sh (a
+    # separate invocation) knows whether to ship content; a non-bare build
+    # clears the marker, so the most recent build always wins.
+    assert re.search(r':\s*>\s*"\$\{VM_DIR\}/bare"', text), (
+        "build-vm.sh --bare must record the shape at ${VM_DIR}/bare"
+    )
+    assert re.search(r'rm -f "\$\{VM_DIR\}/bare"', text), (
+        "a non-bare build must clear the bare marker"
+    )
+
+
+def test_provision_vm_bare_mode_comes_from_the_build_marker():
+    text = PROVISION_VM.read_text(encoding="utf-8")
+
+    # provision-vm.sh reads the shape build-vm.sh recorded next to the
+    # other per-VM artifacts (ssh key, known_hosts, qcow2).
+    assert '"${VM_DIR}/bare"' in text, (
+        "provision-vm.sh must read the bare marker written by build-vm.sh"
+    )
+
+    # Bare mode relaxes the content preflight: a bare appliance is
+    # provisioned with NO pipeline output on the host.
+    preflight = text.split("preflight()", 1)[1].split("\n}", 1)[0]
+    assert "BARE" in preflight, (
+        "preflight must branch on the bare shape before requiring content"
+    )
+    guard_at = preflight.index("BARE")
+    assert guard_at < preflight.index("formulary.db"), (
+        "the bare guard must come before the formulary.db requirement"
+    )
+
+
+def test_provision_vm_bare_staging_tree_has_app_and_units_but_no_content():
+    text = PROVISION_VM.read_text(encoding="utf-8")
+    body = text.split("copy_payload()", 1)[1].split("\n}", 1)[0]
+
+    assert "if ((BARE)); then" in body, "copy_payload must branch on the shape"
+    head, rest = body.split("if ((BARE)); then", 1)
+    bare_branch, rest = rest.split("else", 1)
+    sourced_branch, tail = rest.split("\n    fi\n", 1)
+
+    # The bare staging tree carries a marker for the guest installer
+    # (which drops /etc/arca/bare) and NO content payload.
+    assert "bare" in bare_branch
+    assert "zims" not in bare_branch
+    assert "formulary" not in bare_branch
+
+    # The pre-sourced branch keeps today's behavior: formulary.db in the
+    # unconditional scp, ZIMs through the size-gated copy.
+    assert '"${CONTENT_DIR}/formulary.db"' in sourced_branch
+    assert "zims" in sourced_branch
+
+    # App + updater inputs + units are staged in BOTH shapes, so they live
+    # outside the branch (head: the wheel; tail: the small-files scp).
+    assert "compendium-*-py3-none-any.whl" in head
+    for name in (
+        "manifest.yaml",
+        "licenses.yaml",
+        "compendium-hub.service",
+        "kiwix-serve.service",
+        "arca-update.service",
+        "arca-update.timer",
+        "50-arca-update.rules",
+        "install-in-guest.sh",
+    ):
+        assert name in tail, f"{name} must be staged for both shapes"
+
+
+def test_provision_vm_bare_smoke_is_updater_sanity_not_content():
+    text = PROVISION_VM.read_text(encoding="utf-8")
+
+    # The smoke branch keys on the guest marker the installer dropped.
+    verify = text.split("verify_services()", 1)[1].split("\n}", 1)[0]
+    assert BARE_MARKER in verify, (
+        "verify_services must branch on the guest's bare marker"
+    )
+
+    # Bare sanity: the updater CLI loads (the appliance's way to fill
+    # itself) — not the content checks, which need baked content.
+    bare_fn = text.split("verify_bare()", 1)[1].split("\n}", 1)[0]
+    assert "compendium.updates" in bare_fn
+    assert "check --help" in bare_fn
+    assert "api/drugs" not in bare_fn
+
+
+def test_install_in_guest_bare_drops_marker_skips_content_keeps_updater_inputs():
+    text = INSTALL_IN_GUEST.read_text(encoding="utf-8")
+
+    # The installer learns the shape from the payload marker
+    # provision-vm.sh drops, and relaxes its content preflight for it.
+    preflight = text.split("preflight()", 1)[1].split("\n}", 1)[0]
+    assert "bare" in preflight, (
+        "preflight must accept a bare payload with no formulary.db/ZIMs"
+    )
+
+    content = text.split("install_content()", 1)[1].split("\n}", 1)[0]
+    assert "BARE" in content, "install_content must branch on the shape"
+
+    # Updater inputs (manifest + licenses) are installed in BOTH shapes:
+    # they come before the branch.
+    branch_at = content.index("if ((BARE))")
+    assert content.index("manifest.yaml") < branch_at
+    assert content.index("licenses.yaml") < branch_at
+
+    # The bare branch drops the appliance marker, and the content path
+    # clears it so re-provisioning with content converges the shape.
+    assert BARE_MARKER in content
+    assert re.search(r"rm -f /etc/arca/bare", content)
+
+    # kiwix-serve refuses to start without a library.xml; the bare branch
+    # must write an empty-but-valid catalog the updater later rebuilds.
+    bare_branch = content.split("if ((BARE)); then", 1)[1]
+    assert "library.xml" in bare_branch
+    # ...but only when no catalog exists: a pre-sourced→bare re-provision
+    # keeps its ZIMs, and overwriting the catalog would silently drop them
+    # from the served library while verify_bare still passes.
+    guard_at = bare_branch.index('[[ -f "${APP_DIR}/library.xml" ]]')
+    write_at = (
+        bare_branch.index('> "${APP_DIR}/library.xml"')
+        if ('> "${APP_DIR}/library.xml"' in bare_branch)
+        else bare_branch.index('>"${APP_DIR}/library.xml"')
+    )
+    assert guard_at < write_at, (
+        "the empty-catalog write must be guarded by an existing-catalog check"
+    )
+
+
+def test_runbook_documents_the_two_distribution_shapes():
+    text = RUNBOOK.read_text(encoding="utf-8")
+
+    # The two shapes and how to build each.
+    assert "--bare" in text
+    assert BARE_MARKER in text
+
+    # The operator update flow: the daily timer and the manual apply.
+    assert "arca-update.timer" in text
+    assert "compendium.updates apply" in text
+    assert "compendium.updates check" in text
+
+    # The rollback story and the dormant signature layer.
+    assert "rollback" in text.lower()
+    assert "updates.pubkey" in text
+
+    # Ruling W3-R9: the bare/formulary limitation must be documented
+    # accurately — apply installs ZIMs only, so the hub's drug pages and
+    # the §3 content smoke need a pre-sourced image (or the future
+    # own-lane update wave), not just "the first apply".
+    assert "never arrives via apply" in text

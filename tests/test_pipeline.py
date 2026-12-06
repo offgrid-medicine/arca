@@ -879,6 +879,102 @@ def test_cdc_html_skip_fetch_with_missing_staged_pages_fails(
     assert "cdc-yellow-book" in err
 
 
+# --- Wave 3, Task 2: StatPearls lane (verbatim chapters, one ZIM) -------------
+
+STATPEARLS_SOURCE_YAML = """\
+
+  - name: statpearls
+    title: StatPearls
+    payload: api
+    license: cc-by-nc-nd-4.0
+    url: https://www.ncbi.nlm.nih.gov/books/NBK430685/
+    languages: [en]
+    tiers: [1, 2]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    update_policy: pinned
+"""
+
+
+@pytest.fixture
+def statpearls_content_dir(content_dir):
+    content, manifest_path = content_dir
+    manifest_path.write_text(manifest_path.read_text() + STATPEARLS_SOURCE_YAML)
+    # The chapter cache is already populated (a previous run fetched it),
+    # so the statpearls stage rebuilds offline under --skip-fetch.
+    cache = content / "cache" / "statpearls"
+    cache.mkdir(parents=True)
+    (cache / "chapters.json").write_text(
+        json.dumps(
+            [{"nbk": "NBK537131", "title": "Dermoscopy, Trichoscopy, and Onychoscopy"}]
+        )
+    )
+    shutil.copyfile(
+        FIXTURES / "statpearls" / "chapter_NBK537131.html",
+        cache / "NBK537131.html",
+    )
+    return content, manifest_path
+
+
+def test_statpearls_stage_builds_zim(statpearls_content_dir, capsys):
+    content, manifest_path = statpearls_content_dir
+    assert run_without_skip_zim(content, manifest_path) == 0
+    capsys.readouterr()
+
+    zim = content / "zims" / "statpearls_en_all_2026-12.zim"
+    assert zim.is_file()
+
+    # One zims.json entry (schema v2), same record shape as other lanes.
+    catalog = json.loads((content / "zims" / "zims.json").read_text())
+    by_name = {entry["name"]: entry for entry in catalog}
+    assert by_name["statpearls_en_all_2026-12"] == {
+        "name": "statpearls_en_all_2026-12",
+        "title": "StatPearls",
+        "lang": "en",
+        "tiers": [1, 2],
+        "source": "statpearls",
+        "license_name": "CC BY-NC-ND 4.0",
+    }
+
+    # Spot-check: the ZIM serves the chapter, offline-clean, with the
+    # ND attribution footer.
+    from libzim.reader import Archive
+
+    archive = Archive(zim)
+    html = bytes(
+        archive.get_entry_by_path("chapters/NBK537131.html").get_item().content
+    ).decode()
+    assert "Dermoscopy" in html
+    assert 'href="http' not in html
+    assert (
+        "From StatPearls (StatPearls Publishing LLC), CC BY-NC-ND 4.0, fetched" in html
+    )
+    assert "Chapter reproduced unaltered." in html
+
+    # The bundle manifest records the built ZIM with provenance.
+    bundle = json.loads((content / "bundle-manifest.json").read_text())
+    entries = [a for a in bundle["artifacts"] if "statpearls_en_all" in a["path"]]
+    assert len(entries) == 1
+    assert len(entries[0]["sha256"]) == 64
+    assert "statpearls" in entries[0]["provenance"]
+
+
+def test_statpearls_stage_skip_fetch_without_cache_skips(
+    statpearls_content_dir, capsys
+):
+    # Under --skip-fetch with no chapter cache the stage is skipped (the
+    # lane may simply never have been fetched), never a download.
+    content, manifest_path = statpearls_content_dir
+    shutil.rmtree(content / "cache" / "statpearls")
+
+    assert run_without_skip_zim(content, manifest_path) == 0
+    out = capsys.readouterr().out
+    assert "statpearls" in out
+    assert "no chapter cache" in out
+    assert not (content / "zims" / "statpearls_en_all_2026-12.zim").exists()
+
+
 # --- Wave 2, Task 5: MIT OCW course-zip lane (one course -> one ZIM) ---------
 
 OCW_SOURCE_YAML = """\
@@ -1033,3 +1129,422 @@ def test_ocw_lane_downloads_zip_through_fetcher(tmp_path, monkeypatch):
     (input_result,) = record["inputs"]
     assert input_result.served_url == source.url
     assert input_result.sha256 == hashlib.sha256(fixture_zip).hexdigest()
+
+
+# --- Wave 3, Task 4: Khan Academy channel lane (ruling W3-R4) ----------------
+
+KHAN_DB_NAME = "c9d7f950ab6b5a1199e3d6c10d7f0103.sqlite3"
+
+KHAN_SOURCES_YAML = """\
+
+  - name: khan-biology
+    title: Khan Academy — Biology
+    license: cc-by-nc-sa-4.0
+    url: https://www.khanacademy.org/science/biology
+    languages: [en]
+    tiers: [1, 2]
+    fetch_method: http
+    payload: api
+    expected_sha256: null
+    redistributable: true
+    update_policy: pinned
+
+  - name: khan-arithmetic
+    title: Khan Academy — Arithmetic
+    license: cc-by-nc-sa-4.0
+    url: https://www.khanacademy.org/math/arithmetic
+    languages: [en]
+    tiers: [1, 2]
+    fetch_method: http
+    payload: api
+    expected_sha256: null
+    redistributable: true
+    update_policy: pinned
+"""
+
+KHAN_NOTICE = "All Khan Academy content is available for free at www.khanacademy.org"
+
+KHAN_MP4_A = b"\x00\x00\x00\x18ftypmp42 red blood cells lecture"
+KHAN_MP4_B = b"\x00\x00\x00\x18ftypmp42 white blood cells lecture"
+KHAN_MP4_C = b"\x00\x00\x00\x18ftypmp42 counting lecture"
+KHAN_MP4_D = b"\x00\x00\x00\x18ftypmp42 partner lecture"
+KHAN_PERSEUS = b'{"question": "practice"}'
+KHAN_VTT_EN = (FIXTURES / "khan" / "8222b9b9654b120c0d6a55feb13c494d.vtt").read_bytes()
+KHAN_VTT_EN_CHECKSUM = "8222b9b9654b120c0d6a55feb13c494d"
+
+
+def _khan_md5(payload: bytes) -> str:
+    # A file's Kolibri checksum IS the md5 of its bytes (storage name stem).
+    return hashlib.md5(payload).hexdigest()
+
+
+def _build_khan_channel_db(path: Path) -> Path:
+    """Tiny synthetic Kolibri channel database mirroring the real v5 schema.
+
+    Tree:
+
+    - root (topic, level 0)
+      - "Science & Engineering" (topic)
+        - "Biology" (topic)
+          - vid-a "Red blood cells" (video, CC BY-NC-SA) — mp4 + en vtt
+          - vid-b "White blood cells" (video, CC BY-NC-SA) — mp4
+          - vid-d "Partner video" (video, CC BY-NC-ND) — mp4, NEVER shipped
+      - "Math" (topic)
+        - "Arithmetic" (topic)
+          - vid-c "Counting" (video, CC BY-NC-SA) — mp4
+          - ex-a "Practice exercise" (exercise, Special Permissions) — dropped
+    """
+    import sqlite3 as sqlite
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite.connect(path)
+    conn.executescript(
+        """
+        CREATE TABLE content_contentnode (
+            id char(32) NOT NULL PRIMARY KEY,
+            license_name varchar(50),
+            title varchar(200) NOT NULL,
+            description text,
+            kind varchar(200) NOT NULL,
+            parent_id char(32),
+            tree_id integer NOT NULL,
+            lft integer NOT NULL,
+            rght integer NOT NULL,
+            level integer NOT NULL
+        );
+        CREATE TABLE content_file (
+            id char(32) NOT NULL PRIMARY KEY,
+            checksum varchar(400) NOT NULL,
+            extension varchar(40) NOT NULL,
+            file_size integer,
+            preset varchar(150) NOT NULL,
+            contentnode_id char(32) NOT NULL,
+            lang_id varchar(14)
+        );
+        """
+    )
+    nodes = [
+        ("root", "", "Khan Academy (Test)", None, "topic", None, 1, 16, 0),
+        ("sci", "", "Science & Engineering", None, "topic", "root", 2, 9, 1),
+        ("bio", "", "Biology", None, "topic", "sci", 3, 8, 2),
+        (
+            "vid-a",
+            "CC BY-NC-SA",
+            "Red blood cells",
+            "How they carry oxygen.",
+            "video",
+            "bio",
+            4,
+            5,
+            3,
+        ),
+        (
+            "vid-b",
+            "CC BY-NC-SA",
+            "White blood cells",
+            "Immune defenders.",
+            "video",
+            "bio",
+            6,
+            7,
+            3,
+        ),
+        (
+            "vid-d",
+            "CC BY-NC-ND",
+            "Partner video",
+            "No-derivatives partner content.",
+            "video",
+            "bio",
+            8,
+            9,
+            3,
+        ),
+        ("math", "", "Math", None, "topic", "root", 10, 15, 1),
+        ("arith", "", "Arithmetic", None, "topic", "math", 11, 14, 2),
+        (
+            "vid-c",
+            "CC BY-NC-SA",
+            "Counting",
+            "Counting basics.",
+            "video",
+            "arith",
+            12,
+            13,
+            3,
+        ),
+        (
+            "ex-a",
+            "Special Permissions",
+            "Practice exercise",
+            "College Board practice.",
+            "exercise",
+            "arith",
+            14,
+            15,
+            3,
+        ),
+    ]
+    conn.executemany(
+        "INSERT INTO content_contentnode (id, license_name, title, description,"
+        " kind, parent_id, tree_id, lft, rght, level)"
+        " VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)",
+        nodes,
+    )
+    files = [
+        (
+            "f1",
+            _khan_md5(KHAN_MP4_A),
+            "mp4",
+            len(KHAN_MP4_A),
+            "low_res_video",
+            "vid-a",
+            None,
+        ),
+        (
+            "f2",
+            KHAN_VTT_EN_CHECKSUM,
+            "vtt",
+            len(KHAN_VTT_EN),
+            "video_subtitle",
+            "vid-a",
+            "en",
+        ),
+        (
+            "f3",
+            _khan_md5(KHAN_MP4_B),
+            "mp4",
+            len(KHAN_MP4_B),
+            "low_res_video",
+            "vid-b",
+            None,
+        ),
+        (
+            "f4",
+            _khan_md5(KHAN_MP4_D),
+            "mp4",
+            len(KHAN_MP4_D),
+            "low_res_video",
+            "vid-d",
+            None,
+        ),
+        (
+            "f5",
+            _khan_md5(KHAN_MP4_C),
+            "mp4",
+            len(KHAN_MP4_C),
+            "low_res_video",
+            "vid-c",
+            None,
+        ),
+        (
+            "f6",
+            _khan_md5(KHAN_PERSEUS),
+            "perseus",
+            len(KHAN_PERSEUS),
+            "exercise",
+            "ex-a",
+            None,
+        ),
+    ]
+    conn.executemany(
+        "INSERT INTO content_file (id, checksum, extension, file_size, preset,"
+        " contentnode_id, lang_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        files,
+    )
+    conn.commit()
+    conn.close()
+    return path
+
+
+def _khan_storage_transport():
+    """Mock the Studio storage endpoint; serves fixture payloads by name."""
+    import httpx
+
+    payloads = {
+        f"{_khan_md5(KHAN_MP4_A)}.mp4": KHAN_MP4_A,
+        f"{KHAN_VTT_EN_CHECKSUM}.vtt": KHAN_VTT_EN,
+        f"{_khan_md5(KHAN_MP4_B)}.mp4": KHAN_MP4_B,
+        f"{_khan_md5(KHAN_MP4_D)}.mp4": KHAN_MP4_D,
+        f"{_khan_md5(KHAN_MP4_C)}.mp4": KHAN_MP4_C,
+        f"{_khan_md5(KHAN_PERSEUS)}.perseus": KHAN_PERSEUS,
+    }
+    requests = []
+
+    def handler(request):
+        requests.append(request.url.path)
+        name = request.url.path.rsplit("/", 1)[-1]
+        if name in payloads:
+            return httpx.Response(200, content=payloads[name])
+        return httpx.Response(404)
+
+    transport = httpx.MockTransport(handler)
+    transport.requests = requests
+    return transport
+
+
+@pytest.fixture
+def khan_content_dir(content_dir):
+    content, manifest_path = content_dir
+    manifest_path.write_text(manifest_path.read_text() + KHAN_SOURCES_YAML)
+    # The channel database is already in the pipeline cache (a previous run
+    # downloaded it), so the stage works offline under --skip-fetch.
+    _build_khan_channel_db(content / "cache" / "khan" / KHAN_DB_NAME)
+    # Media already staged by a previous live run (md5-addressed storage
+    # names): the three kept CC BY-NC-SA videos plus vid-a's subtitle.
+    bio = content / "media" / "khan" / "science-engineering-biology"
+    bio.mkdir(parents=True)
+    (bio / f"{_khan_md5(KHAN_MP4_A)}.mp4").write_bytes(KHAN_MP4_A)
+    (bio / f"{KHAN_VTT_EN_CHECKSUM}.vtt").write_bytes(KHAN_VTT_EN)
+    (bio / f"{_khan_md5(KHAN_MP4_B)}.mp4").write_bytes(KHAN_MP4_B)
+    arith = content / "media" / "khan" / "math-arithmetic"
+    arith.mkdir(parents=True)
+    (arith / f"{_khan_md5(KHAN_MP4_C)}.mp4").write_bytes(KHAN_MP4_C)
+    return content, manifest_path
+
+
+def test_khan_stage_builds_zim_and_stages_media(khan_content_dir, capsys):
+    content, manifest_path = khan_content_dir
+    assert run_without_skip_zim(content, manifest_path) == 0
+    out = capsys.readouterr().out
+
+    zim = content / "zims" / "khan_academy_en_all_2026-12.zim"
+    assert zim.is_file()
+
+    # The license gate runs before render/stage and its kept/dropped counts
+    # are logged; the dropped count includes the Special-Permissions
+    # exercise (ruling W3-R4).
+    khan_lines = [line for line in out.splitlines() if "[khan]" in line]
+    assert any("dropped" in line for line in khan_lines)
+
+    # One zims.json entry (schema v2) for the date-stemmed lane ZIM.
+    catalog = json.loads((content / "zims" / "zims.json").read_text())
+    by_name = {entry["name"]: entry for entry in catalog}
+    assert by_name["khan_academy_en_all_2026-12"] == {
+        "name": "khan_academy_en_all_2026-12",
+        "title": "Khan Academy",
+        "lang": "en",
+        "tiers": [1, 2],
+        "source": "khan-academy",
+        "license_name": "CC BY-NC-SA 4.0",
+    }
+
+    # Spot-check: kept lessons render with the mandatory notice (verbatim,
+    # plain text) and the staged transcript; partner (CC BY-NC-ND) and
+    # Special-Permissions nodes are ABSENT from the ZIM.
+    from libzim.reader import Archive
+
+    archive = Archive(zim)
+    html = bytes(
+        archive.get_entry_by_path("lessons/vid-a.html").get_item().content
+    ).decode()
+    assert "Red blood cells" in html
+    assert KHAN_NOTICE in html
+    assert "count by tens" in html  # staged .vtt transcript rendered
+    assert 'href="http' not in html
+    assert archive.has_entry_by_path("lessons/vid-b.html")
+    assert archive.has_entry_by_path("lessons/vid-c.html")
+    assert not archive.has_entry_by_path("lessons/vid-d.html")
+    assert not archive.has_entry_by_path("lessons/ex-a.html")
+
+    # Media records reach the bundle manifest as kind: media with real
+    # sha256 digests; the partner mp4 and the exercise are never staged.
+    bundle = json.loads((content / "bundle-manifest.json").read_text())
+    media_entries = [a for a in bundle["artifacts"] if a.get("kind") == "media"]
+    khan_media = [a for a in media_entries if "/khan/" in a["path"]]
+    names = {Path(a["path"]).name for a in khan_media}
+    assert f"{_khan_md5(KHAN_MP4_A)}.mp4" in names
+    assert f"{KHAN_VTT_EN_CHECKSUM}.vtt" in names
+    assert f"{_khan_md5(KHAN_MP4_C)}.mp4" in names
+    assert f"{_khan_md5(KHAN_MP4_D)}.mp4" not in names
+    assert f"{_khan_md5(KHAN_PERSEUS)}.perseus" not in names
+    for entry in khan_media:
+        assert (
+            entry["sha256"]
+            == hashlib.sha256(Path(entry["path"]).read_bytes()).hexdigest()
+        )
+
+    # The built ZIM is a bundle artifact with lane provenance.
+    zim_entry = next(
+        a for a in bundle["artifacts"] if "khan_academy_en_all" in a["path"]
+    )
+    assert "khan" in zim_entry["provenance"]
+
+
+def test_khan_stage_budget_cutoff_never_exceeds(tmp_path, monkeypatch, capsys):
+    # The media budget (KHAN_BUDGET_BYTES, monkeypatched small here) stops
+    # the download cleanly in topic priority order: Biology's files fit,
+    # Arithmetic's video would push the total over the cap and is cut off
+    # — logged, never exceeded. Pages are NOT budget-limited.
+    from compendium import pipeline
+    from compendium.manifest import Source
+
+    _build_khan_channel_db(tmp_path / "cache" / "khan" / KHAN_DB_NAME)
+
+    def source(name, url):
+        return Source(
+            name=name,
+            title=f"Khan Academy — {name}",
+            license="cc-by-nc-sa-4.0",
+            url=url,
+            languages=["en"],
+            tiers=[1, 2],
+            fetch_method="http",
+            expected_sha256=None,
+            redistributable=True,
+            payload="api",
+        )
+
+    sources = [
+        source("khan-biology", "https://www.khanacademy.org/science/biology"),
+        source("khan-arithmetic", "https://www.khanacademy.org/math/arithmetic"),
+    ]
+    cap = len(KHAN_MP4_A) + len(KHAN_VTT_EN) + len(KHAN_MP4_B)
+    monkeypatch.setattr(pipeline, "KHAN_BUDGET_BYTES", cap)
+
+    zim_record, media_records = pipeline._stage_khan(
+        sources,
+        cache_root=tmp_path / "cache",
+        media_root=tmp_path / "media",
+        zims_dir=tmp_path / "zims",
+        licenses_path=LICENSES,
+        skip_fetch=False,
+        skip_zim=False,
+        transport=_khan_storage_transport(),
+    )
+    out = capsys.readouterr().out
+
+    staged = [result.path for record in media_records for result in record["files"]]
+    staged_names = {path.name for path in staged}
+    assert f"{_khan_md5(KHAN_MP4_A)}.mp4" in staged_names
+    assert f"{_khan_md5(KHAN_MP4_B)}.mp4" in staged_names
+    # Arithmetic's video is past the cap: cut off, and the cutoff is logged.
+    assert f"{_khan_md5(KHAN_MP4_C)}.mp4" not in staged_names
+    assert "cutoff" in out
+    # The partner (CC BY-NC-ND) mp4 is never even requested.
+    assert f"{_khan_md5(KHAN_MP4_D)}.mp4" not in staged_names
+    # Never exceed the cap.
+    assert sum(path.stat().st_size for path in staged) <= cap
+    (media_record,) = media_records
+    assert media_record["status"] == "staged"
+    assert media_record["bytes"] == sum(path.stat().st_size for path in staged)
+
+    # The ZIM is still built and still carries EVERY kept lesson page —
+    # the budget caps media staging, not the offline catalog.
+    from libzim.reader import Archive
+
+    archive = Archive(zim_record["path"])
+    assert zim_record["path"].name == "khan_academy_en_all_2026-12.zim"
+    assert archive.has_entry_by_path("lessons/vid-c.html")
+    assert not archive.has_entry_by_path("lessons/vid-d.html")
+
+
+def test_khan_skip_fetch_without_cached_channel_db_fails(khan_content_dir, capsys):
+    # Offline mode is strict for the khan lane too: a missing cached
+    # channel database is a loud stage failure, never a download.
+    content, manifest_path = khan_content_dir
+    (content / "cache" / "khan" / KHAN_DB_NAME).unlink()
+
+    assert run_without_skip_zim(content, manifest_path) == 1
+    err = capsys.readouterr().err
+    assert "khan" in err

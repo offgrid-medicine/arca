@@ -1,0 +1,244 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE eSummaryResult PUBLIC "-//NLM//DTD esummary v1 20041029//EN" "https://eutils.ncbi.nlm.nih.gov/eutils/dtd/20041029/esummary-v1.dtd">
+<eSummaryResult>
+<DocSum>
+	<Id>5938288</Id>
+	<Item Name="Title" Type="String">Suture Materials Used in Gynecologic Surgery</Item>
+	<Item Name="PubDate" Type="Date">2026/01/01 00:00</Item>
+	<Item Name="ID" Type="String">statpearls/chapter/article-179071/PMC</Item>
+	<Item Name="Book" Type="String">statpearls</Item>
+	<Item Name="Parents" Type="String"></Item>
+	<Item Name="RType" Type="String">chapter</Item>
+	<Item Name="RID" Type="String">NBK626089</Item>
+	<Item Name="Text" Type="String"></Item>
+</DocSum>
+
+<DocSum>
+	<Id>5921918</Id>
+	<Item Name="Title" Type="String">Lupus Panniculitis</Item>
+	<Item Name="PubDate" Type="Date">2026/01/01 00:00</Item>
+	<Item Name="ID" Type="String">statpearls/chapter/article-157080/PMC</Item>
+	<Item Name="Book" Type="String">statpearls</Item>
+	<Item Name="Parents" Type="String"></Item>
+	<Item Name="RType" Type="String">chapter</Item>
+	<Item Name="RID" Type="String">NBK625053</Item>
+	<Item Name="Text" Type="String"></Item>
+</DocSum>
+
+<DocSum>
+	<Id>5919610</Id>
+	<Item Name="Title" Type="String">Laboratory Assessment of Thyroid Function</Item>
+	<Item Name="PubDate" Type="Date">2025/01/01 00:00</Item>
+	<Item Name="ID" Type="String">statpearls/chapter/article-145897/PMC</Item>
+	<Item Name="Book" Type="String">statpearls</Item>
+	<Item Name="Parents" Type="String"></Item>
+	<Item Name="RType" Type="String">chapter</Item>
+	<Item Name="RID" Type="String">NBK624881</Item>
+	<Item Name="Text" Type="String"></Item>
+</DocSum>
+
+<DocSum>
+	<Id>5919528</Id>
+	<Item Name="Title" Type="String">Os Trigonum</Item>
+	<Item Name="PubDate" Type="Date">2026/01/01 00:00</Item>
+	<Item Name="ID" Type="String">statpearls/chapter/article-162462/PMC</Item>
+	<Item Name="Book" Type="String">statpearls</Item>
+	<Item Name="Parents" Type="String"></Item>
+	<Item Name="RType" Type="String">chapter</Item>
+	<Item Name="RID" Type="String">NBK624878</Item>
+	<Item Name="Text" Type="String"></Item>
+</DocSum>
+
+<DocSum>
+	<Id>5919126</Id>
+	<Item Name="Title" Type="String">Retroperitoneal Liposarcoma</Item>
+	<Item Name="PubDate" Type="Date">2025/01/01 00:00</Item>
+	<Item Name="ID" Type="String">statpearls/chapter/article-157242/PMC</Item>
+	<Item Name="Book" Type="String">statpearls</Item>
+	<Item Name="Parents" Type="String"></Item>
+	<Item Name="RType" Type="String">chapter</Item>
+	<Item Name="RID" Type="String">NBK624880</Item>
+	<Item Name="Text" Type="String"></Item>
+</DocSum>
+
+<DocSum>
+	<Id>5918814</Id>
+	<Item Name="Title" Type="String">Surgical Approaches to Hysterectomy</Item>
+	<Item Name="PubDate" Type="Date">2026/01/01 00:00</Item>
+	<Item Name="ID" Type="String">statpearls/chapter/article-179066/PMC</Item>
+	<Item Name="Book" Type="String">statpearls</Item>
+	<Item Name="Parents" Type="String"></Item>
+	<Item Name="RType" Type="String">chapter</Item>
+	<Item Name="RID" Type="String">NBK624879</Item>
+	<Item Name="Text" Type="String"></Item>
+</DocSum>
+
+<DocSum>
+	<Id>5901844</Id>
+	<Item Name="Title" Type="String">Double Outlet Right Ventricle</Item>
+	<Item Name="PubDate" Type="Date">2026/01/01 00:00</Item>
+	<Item Name="ID" Type="String">statpearls/chapter/article-163563/PMC</Item>
+	<Item Name="Book" Type="String">statpearls</Item>
+	<Item Name="Parents" Type="String"></Item>
+	<Item Name="RType" Type="String">chapter</Item>
+	<Item Name="RID" Type="String">NBK623722</Item>
+	<Item Name="Text" Type="String"></Item>
+</DocSum>
+
+<DocSum>
+	<Id>5901732</Id>
+	<Item Name="Title" Type="String">Bardet-Biedl Syndrome</Item>
+	<Item Name="PubDate" Type="Date">2026/01/01 00:00</Item>
+	<Item Name="ID" Type="String">statpearls/chapter/article-190984/PMC</Item>
+	<Item Name="Book" Type="String">statpearls</Item>
+	<Item Name="Parents" Type="String"></Item>
+	<Item Name="RType" Type="String">chapter</Item>
+	<Item Name="RID" Type="String">NBK623738</Item>
+	<Item Name="Text" Type="String"></Item>
+</DocSum>
+
+<DocSum>
+	<Id>5901290</Id>
+	<Item Name="Title" Type="String">Prescribing Glasses For Pseudophakia</Item>
+	<Item Name="PubDate" Type="Date">2025/01/01 00:00</Item>
+	<Item Name="ID" Type="String">statpearls/chapter/article-144068/PMC</Item>
+	<Item Name="Book" Type="String">statpearls</Item>
+	<Item Name="Parents" Type="String"></Item>
+	<Item Name="RType" Type="String">chapter</Item>
+	<Item Name="RID" Type="String">NBK623727</Item>
+	<Item Name="Text" Type="String"></Item>
+</DocSum>
+
+<DocSum>
+	<Id>5900992</Id>
+	<Item Name="Title" Type="String">Duane-Radial Ray Syndrome (Okihiro Syndrome)</Item>
+	<Item Name="PubDate" Type="Date">2026/01/01 00:00</Item>
+	<Item Name="ID" Type="String">statpearls/chapter/article-163573/PMC</Item>
+	<Item Name="Book" Type="String">statpearls</Item>
+	<Item Name="Parents" Type="String"></Item>
+	<Item Name="RType" Type="String">chapter</Item>
+	<Item Name="RID" Type="String">NBK623728</Item>
+	<Item Name="Text" Type="String"></Item>
+</DocSum>
+
+<DocSum>
+	<Id>5900940</Id>
+	<Item Name="Title" Type="String">Ellis-van Creveld Syndrome (Chondroectodermal Dysplasia)</Item>
+	<Item Name="PubDate" Type="Date">2026/01/01 00:00</Item>
+	<Item Name="ID" Type="String">statpearls/chapter/article-163390/PMC</Item>
+	<Item Name="Book" Type="String">statpearls</Item>
+	<Item Name="Parents" Type="String"></Item>
+	<Item Name="RType" Type="String">chapter</Item>
+	<Item Name="RID" Type="String">NBK623721</Item>
+	<Item Name="Text" Type="String"></Item>
+</DocSum>
+
+<DocSum>
+	<Id>5900804</Id>
+	<Item Name="Title" Type="String">Video Laryngoscopy</Item>
+	<Item Name="PubDate" Type="Date">2026/01/01 00:00</Item>
+	<Item Name="ID" Type="String">statpearls/chapter/article-179813/PMC</Item>
+	<Item Name="Book" Type="String">statpearls</Item>
+	<Item Name="Parents" Type="String"></Item>
+	<Item Name="RType" Type="String">chapter</Item>
+	<Item Name="RID" Type="String">NBK623720</Item>
+	<Item Name="Text" Type="String"></Item>
+</DocSum>
+
+<DocSum>
+	<Id>5900618</Id>
+	<Item Name="Title" Type="String">Trisomy X Syndrome</Item>
+	<Item Name="PubDate" Type="Date">2026/01/01 00:00</Item>
+	<Item Name="ID" Type="String">statpearls/chapter/article-160826/PMC</Item>
+	<Item Name="Book" Type="String">statpearls</Item>
+	<Item Name="Parents" Type="String"></Item>
+	<Item Name="RType" Type="String">chapter</Item>
+	<Item Name="RID" Type="String">NBK623725</Item>
+	<Item Name="Text" Type="String"></Item>
+</DocSum>
+
+<DocSum>
+	<Id>5900158</Id>
+	<Item Name="Title" Type="String">Personality Theories</Item>
+	<Item Name="PubDate" Type="Date">2026/01/01 00:00</Item>
+	<Item Name="ID" Type="String">statpearls/chapter/article-179597/PMC</Item>
+	<Item Name="Book" Type="String">statpearls</Item>
+	<Item Name="Parents" Type="String"></Item>
+	<Item Name="RType" Type="String">chapter</Item>
+	<Item Name="RID" Type="String">NBK623739</Item>
+	<Item Name="Text" Type="String"></Item>
+</DocSum>
+
+<DocSum>
+	<Id>5888050</Id>
+	<Item Name="Title" Type="String">Mohs Micrographic Surgery Guidelines of Care and Staging Systems for Melanoma</Item>
+	<Item Name="PubDate" Type="Date">2026/01/01 00:00</Item>
+	<Item Name="ID" Type="String">statpearls/chapter/article-149633/PMC</Item>
+	<Item Name="Book" Type="String">statpearls</Item>
+	<Item Name="Parents" Type="String"></Item>
+	<Item Name="RType" Type="String">chapter</Item>
+	<Item Name="RID" Type="String">NBK622747</Item>
+	<Item Name="Text" Type="String"></Item>
+</DocSum>
+
+<DocSum>
+	<Id>5887818</Id>
+	<Item Name="Title" Type="String">Meaning-Centered Psychotherapy</Item>
+	<Item Name="PubDate" Type="Date">2026/01/01 00:00</Item>
+	<Item Name="ID" Type="String">statpearls/chapter/article-179730/PMC</Item>
+	<Item Name="Book" Type="String">statpearls</Item>
+	<Item Name="Parents" Type="String"></Item>
+	<Item Name="RType" Type="String">chapter</Item>
+	<Item Name="RID" Type="String">NBK622746</Item>
+	<Item Name="Text" Type="String"></Item>
+</DocSum>
+
+<DocSum>
+	<Id>5873016</Id>
+	<Item Name="Title" Type="String">Paratesticular Tumors</Item>
+	<Item Name="PubDate" Type="Date">2026/01/01 00:00</Item>
+	<Item Name="ID" Type="String">statpearls/chapter/article-167455/PMC</Item>
+	<Item Name="Book" Type="String">statpearls</Item>
+	<Item Name="Parents" Type="String"></Item>
+	<Item Name="RType" Type="String">chapter</Item>
+	<Item Name="RID" Type="String">NBK621970</Item>
+	<Item Name="Text" Type="String"></Item>
+</DocSum>
+
+<DocSum>
+	<Id>5872100</Id>
+	<Item Name="Title" Type="String">Differentiating Pythium Keratitis From Fungal and Acanthamoeba Keratitis: A Practical Guide</Item>
+	<Item Name="PubDate" Type="Date">2026/01/01 00:00</Item>
+	<Item Name="ID" Type="String">statpearls/chapter/article-181910/PMC</Item>
+	<Item Name="Book" Type="String">statpearls</Item>
+	<Item Name="Parents" Type="String"></Item>
+	<Item Name="RType" Type="String">chapter</Item>
+	<Item Name="RID" Type="String">NBK621968</Item>
+	<Item Name="Text" Type="String"></Item>
+</DocSum>
+
+<DocSum>
+	<Id>5871870</Id>
+	<Item Name="Title" Type="String">Artificial Intelligence and Deep Learning in the Diagnosis of Pythium Keratitis</Item>
+	<Item Name="PubDate" Type="Date">2026/01/01 00:00</Item>
+	<Item Name="ID" Type="String">statpearls/chapter/article-181909/PMC</Item>
+	<Item Name="Book" Type="String">statpearls</Item>
+	<Item Name="Parents" Type="String"></Item>
+	<Item Name="RType" Type="String">chapter</Item>
+	<Item Name="RID" Type="String">NBK621971</Item>
+	<Item Name="Text" Type="String"></Item>
+</DocSum>
+
+<DocSum>
+	<Id>5871732</Id>
+	<Item Name="Title" Type="String">Pediatric Narcolepsy</Item>
+	<Item Name="PubDate" Type="Date">2026/01/01 00:00</Item>
+	<Item Name="ID" Type="String">statpearls/chapter/article-169724/PMC</Item>
+	<Item Name="Book" Type="String">statpearls</Item>
+	<Item Name="Parents" Type="String"></Item>
+	<Item Name="RType" Type="String">chapter</Item>
+	<Item Name="RID" Type="String">NBK621969</Item>
+	<Item Name="Text" Type="String"></Item>
+</DocSum>
+
+</eSummaryResult>

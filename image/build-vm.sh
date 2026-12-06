@@ -5,6 +5,10 @@
 # Linux host with KVM.
 #
 # Usage: build-vm.sh           build (idempotent) and boot the VM
+#        build-vm.sh --bare    same, but as a BARE appliance: provisioning
+#                              ships no content; the appliance fills itself
+#                              via `compendium.updates apply` / the daily
+#                              arca-update.timer once online
 #        build-vm.sh --stop    shut the VM down and exit
 #
 # The script downloads the pinned Debian 12 genericcloud amd64 base image
@@ -63,6 +67,10 @@ SEED_DIR="${VM_DIR}/seed"
 SEED_ISO="${VM_DIR}/seed.iso"
 PIDFILE="${VM_DIR}/arca-vm.pid"
 MONITOR_SOCK="${VM_DIR}/arca-vm.monitor"
+
+# Distribution shape (pre-sourced vs bare), recorded at ${VM_DIR}/bare for
+# provision-vm.sh — see record_shape().
+BARE=0
 
 # Room for the content payload (wave-1 ~2.2 GiB of ZIMs, growing with the
 # wave-2 lanes) plus packages and logs; cloud-init's growpart expands the
@@ -139,6 +147,20 @@ render_seed() {
     echo "rendered cloud-init seed: ${SEED_ISO}"
 }
 
+record_shape() {
+    # The bare/pre-sourced choice is a property of the image being built,
+    # but provisioning is a separate script invocation — record the shape
+    # next to the other per-VM artifacts so provision-vm.sh ships (or skips)
+    # content accordingly. A non-bare build clears the marker: the most
+    # recent build-vm.sh run always wins.
+    if ((BARE)); then
+        : >"${VM_DIR}/bare"
+        echo "bare appliance: provisioning will ship no content (updater fills it)"
+    else
+        rm -f "${VM_DIR}/bare"
+    fi
+}
+
 boot_vm() {
     if [[ -f "${PIDFILE}" ]] && kill -0 "$(cat "${PIDFILE}")" 2>/dev/null; then
         echo "VM already running (pid $(cat "${PIDFILE}"))"
@@ -161,6 +183,12 @@ boot_vm() {
     echo "  ssh -i ${SSH_KEY} -p 2222 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=${VM_DIR}/known_hosts arca@127.0.0.1"
     echo "smoke-test the appliance from this host:"
     echo "  HUB_PORT=8081 KIWIX_PORT=8080 ${SCRIPT_DIR}/smoke-test.sh 127.0.0.1"
+    if ((BARE)); then
+        echo
+        echo "bare appliance: provision with ${SCRIPT_DIR}/provision-vm.sh (no content"
+        echo "dir needed), then let the daily arca-update.timer fill it — or fill it"
+        echo "now over ssh: sudo systemctl start arca-update.service"
+    fi
 }
 
 stop_vm() {
@@ -223,15 +251,19 @@ case "${1:-}" in
         stop_vm
         exit 0
         ;;
+    --bare)
+        BARE=1
+        ;;
     "")
         ;;
     *)
-        echo "usage: $0 [--stop]" >&2
+        echo "usage: $0 [--stop | --bare]" >&2
         exit 2
         ;;
 esac
 
 preflight
+record_shape
 download_base_image
 generate_ssh_key
 create_overlay

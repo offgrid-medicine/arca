@@ -12,6 +12,13 @@
 #                                               who_guidelines_*, publichealth_*)
 #     kiwix-tools_linux-x86_64-3.8.2.tar.gz    (sha256-verified by build-vm.sh)
 #     compendium-hub.service, kiwix-serve.service
+#     arca-update.service, arca-update.timer   (daily content-update timer)
+#     50-arca-update.rules                     (polkit: updater may restart kiwix-serve)
+#     manifest.yaml, licenses.yaml             (updater inputs, gate-controlled)
+#     bare                                     (optional marker: bare appliance —
+#                                               no formulary.db/ZIMs in the payload;
+#                                               the installer drops /etc/arca/bare
+#                                               and the updater fills content later)
 #
 # Debian 12 ships Python 3.11 but the compendium wheel requires >=3.12, so
 # the venv uses a uv-managed CPython 3.12 under /opt/compendium/python (uv
@@ -45,6 +52,8 @@ VENV_DIR="/opt/compendium/venv"
 PYTHON_INSTALL_DIR="/opt/compendium/python"
 
 WORK_DIR=""
+# Bare appliance shape: set from the payload marker in preflight.
+BARE=0
 
 log() {
     echo "[install-in-guest] $*"
@@ -60,7 +69,9 @@ preflight() {
     local payload="$1"
     [[ -d "${payload}" ]] || die "payload dir not found: ${payload}"
     local missing=0 f
-    for f in compendium-hub.service kiwix-serve.service; do
+    for f in compendium-hub.service kiwix-serve.service \
+        arca-update.service arca-update.timer 50-arca-update.rules \
+        manifest.yaml licenses.yaml; do
         if [[ ! -f "${payload}/${f}" ]]; then
             echo "preflight: missing payload file: ${f}" >&2
             missing=1
@@ -70,16 +81,24 @@ preflight() {
         echo "preflight: missing payload file: compendium-*-py3-none-any.whl" >&2
         missing=1
     }
-    # Content may be in the payload (first run) or already installed by a
-    # previous run (provision-vm.sh skips re-copying it).
-    if [[ ! -f "${payload}/formulary.db" && ! -f "${APP_DIR}/formulary.db" ]]; then
-        echo "preflight: no formulary.db in payload or ${APP_DIR}" >&2
-        missing=1
+    # Bare payloads (provision-vm.sh in --bare mode) carry no content; the
+    # appliance fills itself via the updater once online.
+    if [[ -f "${payload}/bare" ]]; then
+        BARE=1
+        log "bare payload: content requirements waived"
     fi
-    if ! compgen -G "${payload}/*.zim" >/dev/null &&
-        ! compgen -G "${APP_DIR}/zims/*.zim" >/dev/null; then
-        echo "preflight: no ZIMs in payload or ${APP_DIR}/zims" >&2
-        missing=1
+    if ((BARE == 0)); then
+        # Content may be in the payload (first run) or already installed by a
+        # previous run (provision-vm.sh skips re-copying it).
+        if [[ ! -f "${payload}/formulary.db" && ! -f "${APP_DIR}/formulary.db" ]]; then
+            echo "preflight: no formulary.db in payload or ${APP_DIR}" >&2
+            missing=1
+        fi
+        if ! compgen -G "${payload}/*.zim" >/dev/null &&
+            ! compgen -G "${APP_DIR}/zims/*.zim" >/dev/null; then
+            echo "preflight: no ZIMs in payload or ${APP_DIR}/zims" >&2
+            missing=1
+        fi
     fi
     compgen -G "${payload}/kiwix-tools_linux-x86_64-*.tar.gz" >/dev/null || {
         echo "preflight: missing payload file: kiwix-tools x86_64 tarball" >&2
@@ -90,10 +109,13 @@ preflight() {
 }
 
 install_packages() {
-    log "installing apt packages (curl, ca-certificates)"
+    # polkitd: arca-update.service runs unprivileged, and its post-swap
+    # smoke check restarts kiwix-serve via systemctl — authorized by the
+    # scoped polkit rule installed alongside the units.
+    log "installing apt packages (curl, ca-certificates, polkitd)"
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
-    apt-get install -y -qq curl ca-certificates
+    apt-get install -y -qq curl ca-certificates polkitd
 }
 
 install_kiwix() {
@@ -164,6 +186,52 @@ install_content() {
     local payload="$1"
     log "installing content into ${APP_DIR}"
     mkdir -p "${APP_DIR}/zims"
+    # The schools curriculum (hub --curriculum): tiny, always refreshed.
+    if [[ -f "${payload}/curriculum.yaml" ]]; then
+        mv -f "${payload}/curriculum.yaml" "${APP_DIR}/curriculum.yaml"
+    else
+        log "  = curriculum.yaml (already installed)"
+    fi
+    # The updater's inputs (license-gated manifest + licenses map): tiny,
+    # always refreshed so a re-provision converges them like the curriculum.
+    # Installed in BOTH shapes — a bare appliance is useless without them.
+    local input
+    for input in manifest.yaml licenses.yaml; do
+        if [[ -f "${payload}/${input}" ]]; then
+            mv -f "${payload}/${input}" "${APP_DIR}/${input}"
+        else
+            log "  = ${input} (already installed)"
+        fi
+    done
+    if ((BARE)); then
+        # Bare appliance: no baked content; `compendium.updates apply` (or
+        # the daily timer) fills ${APP_DIR}/zims once the appliance is
+        # online. kiwix-serve refuses to start without a library.xml, so
+        # write an empty-but-valid catalog for it to serve until then; the
+        # updater regenerates the catalog as updates land. Only when none
+        # exists: a pre-sourced→bare re-provision keeps its ZIMs, and
+        # overwriting the catalog would silently drop them from the served
+        # library (same don't-destroy-content-on-flag-flip rule as the
+        # content path keeping installed ZIMs). The marker file is how
+        # provision-vm.sh's health check and the operator docs recognize
+        # this shape.
+        if [[ -f "${APP_DIR}/library.xml" ]]; then
+            log "  = library.xml (existing catalog kept)"
+        else
+            log "  + empty kiwix catalog (no baked content)"
+            cat >"${APP_DIR}/library.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<library version="1.0"/>
+EOF
+        fi
+        install -m 0644 -D /dev/null /etc/arca/bare
+        chown -R "${APP_USER}:${APP_USER}" "${APP_DIR}"
+        return
+    fi
+    # Content is being installed: clear any stale bare marker so a guest
+    # first provisioned bare and later re-provisioned with content
+    # converges to the pre-sourced shape.
+    rm -f /etc/arca/bare
     # move (not copy): the payload and /opt/compendium share the rootfs, and
     # the ZIMs are several GiB — duplicating them would strain the 40G
     # disk. Content already installed by a previous run (not re-copied by
@@ -172,12 +240,6 @@ install_content() {
         mv -f "${payload}/formulary.db" "${APP_DIR}/formulary.db"
     else
         log "  = formulary.db (already installed)"
-    fi
-    # The schools curriculum (hub --curriculum): tiny, always refreshed.
-    if [[ -f "${payload}/curriculum.yaml" ]]; then
-        mv -f "${payload}/curriculum.yaml" "${APP_DIR}/curriculum.yaml"
-    else
-        log "  = curriculum.yaml (already installed)"
     fi
     local zim
     for zim in "${payload}"/*.zim; do
@@ -221,7 +283,16 @@ install_units() {
     local payload="$1"
     log "installing systemd units (Pi units verbatim + VM drop-in)"
     install -m 0644 "${payload}/kiwix-serve.service" \
-        "${payload}/compendium-hub.service" /etc/systemd/system/
+        "${payload}/compendium-hub.service" \
+        "${payload}/arca-update.service" \
+        "${payload}/arca-update.timer" /etc/systemd/system/
+
+    # The updater runs unprivileged; its post-swap smoke check restarts
+    # kiwix-serve via systemctl, authorized by this scoped polkit rule
+    # (polkitd is installed in install_packages; it watches rules.d, so
+    # no restart is needed).
+    install -m 0644 -D "${payload}/50-arca-update.rules" \
+        /etc/polkit-1/rules.d/50-arca-update.rules
 
     # VM reconciliation: the hub's kiwix links must resolve from the
     # operator's browser on the HOST (via the 8080 forward), not from a LAN
@@ -234,15 +305,16 @@ Environment=COMPENDIUM_HOST=localhost
 EOF
 
     systemctl daemon-reload
-    systemctl enable kiwix-serve.service compendium-hub.service
-    # restart (not just start) so re-provisioning picks up the new install
-    systemctl restart kiwix-serve.service compendium-hub.service
+    systemctl enable kiwix-serve.service compendium-hub.service arca-update.timer
+    # restart (not just start) so re-provisioning picks up the new install;
+    # restarting the timer re-arms it without rebooting a long-running guest
+    systemctl restart kiwix-serve.service compendium-hub.service arca-update.timer
 }
 
 cleanup() {
     local payload="$1"
     # Content was moved out; what remains is the wheel, the kiwix tarball,
-    # and the units — safe to drop.
+    # and the units/rule — safe to drop.
     rm -rf "${payload}" "${WORK_DIR}"
 }
 

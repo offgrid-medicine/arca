@@ -193,6 +193,30 @@ def test_index_rejects_file_names_that_are_not_plain_basenames(bad_name):
     assert repr(bad_name) in str(excinfo.value)
 
 
+def test_index_ignores_directory_entries_in_unselected_formats():
+    # IA auto-generates thumbnail derivatives under a .thumbs/ directory
+    # (format "Thumbnail"). They carry directory parts but are never
+    # staged, so the plain-basename path-safety check must not fire on
+    # them — only on entries in the selected formats.
+    from compendium.media import fetch_video_index
+
+    transport = make_transport(
+        fake_metadata(
+            [
+                ("MITX.thumbs/MITX_lec01_300k_000001.jpg", "Thumbnail", b"jpeg"),
+                *DEFAULT_FILES,
+            ]
+        )
+    )
+    files = fetch_video_index(make_source(), transport=transport)
+    expected = sorted(
+        name
+        for name, _, _ in DEFAULT_FILES
+        if name.lower().endswith((".mp4", ".srt")) and not name.endswith(".ia.mp4")
+    )
+    assert [f.name for f in files] == expected
+
+
 def test_index_accepts_plain_basename_names_with_spaces_and_dots():
     from compendium.media import fetch_video_index
 

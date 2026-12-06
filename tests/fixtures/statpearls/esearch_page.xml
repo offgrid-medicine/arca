@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE eSearchResult PUBLIC "-//NLM//DTD esearch 20060628//EN" "https://eutils.ncbi.nlm.nih.gov/eutils/dtd/20060628/esearch.dtd">
+<eSearchResult><Count>20</Count><RetMax>20</RetMax><RetStart>0</RetStart><IdList>
+<Id>5938288</Id>
+<Id>5921918</Id>
+<Id>5919610</Id>
+<Id>5919528</Id>
+<Id>5919126</Id>
+<Id>5918814</Id>
+<Id>5901844</Id>
+<Id>5901732</Id>
+<Id>5901290</Id>
+<Id>5900992</Id>
+<Id>5900940</Id>
+<Id>5900804</Id>
+<Id>5900618</Id>
+<Id>5900158</Id>
+<Id>5888050</Id>
+<Id>5887818</Id>
+<Id>5873016</Id>
+<Id>5872100</Id>
+<Id>5871870</Id>
+<Id>5871732</Id>
+</IdList><TranslationSet/><TranslationStack>   <TermSet>    <Term>"statpearls"[book]</Term>    <Field>book</Field>    <Count>113838</Count>    <Explode>N</Explode>   </TermSet>   <TermSet>    <Term>chapter[All Fields]</Term>    <Field>All Fields</Field>    <Count>211256</Count>    <Explode>N</Explode>   </TermSet>   <OP>AND</OP>  </TranslationStack><QueryTranslation>"statpearls"[book] AND chapter[All Fields]</QueryTranslation><ErrorList><FieldNotFound>rtype</FieldNotFound></ErrorList></eSearchResult>
