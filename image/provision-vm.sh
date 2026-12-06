@@ -166,9 +166,10 @@ copy_payload() {
     # guest re-verifies the tarball's sha256 before installing.
     local wheel
     wheel="$(compgen -G "${REPO_ROOT}/dist/compendium-*-py3-none-any.whl" | head -n1)"
-    log "  > $(basename "${wheel}") + ${KIWIX_TOOLS_TARBALL} + formulary.db"
+    log "  > $(basename "${wheel}") + ${KIWIX_TOOLS_TARBALL} + formulary.db + curriculum.yaml"
     scp "${SCP_OPTS[@]}" "${wheel}" "${VM_DIR}/${KIWIX_TOOLS_TARBALL}" \
-        "${CONTENT_DIR}/formulary.db" "${SSH_TARGET}:${GUEST_STAGE}/"
+        "${CONTENT_DIR}/formulary.db" "${REPO_ROOT}/curriculum.yaml" \
+        "${SSH_TARGET}:${GUEST_STAGE}/"
 
     local zim
     for zim in "${CONTENT_DIR}"/zims/*.zim; do

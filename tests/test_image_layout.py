@@ -271,3 +271,13 @@ def test_no_hesperian_references_in_image_assets():
     assert "hesperian" in build and "refusing to ship" in build, (
         "build-image.sh lost its Hesperian license-gate guard"
     )
+
+
+def test_build_script_installs_the_schools_curriculum():
+    # The Pi image must ship curriculum.yaml next to formulary.db so the
+    # hub's schools layer works on the appliance (same gap as the VM path,
+    # found by wave-2 Task 8 live validation).
+    text = BUILD_SCRIPT.read_text(encoding="utf-8")
+    assert re.search(r"curriculum\.yaml", text), (
+        "build-image.sh must install curriculum.yaml into the image"
+    )

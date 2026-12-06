@@ -173,6 +173,12 @@ install_content() {
     else
         log "  = formulary.db (already installed)"
     fi
+    # The schools curriculum (hub --curriculum): tiny, always refreshed.
+    if [[ -f "${payload}/curriculum.yaml" ]]; then
+        mv -f "${payload}/curriculum.yaml" "${APP_DIR}/curriculum.yaml"
+    else
+        log "  = curriculum.yaml (already installed)"
+    fi
     local zim
     for zim in "${payload}"/*.zim; do
         # unmatched glob = no ZIMs in payload (already installed): skip

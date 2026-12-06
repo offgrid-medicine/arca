@@ -313,6 +313,10 @@ install_content() {
     sudo mkdir -p "${ROOTFS_MNT}${APP_DIR}/zims"
     sudo install -m 0644 "${CONTENT_DIR}/formulary.db" \
         "${ROOTFS_MNT}${APP_DIR}/formulary.db"
+    # The schools curriculum (hub --curriculum) is a repo file, not
+    # pipeline output: ship the repo's copy alongside formulary.db.
+    sudo install -m 0644 "${REPO_ROOT}/curriculum.yaml" \
+        "${ROOTFS_MNT}${APP_DIR}/curriculum.yaml"
 
     # The pipeline writes ZIMs to <content-dir>/zims/ (runbook §1). Copy
     # every ZIM there — Wikipedia, OpenStax, WHO, public health — the same
