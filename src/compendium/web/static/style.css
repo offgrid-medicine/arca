@@ -45,10 +45,38 @@ main {
   text-decoration: none;
 }
 
-.lang-toggle a {
+.site-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.9rem;
+}
+
+.site-nav a.active {
+  font-weight: bold;
+  text-decoration: underline;
+}
+
+.site-nav a.lang-toggle {
   border: 1px solid var(--accent);
   border-radius: 4px;
   padding: 0.2rem 0.6rem;
+}
+
+.hub-search {
+  max-width: 40rem;
+}
+
+.tools-row ul {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+}
+
+.library-list {
+  padding-left: 1.2rem;
 }
 
 .tier-cards {
@@ -124,12 +152,6 @@ a {
   background: var(--warn-bg);
   color: #856404;
   border: 1px solid var(--warn-border);
-}
-
-.lang-marker {
-  font-size: 0.85rem;
-  color: #856404;
-  white-space: nowrap;
 }
 
 .level-badge {

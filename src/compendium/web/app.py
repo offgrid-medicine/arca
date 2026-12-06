@@ -1,7 +1,8 @@
 """Bilingual (EN/ES) hub and formulary web service.
 
-Serves the landing hub (five audience tier cards L0–L4, links into the
-kiwix-served ZIMs and the formulary) and the formulary search UI. Built
+Serves the search-first landing hub (unified search box, school cards,
+language-layered library list, tools row), the schools, the unified
+search, and the formulary UI. Built
 for an offline LAN appliance: nothing references an external host — CSS
 is local, and encyclopedia content is served through the hub's own
 ``/content/`` reverse proxy to the localhost-bound kiwix-serve
@@ -167,7 +168,7 @@ def zim_metadata_from_dir(zims_dir: Path) -> dict[str, dict]:
     understood — their ZIMs render under every tier when ``tiers`` is
     absent. When the file
     is absent (hand-copied ZIMs, older bundles) the hub falls back to the
-    raw slug and renders no language marker.
+    raw slug and renders no language badge.
     """
     zims_dir = Path(zims_dir)
     catalog = zims_dir / "zims.json"
@@ -206,10 +207,27 @@ STRINGS: dict[str, dict[str, str]] = {
         "es": "Elija su punto de partida",
     },
     "hub_intro": {
-        "en": "Offline medical reference for every role. Pick the tier "
-        "that matches you; everything works without internet.",
-        "es": "Referencia médica sin conexión para cada rol. Elija el "
-        "nivel que le corresponda; todo funciona sin internet.",
+        "en": "Everything works without internet. Search medicines and the "
+        "offline library, or follow a guided school for your role.",
+        "es": "Todo funciona sin internet. Busque medicamentos y en la "
+        "biblioteca sin conexión, o siga una escuela guiada para su rol.",
+    },
+    "continue_heading": {
+        "en": "Continue where you left off",
+        "es": "Continúe donde lo dejó",
+    },
+    "tools_heading": {"en": "Tools", "es": "Herramientas"},
+    "browse_library": {
+        "en": "Browse the library",
+        "es": "Explorar la biblioteca",
+    },
+    "show_all_langs": {
+        "en": "Show all languages",
+        "es": "Mostrar todos los idiomas",
+    },
+    "hide_other_langs": {
+        "en": "Hide other languages",
+        "es": "Ocultar otros idiomas",
     },
     "tier_l0_title": {
         "en": "L0 — Public & first aid",
@@ -261,14 +279,6 @@ STRINGS: dict[str, dict[str, str]] = {
     "card_formulary_link": {
         "en": "Search the formulary",
         "es": "Buscar en el formulario",
-    },
-    "zim_lang_en_only": {
-        "en": "(English only)",
-        "es": "(solo en inglés)",
-    },
-    "zim_lang_es_only": {
-        "en": "(Spanish only)",
-        "es": "(solo en español)",
     },
     "formulary_title": {
         "en": "Formulary search",
@@ -462,12 +472,38 @@ def _zim_language(name: str, zim_meta: dict[str, dict]) -> str | None:
     return None
 
 
-def _zim_lang_marker(name: str, lang: str, zim_meta: dict[str, dict]) -> str | None:
-    """EN-only/ES-only marker when the ZIM's language differs from the page."""
-    zim_lang = _zim_language(name, zim_meta)
-    if zim_lang is not None and zim_lang != lang:
-        return STRINGS.get(f"zim_lang_{zim_lang}_only", {}).get(lang)
-    return None
+def _visible_zims(
+    zim_names: list[str],
+    zim_meta: dict[str, dict],
+    lang: str,
+    include_all: bool,
+) -> list[dict]:
+    """Library entries for the page's language layer.
+
+    By default (``include_all=False``) only the page language plus
+    bilingual/unknown-language sources are listed; single-language sources
+    in the other language stay one click away behind ``?all_langs=1`` —
+    badged, never silently gone. ZIMs without catalog metadata keep their
+    raw slug as title (loud, never unreachable). Entries carry their
+    language for the EN/ES badge and sort page-language-first, then
+    alphabetically.
+    """
+    entries = []
+    for name in zim_names:
+        zim_lang = _zim_language(name, zim_meta)
+        other_language = zim_lang in LANGS and zim_lang != lang
+        if other_language and not include_all:
+            continue
+        entries.append(
+            {
+                "name": name,
+                "title": zim_meta.get(name, {}).get("title") or name,
+                "url": f"/content/{name}/",
+                "lang": zim_lang,
+            }
+        )
+    entries.sort(key=lambda e: (e["lang"] in LANGS and e["lang"] != lang, e["name"]))
+    return entries
 
 
 def _display_name(row: sqlite3.Row, lang: str) -> str:
@@ -476,14 +512,13 @@ def _display_name(row: sqlite3.Row, lang: str) -> str:
     return row["name_en"]
 
 
-def _group_library_hits(
-    hits: list[dict], lang: str, zim_meta: dict[str, dict]
-) -> list[dict]:
+def _group_library_hits(hits: list[dict], zim_meta: dict[str, dict]) -> list[dict]:
     """Group kiwix hits by source book, in first-appearance order.
 
-    Each group carries the catalog title plus language badge data; catalog
-    entries may be schema v2 (no type/kind) or absent entirely, so every
-    key is tolerated missing (slug as title, name-token language fallback).
+    Each group carries the catalog title plus its language for the badge;
+    catalog entries may be schema v2 (no type/kind) or absent entirely, so
+    every key is tolerated missing (slug as title, name-token language
+    fallback).
     """
     groups: dict[str, dict] = {}
     for hit in hits:
@@ -494,7 +529,6 @@ def _group_library_hits(
                 "book": hit["book"],
                 "title": meta.get("title") or hit["book"],
                 "lang": _zim_language(hit["book"], zim_meta),
-                "marker": _zim_lang_marker(hit["book"], lang, zim_meta),
                 "hits": [],
             }
         group["hits"].append(hit)
@@ -758,11 +792,11 @@ def create_app(
     # /content/ URLs. kiwix_transport exists so tests can stub the
     # upstream with httpx.MockTransport (no network in tests).
     kiwix_base_url = kiwix_base_url.rstrip("/")
-    # Hub cards link only to ZIMs actually present; with no set provided
+    # Library links go only to ZIMs actually present; with no set provided
     # (e.g. --zims-dir not given) no kiwix links are rendered at all.
     zim_names = list(zim_names or [])
     # Display metadata (human title, language, tiers) from the pipeline's
-    # zims.json; ZIMs without an entry render their slug under every tier.
+    # zims.json; ZIMs without an entry render their raw slug instead.
     zim_meta = dict(zim_meta or {})
     # Schools curriculum: loaded and validated at startup. An invalid file
     # raises CurriculumError here — the hub refuses to start with a broken
@@ -790,7 +824,27 @@ def create_app(
         conn.row_factory = sqlite3.Row
         return conn
 
-    def base_context(conn: sqlite3.Connection, lang: str) -> dict:
+    def topbar_toggle_url(request: Request, lang: str) -> str:
+        """Language toggle target: the current page + query, lang swapped.
+
+        Shared by the base.html nav (via base_context) and the /content/
+        top-bar injection, so the toggle preserves the full query string
+        (search q, all_langs, ...) everywhere.
+        """
+        params = [
+            (key, value)
+            for key, value in request.query_params.multi_items()
+            if key != "lang"
+        ]
+        params.append(("lang", _other_lang(lang)))
+        return f"{request.url.path}?{urlencode(params)}"
+
+    def base_context(
+        request: Request,
+        conn: sqlite3.Connection,
+        lang: str,
+        active_section: str | None = None,
+    ) -> dict:
         meta = dict(conn.execute("SELECT key, value FROM meta"))
         sources = [
             {"name": key.split(":", 1)[1], "version": value}
@@ -800,6 +854,8 @@ def create_app(
         return {
             "lang": lang,
             "t": lambda key: STRINGS[key][lang],
+            "toggle_url": topbar_toggle_url(request, lang),
+            "active_section": active_section,
             "sources": sources,
             "built_at": meta.get("built_at", "unknown"),
             "disclaimer_version": DISCLAIMER_VERSION,
@@ -810,43 +866,23 @@ def create_app(
         }
 
     @app.get("/", response_class=HTMLResponse)
-    def hub(request: Request, lang: str = "en"):
+    def hub(request: Request, lang: str = "en", all_langs: str = ""):
         lang = _clamp_lang(lang)
-
-        def zim_links(tier: str) -> list[dict]:
-            names = [
-                name for name in zim_names if tier in _tiers_for_zim(name, zim_meta)
-            ]
-            # ZIMs matching the page language first; the rest stay reachable.
-            names.sort(key=lambda name: (_zim_language(name, zim_meta) != lang, name))
-            return [
-                {
-                    "name": name,
-                    "title": zim_meta.get(name, {}).get("title") or name,
-                    "url": f"/content/{name}/",
-                    "marker": _zim_lang_marker(name, lang, zim_meta),
-                }
-                for name in names
-            ]
-
-        tiers = [
-            {
-                "id": tier,
-                "title": STRINGS[f"tier_{tier.lower()}_title"][lang],
-                "description": STRINGS[f"tier_{tier.lower()}_desc"][lang],
-                "zim_links": zim_links(tier),
-            }
-            for tier in TIER_IDS
-        ]
+        include_all = all_langs not in ("", "0")
+        library = _visible_zims(zim_names, zim_meta, lang, include_all)
         with closing(connect()) as conn:
-            context = base_context(conn, lang)
+            context = base_context(request, conn, lang)
         context.update(
             {
                 "request": request,
-                "tiers": tiers,
                 "schools": school_cards(lang),
-                "formulary_url": f"/formulary?lang={lang}",
-                "toggle_url": f"/?lang={_other_lang(lang)}",
+                "library": library,
+                "include_all_langs": include_all,
+                "langs_toggle_url": (
+                    f"/?lang={lang}" if include_all else f"/?lang={lang}&all_langs=1"
+                ),
+                # The widen/narrow link is noise when nothing is hidden.
+                "show_langs_toggle": include_all or len(library) < len(zim_names),
             }
         )
         return templates.TemplateResponse(request, "hub.html", context)
@@ -875,7 +911,7 @@ def create_app(
                             "title": STRINGS["item_kind_formulary"][lang],
                             "url": f"/formulary?lang={lang}",
                             "note": item.note[lang],
-                            "marker": None,
+                            "lang": None,
                         }
                     )
                 else:
@@ -885,7 +921,7 @@ def create_app(
                             or item.ref,
                             "url": f"/content/{item.ref}/",
                             "note": item.note[lang],
-                            "marker": _zim_lang_marker(item.ref, lang, zim_meta),
+                            "lang": _zim_language(item.ref, zim_meta),
                         }
                     )
             modules.append(
@@ -910,12 +946,11 @@ def create_app(
     def schools(request: Request, lang: str = "en"):
         lang = _clamp_lang(lang)
         with closing(connect()) as conn:
-            context = base_context(conn, lang)
+            context = base_context(request, conn, lang, active_section="schools")
         context.update(
             {
                 "request": request,
                 "schools": school_cards(lang),
-                "toggle_url": f"/schools?lang={_other_lang(lang)}",
             }
         )
         return templates.TemplateResponse(request, "schools.html", context)
@@ -927,12 +962,11 @@ def create_app(
         if curriculum is not None:
             school = next((s for s in curriculum.schools if s.id == school_id), None)
         with closing(connect()) as conn:
-            context = base_context(conn, lang)
+            context = base_context(request, conn, lang, active_section="schools")
         context.update(
             {
                 "request": request,
                 "school": school_view(school, lang) if school else None,
-                "toggle_url": f"/schools/{school_id}?lang={_other_lang(lang)}",
             }
         )
         return templates.TemplateResponse(
@@ -946,14 +980,12 @@ def create_app(
         with closing(connect()) as conn:
             if q.strip():
                 results = search_formulary(conn, q, lang)
-            context = base_context(conn, lang)
-        other = _other_lang(lang)
+            context = base_context(request, conn, lang, active_section="formulary")
         context.update(
             {
                 "request": request,
                 "q": q,
                 "results": results,
-                "toggle_url": f"/formulary?lang={other}&q={quote(q, safe='')}",
             }
         )
         return templates.TemplateResponse(request, "search.html", context)
@@ -974,7 +1006,7 @@ def create_app(
         with closing(connect()) as conn:
             if q.strip():
                 formulary_hits = search_formulary(conn, q, lang)
-            context = base_context(conn, lang)
+            context = base_context(request, conn, lang, active_section="search")
         for hit in formulary_hits:
             if hit["section"]:
                 hit["section_label"] = STRINGS.get(f"section_{hit['section']}", {}).get(
@@ -989,7 +1021,7 @@ def create_app(
             except httpx.HTTPError:
                 kiwix_down = True
                 hits = []
-            library_groups = _group_library_hits(hits, lang, zim_meta)
+            library_groups = _group_library_hits(hits, zim_meta)
         context.update(
             {
                 "request": request,
@@ -998,7 +1030,6 @@ def create_app(
                 "library_groups": library_groups,
                 "kiwix_down": kiwix_down,
                 "has_library": bool(zim_names),
-                "toggle_url": f"/search?lang={_other_lang(lang)}&q={quote(q, safe='')}",
             }
         )
         return templates.TemplateResponse(request, "unified_search.html", context)
@@ -1015,7 +1046,7 @@ def create_app(
     def drug_detail(request: Request, drug_id: int, lang: str = "en"):
         lang = _clamp_lang(lang)
         with closing(connect()) as conn:
-            context = base_context(conn, lang)
+            context = base_context(request, conn, lang, active_section="formulary")
             row = conn.execute(
                 "SELECT * FROM drugs WHERE id = ?", (drug_id,)
             ).fetchone()
@@ -1024,7 +1055,6 @@ def create_app(
                     {
                         "request": request,
                         "drug": None,
-                        "toggle_url": f"/drug/{drug_id}?lang={_other_lang(lang)}",
                     }
                 )
                 return templates.TemplateResponse(
@@ -1060,19 +1090,9 @@ def create_app(
                 "request": request,
                 "drug": drug,
                 "sections": sections,
-                "toggle_url": f"/drug/{drug_id}?lang={_other_lang(lang)}",
             }
         )
         return templates.TemplateResponse(request, "drug.html", context)
-
-    def topbar_toggle_url(request: Request, lang: str) -> str:
-        params = [
-            (key, value)
-            for key, value in request.query_params.multi_items()
-            if key != "lang"
-        ]
-        params.append(("lang", _other_lang(lang)))
-        return f"{request.url.path}?{urlencode(params)}"
 
     def injection_payload(request: Request, lang: str) -> str:
         # Everything the proxy inserts after <body>. Task 3 injects the top

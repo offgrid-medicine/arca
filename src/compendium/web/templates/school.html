@@ -10,7 +10,7 @@
   <p>{{ module.summary }}</p>
   <ul class="module-items">
     {% for item in module.content_items %}
-    <li><a href="{{ item.url }}">{{ item.title }}</a>{% if item.marker %} <span class="lang-marker">{{ item.marker }}</span>{% endif %} — {{ item.note }}</li>
+    <li><a href="{{ item.url }}">{{ item.title }}</a>{% if item.lang %} <span class="badge badge-lang">{{ item.lang | upper }}</span>{% endif %} — {{ item.note }}</li>
     {% endfor %}
   </ul>
   <div class="checklist">

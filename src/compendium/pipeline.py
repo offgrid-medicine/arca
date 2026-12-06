@@ -1579,7 +1579,7 @@ def run_pipeline(args) -> int:
         f"{len(drugs)} drug rows",
     )
 
-    # --- zim catalog (hub titles + tiers + language markers) ---
+    # --- zim catalog (hub titles + tiers + language badges) ---
     # zims.json schema v3 is the hub's single metadata source: every zim
     # entry carries the source's content_type as `type` plus
     # `kind: "zim"`, and each staged media collection appears as a

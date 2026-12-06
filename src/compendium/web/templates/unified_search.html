@@ -45,7 +45,6 @@
     <h4 class="library-source">
       {{ group.title }}
       {%- if group.lang %} <span class="badge badge-lang">{{ group.lang | upper }}</span>{% endif %}
-      {%- if group.marker %} <span class="lang-marker">{{ group.marker }}</span>{% endif %}
     </h4>
     <ul class="library-results">
       {% for hit in group.hits %}

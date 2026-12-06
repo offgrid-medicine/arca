@@ -29,7 +29,7 @@ def main() -> None:
         default=None,
         help="directory of servable *.zim files; hub cards link only to "
         "these (no kiwix links when omitted). A zims.json catalog written "
-        "by the pipeline supplies titles and language markers.",
+        "by the pipeline supplies titles and language badges.",
     )
     parser.add_argument(
         "--curriculum",

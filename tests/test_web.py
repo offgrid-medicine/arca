@@ -118,27 +118,96 @@ def client(db_path):
     )
 
 
-def test_hub_lists_five_audience_tiers(client):
-    en = client.get("/", params={"lang": "en"})
+def test_hub_is_search_first_with_school_cards_and_no_tier_columns(schools_client):
+    en = schools_client.get("/", params={"lang": "en"})
     assert en.status_code == 200
-    for tier in ("L0", "L1", "L2", "L3", "L4"):
-        assert tier in en.text
-    assert "Public &amp; first aid" in en.text
-    assert "Physician / pharmacist" in en.text
-    assert "lang=es" in en.text  # language toggle
+    # Search-first: the home page's primary form GETs the unified search.
+    assert 'action="/search"' in en.text
+    assert 'name="q"' in en.text
+    # Four school cards, each with its Task 7 progress hooks: a data-school
+    # attribute and a progress placeholder hidden without JS.
+    for sid in ("chw", "nurse-tech", "clinical", "admin"):
+        assert f'data-school="{sid}"' in en.text
+        assert f'href="/schools/{sid}?lang=en"' in en.text
+    assert 'class="school-progress js-required" hidden' in en.text
+    # Continue strip container: present for Task 7, hidden without JS.
+    assert (
+        '<section id="continue-strip" class="continue-strip js-required" hidden>'
+        in en.text
+    )
+    # Tools row: formulary + library browse.
+    assert 'href="/formulary?lang=en"' in en.text
+    assert 'href="/library?lang=en"' in en.text
+    # Tier columns are gone from the home context.
+    assert 'id="tier-L' not in en.text
+    assert "Public &amp; first aid" not in en.text
+    assert "Administration / operations" not in en.text
 
-    es = client.get("/", params={"lang": "es"})
+    es = schools_client.get("/", params={"lang": "es"})
     assert es.status_code == 200
-    for tier in ("L0", "L1", "L2", "L3", "L4"):
-        assert tier in es.text
-    assert "Público y primeros auxilios" in es.text
-    assert "lang=en" in es.text
+    assert "Escuela clinical" in es.text
+    assert "Público y primeros auxilios" not in es.text
 
-    # cards link into the wrapped reading view (/content/) and the formulary
-    assert "/content/wikipedia_en_medicine_maxi_2026-10/" in en.text
-    assert "/formulary?lang=en" in en.text
-    assert "/content/wikipedia_es_medicine_maxi_2026-10/" in es.text
-    assert "/formulary?lang=es" in es.text
+
+def test_hub_renders_complete_in_spanish(schools_client):
+    # The Spanish home must render fully translated — a missing es STRINGS
+    # entry would raise KeyError and 500 the page.
+    es = schools_client.get("/", params={"lang": "es"})
+    assert es.status_code == 200
+    assert 'action="/search"' in es.text
+    assert "Buscar" in es.text
+    assert "Escuelas" in es.text
+    assert "Herramientas" in es.text
+
+
+def test_strings_have_full_en_es_parity():
+    from compendium.web.app import STRINGS
+
+    for key, entry in STRINGS.items():
+        assert set(entry) == {"en", "es"}, f"STRINGS[{key!r}] lacks en/es parity"
+        assert entry["en"].strip() and entry["es"].strip(), key
+
+
+def nav_of(page_text: str) -> str:
+    start = page_text.index('<nav class="site-nav">')
+    return page_text[start : page_text.index("</nav>", start)]
+
+
+def test_persistent_nav_on_all_hub_pages_with_active_state(schools_client):
+    pages = {
+        "/": None,
+        "/search": "search",
+        "/schools": "schools",
+        "/schools/clinical": "schools",
+        "/formulary": "formulary",
+        f"/drug/{ACETAMINOPHEN_ID}": "formulary",
+    }
+    for path, section in pages.items():
+        page = schools_client.get(path, params={"lang": "en"})
+        assert page.status_code == 200, path
+        nav = nav_of(page.text)
+        for href in (
+            "/search?lang=en",
+            "/schools?lang=en",
+            "/library?lang=en",
+            "/formulary?lang=en",
+        ):
+            assert f'href="{href}"' in nav, (path, href)
+        # The language toggle preserves the current page.
+        assert f'href="{path}?lang=es"' in nav, path
+        # Exactly the current section's link carries the active state.
+        actives = re.findall(r'class="active" aria-current="page"', nav)
+        if section is None:
+            assert actives == [], path
+        else:
+            assert len(actives) == 1, path
+            assert (
+                f'href="/{section}?lang=en" class="active" aria-current="page"' in nav
+            )
+
+    es_nav = nav_of(schools_client.get("/schools", params={"lang": "es"}).text)
+    for label in ("Buscar", "Escuelas", "Biblioteca", "Formulario"):
+        assert label in es_nav
 
 
 def test_hub_links_only_provided_zims(db_path):
@@ -162,33 +231,13 @@ def test_hub_without_zims_renders_no_kiwix_links(db_path):
     assert "/formulary?lang=en" in page.text
 
 
-def tier_cards(page_text: str) -> dict[str, str]:
-    cards = {}
-    for tier in ("L0", "L1", "L2", "L3", "L4"):
-        match = re.search(
-            rf'<section class="tier-card" id="tier-{tier}">(.*?)</section>',
-            page_text,
-            re.DOTALL,
-        )
-        assert match, f"no card for {tier}"
-        cards[tier] = match.group(1)
-    return cards
+def test_tiers_for_zim_from_catalog_meta_not_name_prefix():
+    # Tier tags (library page, Task 6) are driven by zims.json (schema v3)
+    # tiers, which the pipeline copies from each source's manifest `tiers` —
+    # never by the ZIM's name. A ZIM with NO catalog entry belongs to EVERY
+    # tier (loud, never hidden).
+    from compendium.web.app import TIER_IDS, _tiers_for_zim
 
-
-def test_hub_tier_mapping_from_zim_meta_not_name_prefix(db_path):
-    # Hub tier chips are driven by zims.json (schema v3) tiers, which the
-    # pipeline copies from each source's manifest `tiers` — never by the
-    # ZIM's name. A ZIM whose meta declares tiers the old prefix map would
-    # not have chosen must appear exactly under its declared tiers, and a
-    # ZIM with NO catalog entry renders under EVERY tier with its raw name
-    # (loud, never hidden).
-    zims = [
-        "wikipedia_en_medicine_maxi_2026-10",
-        "who_guidelines_en_2026-12",
-        "openstax_microbiology_en_2026-12",
-        "publichealth_cdc_principles_epidemiology_en_2026-12",
-        "mystery_bundle_en_2026-12",
-    ]
     zim_meta = {
         "wikipedia_en_medicine_maxi_2026-10": {
             "title": "Wikipedia Medicine (English)",
@@ -201,44 +250,23 @@ def test_hub_tier_mapping_from_zim_meta_not_name_prefix(db_path):
             "lang": "en",
             "tiers": [1, 2],
         },
-        "openstax_microbiology_en_2026-12": {
-            "title": "OpenStax Microbiology",
-            "lang": "en",
-            "tiers": [2, 3],
-        },
         "publichealth_cdc_principles_epidemiology_en_2026-12": {
             "title": "CDC Principles of Epidemiology (SS1978)",
             "lang": "en",
             "tiers": [3, 4],
         },
-        # mystery_bundle_en_2026-12: no catalog entry at all.
     }
-    app = create_app(
-        db_path,
-        kiwix_base_url="http://localhost:8080",
-        zim_names=zims,
-        zim_meta=zim_meta,
+    assert _tiers_for_zim("wikipedia_en_medicine_maxi_2026-10", zim_meta) == set(
+        TIER_IDS
     )
-    page = TestClient(app).get("/", params={"lang": "en"})
-    assert page.status_code == 200
-    cards = tier_cards(page.text)
-
-    for tier in ("L0", "L1", "L2", "L3", "L4"):
-        assert "wikipedia_en_medicine_maxi_2026-10" in cards[tier]
-        # No meta -> every tier, raw slug as link text (loud, not hidden).
-        assert ">mystery_bundle_en_2026-12</a>" in cards[tier]
-    for tier in ("L1", "L2"):
-        assert "who_guidelines_en_2026-12" in cards[tier]
-    for tier in ("L0", "L3", "L4"):
-        assert "who_guidelines_en_2026-12" not in cards[tier]
-    for tier in ("L2", "L3"):
-        assert "openstax_microbiology_en_2026-12" in cards[tier]
-    for tier in ("L0", "L1", "L4"):
-        assert "openstax_microbiology_en_2026-12" not in cards[tier]
-    for tier in ("L3", "L4"):
-        assert "publichealth_cdc_principles_epidemiology_en_2026-12" in cards[tier]
-    for tier in ("L0", "L1", "L2"):
-        assert "publichealth_cdc_principles_epidemiology_en_2026-12" not in cards[tier]
+    assert _tiers_for_zim("who_guidelines_en_2026-12", zim_meta) == {"L1", "L2"}
+    assert _tiers_for_zim(
+        "publichealth_cdc_principles_epidemiology_en_2026-12", zim_meta
+    ) == {"L3", "L4"}
+    # No meta, garbage tiers, or out-of-range tiers -> every tier.
+    assert _tiers_for_zim("mystery_bundle_en_2026-12", zim_meta) == set(TIER_IDS)
+    assert _tiers_for_zim("x", {"x": {"tiers": "nope"}}) == set(TIER_IDS)
+    assert _tiers_for_zim("x", {"x": {"tiers": [9]}}) == set(TIER_IDS)
 
 
 def test_hub_zim_links_prefer_page_language(db_path):
@@ -248,9 +276,10 @@ def test_hub_zim_links_prefer_page_language(db_path):
         zim_names=list(reversed(WIKIPEDIA_ZIMS)),
     )
     client = TestClient(app)
-    en = client.get("/", params={"lang": "en"}).text
+    # With all languages shown, the page language still sorts first.
+    en = client.get("/", params={"lang": "en", "all_langs": "1"}).text
     assert en.index("wikipedia_en_medicine") < en.index("wikipedia_es_medicine")
-    es = client.get("/", params={"lang": "es"}).text
+    es = client.get("/", params={"lang": "es", "all_langs": "1"}).text
     assert es.index("wikipedia_es_medicine") < es.index("wikipedia_en_medicine")
 
 
@@ -299,7 +328,85 @@ def test_zim_metadata_from_dir_reads_zims_json(tmp_path):
     assert zim_metadata_from_dir(tmp_path / "missing") == {}
 
 
-def test_hub_shows_titles_and_english_only_marker(db_path):
+LANG_LAYER_ZIMS = [
+    "who_guidelines_en_2026-12",
+    "who_guidelines_es_2026-12",
+    "ted_mul_medicine_2026-09",
+]
+LANG_LAYER_META = {
+    "who_guidelines_en_2026-12": {
+        "title": "WHO Guidelines (English)",
+        "lang": "en",
+    },
+    "who_guidelines_es_2026-12": {
+        "title": "WHO Guidelines (Spanish)",
+        "lang": "es",
+    },
+    # ted_mul_medicine_2026-09: no catalog entry; its name tokens carry no
+    # en/es code, so it counts as bilingual/unknown and is always visible.
+}
+
+
+def test_hub_language_layer_hides_other_languages_by_default(db_path):
+    app = create_app(
+        db_path,
+        kiwix_base_url="http://localhost:8080",
+        zim_names=LANG_LAYER_ZIMS,
+        zim_meta=LANG_LAYER_META,
+    )
+    client = TestClient(app)
+
+    en = client.get("/", params={"lang": "en"}).text
+    assert "who_guidelines_en_2026-12" in en
+    # Bilingual/unknown-language sources are never filtered out.
+    assert "ted_mul_medicine_2026-09" in en
+    # The Spanish-only source is one click away, not on the page.
+    assert "who_guidelines_es_2026-12" not in en
+    assert 'href="/?lang=en&amp;all_langs=1"' in en
+
+    widened = client.get("/", params={"lang": "en", "all_langs": "1"}).text
+    assert "who_guidelines_es_2026-12" in widened
+    # Current-language sources still sort first.
+    assert widened.index("who_guidelines_en_2026-12") < widened.index(
+        "who_guidelines_es_2026-12"
+    )
+    # The toggle offers the way back to the filtered view.
+    assert 'class="langs-toggle" href="/?lang=en"' in widened
+
+    es = client.get("/", params={"lang": "es"}).text
+    assert "who_guidelines_es_2026-12" in es
+    assert "who_guidelines_en_2026-12" not in es
+    assert 'href="/?lang=es&amp;all_langs=1"' in es
+
+
+def test_hub_language_badges_replace_prose_markers(db_path):
+    app = create_app(
+        db_path,
+        kiwix_base_url="http://localhost:8080",
+        zim_names=LANG_LAYER_ZIMS,
+        zim_meta=LANG_LAYER_META,
+    )
+    client = TestClient(app)
+
+    en = client.get("/", params={"lang": "en", "all_langs": "1"}).text
+    assert "(Spanish only)" not in en
+    assert "(English only)" not in en
+    assert re.search(
+        r'WHO Guidelines \(Spanish\)</a> <span class="badge badge-lang">ES</span>', en
+    )
+    assert re.search(
+        r'WHO Guidelines \(English\)</a> <span class="badge badge-lang">EN</span>', en
+    )
+
+    es = client.get("/", params={"lang": "es", "all_langs": "1"}).text
+    assert "(solo en inglés)" not in es
+    assert "(solo en español)" not in es
+    assert re.search(
+        r'WHO Guidelines \(English\)</a> <span class="badge badge-lang">EN</span>', es
+    )
+
+
+def test_hub_shows_catalog_titles_not_slugs(db_path):
     import json
 
     zims_dir = db_path.parent / "zims"
@@ -328,30 +435,10 @@ def test_hub_shows_titles_and_english_only_marker(db_path):
         zim_names=zim_names_from_dir(zims_dir),
         zim_meta=zim_metadata_from_dir(zims_dir),
     )
-    client = TestClient(app)
-
-    def list_item(page_text: str, title: str) -> str:
-        match = re.search(
-            rf"<li><a href=\"[^\"]*\">{re.escape(title)}</a>.*?</li>",
-            page_text,
-            re.DOTALL,
-        )
-        assert match, f"no hub link for {title}"
-        return match.group(0)
-
-    es = client.get("/", params={"lang": "es"}).text
+    es = TestClient(app).get("/", params={"lang": "es", "all_langs": "1"}).text
     # Human titles, not raw slugs, as link text.
     assert ">WHO Guidelines (English)</a>" in es
     assert ">who_guidelines_en_2026-12</a>" not in es
-    # The EN-only ZIM carries a visible marker on the Spanish page.
-    assert "(solo en inglés)" in list_item(es, "WHO Guidelines (English)")
-    # The Spanish ZIM gets no marker on the Spanish page.
-    assert "(solo en inglés)" not in list_item(es, "WHO Guidelines (Spanish)")
-
-    en = client.get("/", params={"lang": "en"}).text
-    # English page: the ES ZIM is marked instead.
-    assert "(Spanish only)" in list_item(en, "WHO Guidelines (Spanish)")
-    assert "(English only)" not in list_item(en, "WHO Guidelines (English)")
 
 
 def test_hub_without_zims_json_falls_back_to_slugs(db_path):
@@ -360,12 +447,18 @@ def test_hub_without_zims_json_falls_back_to_slugs(db_path):
         kiwix_base_url="http://localhost:8080",
         zim_names=["who_guidelines_en_2026-12"],
     )
-    page = TestClient(app).get("/", params={"lang": "es"})
-    # No catalog: the raw slug is the link text, but the language embedded
-    # in the wave-1 filename still drives the English-only marker.
-    assert ">who_guidelines_en_2026-12</a>" in page.text
-    slug_link = page.text.index(">who_guidelines_en_2026-12</a>")
-    assert "(solo en inglés)" in page.text[slug_link : slug_link + 200]
+    client = TestClient(app)
+    # No catalog: the wave-1 filename language token still drives the
+    # language layer — the EN ZIM is hidden on the Spanish home by default…
+    es = client.get("/", params={"lang": "es"}).text
+    assert "who_guidelines_en_2026-12" not in es
+    # …and appears behind all_langs with the raw slug as link text plus an
+    # EN badge (loud, never unreachable).
+    widened = client.get("/", params={"lang": "es", "all_langs": "1"}).text
+    assert re.search(
+        r'>who_guidelines_en_2026-12</a> <span class="badge badge-lang">EN</span>',
+        widened,
+    )
 
 
 def test_search_matches_en_and_es(client):
@@ -486,7 +579,7 @@ def test_language_toggle_preserves_query_with_special_characters(client):
     assert page.status_code == 200
     assert f"/drug/{COMBO_DRUG_ID}" in page.text
 
-    match = re.search(r'href="(/formulary\?[^"]*)"', page.text)
+    match = re.search(r'href="(/formulary\?[^"]*lang=es[^"]*)"', page.text)
     assert match, "no language toggle link on the search page"
     toggle = match.group(1).replace("&amp;", "&")
     assert "%2B" in toggle, f"query not URL-encoded in toggle URL: {toggle}"
@@ -726,19 +819,19 @@ def test_school_page_renders_modules_in_sequence_with_checklist_and_links(
     assert DISCLAIMER_ES in page.text
 
 
-def test_school_page_marks_en_only_items_under_spanish(schools_client):
+def test_school_page_badges_item_languages(schools_client):
     es = schools_client.get("/schools/clinical", params={"lang": "es"})
     assert es.status_code == 200
-    # The English ZIM carries the marker on the Spanish page.
-    assert "(solo en inglés)" in es.text
-    marker_at = es.text.index("(solo en inglés)")
-    assert "who_training_en_2026-12" in es.text[:marker_at]
-    # The Spanish ZIM gets no marker on the Spanish page.
+    # Language badges replace the old "(solo en inglés)" prose markers.
+    assert "(solo en inglés)" not in es.text
     assert "(solo en español)" not in es.text
+    assert '<span class="badge badge-lang">EN</span>' in es.text
+    assert '<span class="badge badge-lang">ES</span>' in es.text
 
     en = schools_client.get("/schools/clinical", params={"lang": "en"})
     assert "(English only)" not in en.text
-    assert "(Spanish only)" in en.text
+    assert "(Spanish only)" not in en.text
+    assert '<span class="badge badge-lang">ES</span>' in en.text
 
 
 def test_unknown_school_returns_404(schools_client):
@@ -818,9 +911,11 @@ def test_dev_factory_builds_app_from_env(
     page = client.get("/", params={"lang": "en"})
     assert page.status_code == 200
     # ZIM links point into the wrapped reading view; the ZIM set comes from
-    # ARCA_ZIMS_DIR (ARCA_KIWIX_URL is the server-side proxy target).
+    # ARCA_ZIMS_DIR (ARCA_KIWIX_URL is the server-side proxy target). The
+    # Spanish ZIM sits behind the language layer's all_langs toggle.
     assert 'href="/content/who_training_en_2026-12/"' in page.text
-    assert 'href="/content/who_training_es_2026-12/"' in page.text
+    widened = client.get("/", params={"lang": "en", "all_langs": "1"})
+    assert 'href="/content/who_training_es_2026-12/"' in widened.text
     # ARCA_DB's formulary answers searches.
     hits = client.get("/api/drugs", params={"q": "paracetamol", "lang": "en"}).json()
     assert hits[0]["id"] == ACETAMINOPHEN_ID
@@ -1474,7 +1569,7 @@ def test_search_page_is_bilingual(unified_client):
     assert "Formulario" in es.text
     assert "Biblioteca" in es.text
     # Language toggle preserves the query.
-    match = re.search(r'href="(/search\?[^"]*)"', es.text)
+    match = re.search(r'href="(/search\?[^"]*lang=en[^"]*)"', es.text)
     assert match, "no language toggle link on the unified search page"
     toggle = match.group(1).replace("&amp;", "&")
     assert "lang=en" in toggle

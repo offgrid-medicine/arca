@@ -2,32 +2,54 @@
 {% block content %}
 <h2>{{ t('hub_heading') }}</h2>
 <p>{{ t('hub_intro') }}</p>
-<div class="tier-cards">
-  {% for tier in tiers %}
-  <section class="tier-card" id="tier-{{ tier.id }}">
-    <h3>{{ tier.title }}</h3>
-    <p>{{ tier.description }}</p>
-    <ul class="tier-links">
-      {% for zim in tier.zim_links %}
-      <li><a href="{{ zim.url }}">{{ zim.title }}</a>{% if zim.marker %} <span class="lang-marker">{{ zim.marker }}</span>{% endif %}</li>
-      {% endfor %}
-      <li><a href="{{ formulary_url }}">{{ t('card_formulary_link') }}</a></li>
-    </ul>
-  </section>
-  {% endfor %}
-</div>
+<form method="get" action="/search" class="search-form hub-search" role="search">
+  <input type="hidden" name="lang" value="{{ lang }}">
+  <input type="search" name="q" placeholder="{{ t('unified_search_placeholder') }}" autofocus>
+  <button type="submit">{{ t('search_button') }}</button>
+</form>
+{#- Task 7 fills this strip from localStorage progress; hidden without JS. -#}
+<section id="continue-strip" class="continue-strip js-required" hidden>
+  <h2>{{ t('continue_heading') }}</h2>
+</section>
 {% if schools %}
 <section class="schools">
   <h2>{{ t('schools_heading') }}</h2>
   <p>{{ t('schools_intro') }}</p>
-  <ul class="school-list">
+  <div class="tier-cards school-cards">
     {% for school in schools %}
-    <li>
-      <a href="/schools/{{ school.id }}?lang={{ lang }}">{{ school.title }}</a>
-      — {{ t('level_label') }} {{ school.level }}.
-      {{ school.summary }}
-      (<a href="/schools?lang={{ lang }}">{{ t('schools_nav') }}</a>)
-    </li>
+    <section class="tier-card school-card" id="school-{{ school.id }}" data-school="{{ school.id }}">
+      <h3><span class="level-badge">{{ t('level_label') }} {{ school.level }}</span> {{ school.title }}</h3>
+      <p>{{ school.summary }}</p>
+      {#- Task 7 fills the per-school progress from localStorage. -#}
+      <p class="school-progress js-required" hidden></p>
+      <ul class="tier-links">
+        <li><a href="/schools/{{ school.id }}?lang={{ lang }}">{{ t('view_path') }}</a></li>
+      </ul>
+    </section>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+<section class="tools-row">
+  <h2>{{ t('tools_heading') }}</h2>
+  <ul>
+    <li><a href="/formulary?lang={{ lang }}">{{ t('card_formulary_link') }}</a></li>
+    <li><a href="/library?lang={{ lang }}">{{ t('browse_library') }}</a></li>
+  </ul>
+</section>
+{% if library %}
+<section class="home-library">
+  <h2>{{ t('library_results_heading') }}</h2>
+  {% if show_langs_toggle %}
+  <p>
+    <a class="langs-toggle" href="{{ langs_toggle_url }}">
+      {{- t('hide_other_langs') if include_all_langs else t('show_all_langs') -}}
+    </a>
+  </p>
+  {% endif %}
+  <ul class="library-list">
+    {% for zim in library %}
+    <li><a href="{{ zim.url }}">{{ zim.title }}</a>{% if zim.lang %} <span class="badge badge-lang">{{ zim.lang | upper }}</span>{% endif %}</li>
     {% endfor %}
   </ul>
 </section>
