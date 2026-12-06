@@ -1,1 +1,8 @@
 .worktrees/
+.venv/
+__pycache__/
+data/
+dist/
+*.zim
+image/.build/
+*.img

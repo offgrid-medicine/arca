@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}{{ t('formulary_title') }} — {{ t('site_title') }}{% endblock %}
+{% block content %}
+<h2>{{ t('formulary_title') }}</h2>
+<form method="get" action="/formulary" class="search-form">
+  <input type="hidden" name="lang" value="{{ lang }}">
+  <input type="search" name="q" value="{{ q }}" placeholder="{{ t('search_placeholder') }}">
+  <button type="submit">{{ t('search_button') }}</button>
+</form>
+{% if q %}
+  {% if results %}
+  <ul class="drug-results">
+    {% for result in results %}
+    <li>
+      <a href="/drug/{{ result.id }}?lang={{ lang }}">{{ result.name }}</a>
+      <span class="badge badge-{{ result.translation_status }}">
+        {{- t('badge_' + result.translation_status | replace('-', '_')) -}}
+      </span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="no-results">{{ t('no_results') }}</p>
+  {% endif %}
+{% endif %}
+{% endblock %}

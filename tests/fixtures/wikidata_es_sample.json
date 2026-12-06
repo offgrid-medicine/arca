@@ -1,0 +1,79 @@
+{
+  "head": {
+    "vars": [
+      "enLabel",
+      "esLabel"
+    ]
+  },
+  "results": {
+    "bindings": [
+      {
+        "esLabel": {
+          "xml:lang": "es",
+          "type": "literal",
+          "value": "amoxicilina"
+        },
+        "enLabel": {
+          "xml:lang": "en",
+          "type": "literal",
+          "value": "amoxicillin"
+        }
+      },
+      {
+        "esLabel": {
+          "xml:lang": "es",
+          "type": "literal",
+          "value": "paracetamol"
+        },
+        "enLabel": {
+          "xml:lang": "en",
+          "type": "literal",
+          "value": "paracetamol"
+        }
+      },
+      {
+        "esLabel": {
+          "xml:lang": "es",
+          "type": "literal",
+          "value": "amlodipina"
+        },
+        "enLabel": {
+          "xml:lang": "en",
+          "type": "literal",
+          "value": "amlodipine"
+        }
+      },
+      {
+        "esLabel": {
+          "xml:lang": "es",
+          "type": "literal",
+          "value": "abacavir"
+        },
+        "enLabel": {
+          "xml:lang": "en",
+          "type": "literal",
+          "value": "abacavir"
+        }
+      },
+      {
+        "esLabel": {
+          "xml:lang": "es",
+          "type": "literal",
+          "value": "Amikacina"
+        },
+        "enLabel": {
+          "xml:lang": "en",
+          "type": "literal",
+          "value": "amikacin"
+        }
+      },
+      {
+        "enLabel": {
+          "xml:lang": "en",
+          "type": "literal",
+          "value": "paracetamol"
+        }
+      }
+    ]
+  }
+}

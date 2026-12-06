@@ -1,0 +1,28 @@
+# License allowlist for the compendium content pipeline.
+# A source may only enter the manifest if its `license` key appears here
+# AND the entry permits redistribution. Every manifest source must also
+# declare `redistributable: true`.
+public-domain-us-gov:
+  spdx_or_url: https://www.usa.gov/government-copyright
+  redistribution: true
+cc-by-4.0:
+  spdx_or_url: CC-BY-4.0
+  redistribution: true
+cc-by-sa-4.0:
+  spdx_or_url: CC-BY-SA-4.0
+  redistribution: true
+cc-by-nc-sa-4.0:
+  spdx_or_url: CC-BY-NC-SA-4.0
+  redistribution: true
+hesperian-free-distribution:
+  spdx_or_url: https://hesperian.org/open-copyright-policy/
+  redistribution: true
+who-free-use:
+  spdx_or_url: https://www.who.int/about/policies/publishing/copyright
+  redistribution: true
+cdla-permissive-2.0:
+  spdx_or_url: https://cdla.io/permissive-2-0/
+  redistribution: true
+cc0-1.0:
+  spdx_or_url: CC0-1.0
+  redistribution: true

@@ -47,6 +47,19 @@ Spanish and English are the only required languages for now.
   Each school is sequenced (module N unlocks the concepts module N+1
   assumes), references the compendium's own content, and ends in
   competency checklists a supervisor can sign off against.
+- **Beyond clinical medicine**: public health, emergency management,
+  civil defense, and community-level resources — everything medical,
+  administrative, and public-sector staff need to know for unforeseen
+  circumstances. Training, knowledge, and information are the backbone
+  of the whole system; resiliency of a complete medical system of any
+  scale is the goal.
+- **Deep biomedical sciences for the long haul**: comprehensive
+  pathology, immunology, microbiology, epidemiology, and research
+  methods. A system that may operate for decades without outside
+  connection must let its users *discover* answers to emerging or
+  unknown illnesses, not just look up known ones. This is what makes
+  the compendium a "university hospital in a box": training any
+  specialization, operating hospitals, and supporting medical research.
 - Drug manufacturing section focused on **compounding and small-scale
   formulation** from existing APIs/precursors (WHO extemporaneous
   preparation guidance, pharmacopeial methods). Synthesis of active
@@ -232,6 +245,31 @@ regardless of whether it arrives via HTTP, torrent, or archive.org.
   with rollback, designed to be updated by non-technical staff. Sites
   with intermittent connectivity may optionally pull delta updates over
   LAN/WAN, but nothing requires it.
+
+## Future complementary projects (explicitly not this project)
+
+Ideas raised during design, recorded so they aren't lost, each needing
+its own brainstorm/spec when picked up:
+
+- **Offline LMS "university"**: serve the schools through a LAN/WLAN
+  learning platform with enrollment, progress tracking, and assessments,
+  fully off-grid (no ISP uplink). Candidate platforms: Kolibri
+  (purpose-built for offline learning), Moodle/MoodleBox. The compendium
+  appliance is the same hardware pattern; content cross-links both ways.
+- **Open-source EMR/HIS**: OpenMRS or GNU Health for patient records and
+  hospital operations, integrated with (but separate from) the
+  compendium. The compendium remains the library, never the record
+  system.
+- **Topic expansion beyond medicine**: public-health administration,
+  emergency management, civil defense, community resilience resources —
+  partially folded into this project's goals; deeper coverage may split
+  into its own content project.
+- **Medical ERP / logistics**: sourcing, distribution, and production
+  planning for everything the medical system consumes (medicines,
+  consumables, equipment), able to integrate with EMR/HIS deployments
+  across institutional networks when connectivity exists. A massive
+  system in its own right; the compendium's L4 administration school is
+  where its future operators get trained.
 
 ## Left to the builder
 

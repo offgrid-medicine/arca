@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ t('site_title') }}{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <h1><a href="/?lang={{ lang }}">{{ t('site_title') }}</a></h1>
+    <nav class="lang-toggle">
+      <a href="{{ toggle_url }}" lang="{{ 'es' if lang == 'en' else 'en' }}">
+        {{- 'Español' if lang == 'en' else 'English' -}}
+      </a>
+    </nav>
+  </header>
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="site-footer">
+    <section class="metadata">
+      <h2>{{ t('sources_heading') }}</h2>
+      <ul>
+        {% for source in sources %}
+        <li>{{ source.name }} — {{ source.version }}</li>
+        {% endfor %}
+      </ul>
+      <p>
+        {{ t('built_at_label') }}: {{ built_at }} ·
+        {{ t('disclaimer_version_label') }}: {{ disclaimer_version }}
+      </p>
+    </section>
+    <section class="disclaimer">
+      <p lang="en">{{ disclaimer_en }}</p>
+      <p lang="es">{{ disclaimer_es }}</p>
+    </section>
+  </footer>
+</body>
+</html>

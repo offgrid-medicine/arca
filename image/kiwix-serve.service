@@ -1,0 +1,14 @@
+[Unit]
+Description=kiwix-serve: offline Wikipedia medicine ZIMs (port 8080)
+After=network.target
+
+[Service]
+Type=simple
+User=compendium
+Group=compendium
+ExecStart=/usr/local/bin/kiwix-serve --port 8080 --library /opt/compendium/library.xml
+Restart=on-failure
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
