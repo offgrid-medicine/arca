@@ -331,3 +331,105 @@ def test_task3_wayback_fallback_serves_and_provenance_recorded(tmp_path):
     assert [r.served_url for r in results] == [source.urls[1]]
     assert results[0].path.name == "fda-bad-bug-book-2e.pdf"
     assert results[0].path.read_bytes() == PDF_B
+
+
+# --- Wave 2, Task 6: WHO/PAHO training PDFs (EN + ES) ---
+
+TASK6_SOURCES = {
+    "who-training-en": (
+        ["en"],
+        [1, 2, 3],
+        {
+            "who-pen-en.pdf",
+            "who-bec-workbook-en.pdf",
+            "who-imci-young-infant-en.pdf",
+        },
+    ),
+    "who-training-es": (
+        ["es"],
+        [1, 2, 3],
+        {"who-pen-es.pdf", "who-anc-es.pdf"},
+    ),
+}
+
+# Pre-2016 WHO/PAHO canon vetted "All rights reserved" on its copyright
+# pages (IMCI 2014, Pocket Book of hospital care for children 2013,
+# mhGAP intervention guide 2016, AIEPI 2002-2009) — excluded, never in
+# the manifest (documented for Task 8's docs).
+TASK6_REJECTED_MARKERS = ("pocket-book", "mhgap", "aiepi", "imci-2014")
+
+TASK6_HANDLES = {
+    "who-training-en": ("10665/334186", "10665/275635", "10665/326448"),
+    "who-training-es": ("10665.2/52998", "10665.2/49550"),
+}
+
+
+def test_task6_training_sources_present_and_gated():
+    by_name = load_real_sources()
+    for name, (languages, tiers, staged) in TASK6_SOURCES.items():
+        source = by_name[name]
+        assert source.payload == "pdf", name
+        assert source.fetch_method == "http", name
+        assert source.license == "cc-by-nc-sa-3.0-igo", name
+        assert source.languages == languages, name
+        assert source.tiers == tiers, name
+        assert source.redistributable is True, name
+        assert source.placeholder is False, name
+        assert source.title, f"{name}: wave-2 entries must carry a display title"
+        fragments = {url.rsplit("#", 1)[-1] for url in source.urls}
+        assert fragments == staged, name
+        for url in source.urls:
+            # Wave-1 iris transport: the DSpace 7 REST bitstream content
+            # endpoint (legacy /bitstream/handle/ URLs serve HTML stubs).
+            assert "/server/api/core/bitstreams/" in url, (name, url)
+            assert url.endswith(".pdf"), (name, url)
+            assert httpx.URL(url).host in {"iris.who.int", "iris.paho.org"}, (
+                name,
+                url,
+            )
+
+
+def test_task6_entries_stage_through_pdf_lane(tmp_path):
+    by_name = load_real_sources()
+    for name, (_, _, staged) in TASK6_SOURCES.items():
+        # Pins stripped: fake bytes exercise the staging path, not
+        # integrity verification (covered by the repo-wide pin test).
+        source = replace(by_name[name], sha256=None)
+
+        def transport(request):
+            assert b"#" not in request.url.raw_path
+            return httpx.Response(200, content=PDF_A)
+
+        results = stage_pdf_source_results(
+            source, tmp_path / name, transport=httpx.MockTransport(transport)
+        )
+        assert {r.path.name for r in results} == staged, name
+        assert all(r.path.read_bytes() == PDF_A for r in results), name
+        assert [r.served_url for r in results] == source.urls, name
+
+
+def test_task6_rejected_pre2016_titles_absent():
+    for source in load_real_sources().values():
+        haystacks = [source.name, *source.urls]
+        for haystack in haystacks:
+            for marker in TASK6_REJECTED_MARKERS:
+                assert marker not in haystack.lower(), (source.name, haystack)
+
+
+def test_task6_license_notes_carry_igo_evidence_and_relicense_condition():
+    by_name = load_real_sources()
+    for name, handles in TASK6_HANDLES.items():
+        note = by_name[name].license_note or ""
+        assert "CC BY-NC-SA 3.0 IGO" in note, name
+        assert "2026-12-06" in note, (
+            f"{name}: license_note must record the verification date"
+        )
+        for handle in handles:
+            assert handle in note, (
+                f"{name}: license_note must cite iris handle {handle}"
+            )
+        # IGO re-license condition: verbatim copies keep the IGO notice;
+        # adapted/translated derivatives must be re-licensed CC BY-NC-SA
+        # (plain) with the WHO/PAHO non-endorsement disclaimer.
+        assert "re-licensed" in note, name
+        assert "non-endorsement" in note, name
