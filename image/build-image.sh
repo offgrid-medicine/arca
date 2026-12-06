@@ -5,9 +5,9 @@
 #
 # Usage: build-image.sh <content-dir> <out-img>
 #   <content-dir> is the content pipeline's output directory and must contain:
-#     formulary.db                        (pipeline db-build stage)
-#     zims/wikipedia_en_medicine_*.zim    (pipeline fetch-zim stage)
-#     zims/wikipedia_es_medicine_*.zim    (pipeline fetch-zim stage)
+#     formulary.db       (pipeline db-build stage)
+#     zims/*.zim         (pipeline fetch-zim + zims stages: Wikipedia medicine
+#                         EN/ES plus the wave-1 OpenStax/WHO/public-health ZIMs)
 #   A library.xml in the content dir is NOT used: the kiwix catalog is
 #   rebuilt inside the image so its paths point at /opt/compendium/zims.
 #
@@ -41,8 +41,8 @@ KIWIX_TOOLS_SHA256="a9898fc5363437327350db669bbc03dcc7ecfd498dae727d7184bebe7701
 # --- End pins ---------------------------------------------------------------
 
 # How much to grow the image file before mounting. Stock Pi OS Lite leaves
-# only ~1.2-1.5 GB free in the rootfs; the pilot content payload (~2.2 GiB
-# of ZIMs) plus the venv and apt packages needs ~3 GB more, so 8G leaves
+# only ~1.2-1.5 GB free in the rootfs; the wave-1 content payload (~3.4 GiB
+# of ZIMs) plus the venv and apt packages needs ~4.5 GB more, so 8G leaves
 # comfortable headroom for logs and future content.
 IMAGE_GROW_SIZE="8G"
 
@@ -313,10 +313,11 @@ install_content() {
     sudo install -m 0644 "${CONTENT_DIR}/formulary.db" \
         "${ROOTFS_MNT}${APP_DIR}/formulary.db"
 
-    # The pipeline writes ZIMs to <content-dir>/zims/ (runbook §1).
+    # The pipeline writes ZIMs to <content-dir>/zims/ (runbook §1). Copy
+    # every ZIM there — Wikipedia, OpenStax, WHO, public health — the same
+    # glob preflight and the Hesperian gate already scan.
     local zim
-    for zim in "${CONTENT_DIR}"/zims/wikipedia_en_medicine_*.zim \
-               "${CONTENT_DIR}"/zims/wikipedia_es_medicine_*.zim; do
+    for zim in "${CONTENT_DIR}"/zims/*.zim; do
         log "  + ${zim##*/}"
         sudo install -m 0644 "${zim}" "${ROOTFS_MNT}${APP_DIR}/zims/"
     done
