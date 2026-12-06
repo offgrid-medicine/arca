@@ -5,7 +5,7 @@ from pathlib import Path
 
 import uvicorn
 
-from compendium.web.app import create_app, zim_names_from_dir
+from compendium.web.app import create_app, zim_metadata_from_dir, zim_names_from_dir
 
 
 def main() -> None:
@@ -19,11 +19,18 @@ def main() -> None:
         type=Path,
         default=None,
         help="directory of servable *.zim files; hub cards link only to "
-        "these (no kiwix links when omitted)",
+        "these (no kiwix links when omitted). A zims.json catalog written "
+        "by the pipeline supplies titles and language markers.",
     )
     args = parser.parse_args()
     zim_names = zim_names_from_dir(args.zims_dir) if args.zims_dir else None
-    app = create_app(args.db, kiwix_base_url=args.kiwix_base_url, zim_names=zim_names)
+    zim_meta = zim_metadata_from_dir(args.zims_dir) if args.zims_dir else None
+    app = create_app(
+        args.db,
+        kiwix_base_url=args.kiwix_base_url,
+        zim_names=zim_names,
+        zim_meta=zim_meta,
+    )
     uvicorn.run(app, host=args.host, port=args.port)
 
 

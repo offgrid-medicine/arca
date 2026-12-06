@@ -180,6 +180,11 @@ install_content() {
         log "  + $(basename "${zim}")"
         mv -f "${zim}" "${APP_DIR}/zims/"
     done
+    # The zims.json catalog drives the hub's titles/language markers; it
+    # lives next to the ZIMs (the hub's --zims-dir).
+    if [[ -f "${payload}/zims.json" ]]; then
+        mv -f "${payload}/zims.json" "${APP_DIR}/zims/zims.json"
+    fi
     if ! compgen -G "${APP_DIR}/zims/*.zim" >/dev/null; then
         die "no ZIMs in ${APP_DIR}/zims after content install"
     fi

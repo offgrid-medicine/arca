@@ -9,7 +9,7 @@
     <p>{{ tier.description }}</p>
     <ul class="tier-links">
       {% for zim in tier.zim_links %}
-      <li><a href="{{ zim.url }}">{{ zim.name }}</a></li>
+      <li><a href="{{ zim.url }}">{{ zim.title }}</a>{% if zim.marker %} <span class="lang-marker">{{ zim.marker }}</span>{% endif %}</li>
       {% endfor %}
       <li><a href="{{ formulary_url }}">{{ t('card_formulary_link') }}</a></li>
     </ul>

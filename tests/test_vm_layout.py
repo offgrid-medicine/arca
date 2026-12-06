@@ -242,6 +242,10 @@ def test_provision_vm_script_syntax_strict_mode_and_args():
         "formulary.db must be in the unconditional scp payload"
     )
 
+    # The zims.json catalog (hub titles + language markers) is tiny and
+    # must always be refreshed so hub metadata never goes stale.
+    assert "zims.json" in text
+
 
 def test_provision_vm_gates_on_cloud_init_before_installing():
     text = PROVISION_VM.read_text(encoding="utf-8")
@@ -293,6 +297,10 @@ def test_install_in_guest_syntax_strict_mode_idempotent():
     # Re-runs must tolerate content already installed by a previous run
     # (provision-vm.sh skips re-copying it): payload-or-installed fallback.
     assert "already installed" in text
+
+    # The zims.json catalog (hub titles + language markers) is installed
+    # next to the ZIMs so the hub's --zims-dir picks it up.
+    assert "zims.json" in text
 
 
 def test_install_in_guest_kiwix_x86_pin_matches_build_vm():

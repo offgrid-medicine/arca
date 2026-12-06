@@ -126,6 +126,12 @@ a {
   border: 1px solid var(--warn-border);
 }
 
+.lang-marker {
+  font-size: 0.85rem;
+  color: #856404;
+  white-space: nowrap;
+}
+
 .trained-warning {
   background: var(--warn-bg);
   border: 2px solid var(--warn-border);

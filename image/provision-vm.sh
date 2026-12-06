@@ -174,6 +174,12 @@ copy_payload() {
     for zim in "${CONTENT_DIR}"/zims/*.zim; do
         copy_if_changed "${zim}" "/opt/compendium/zims/$(basename "${zim}")"
     done
+    # The zims.json catalog (hub titles + language markers) is tiny: always
+    # refresh so hub metadata tracks the content set.
+    if [[ -f "${CONTENT_DIR}/zims/zims.json" ]]; then
+        scp "${SCP_OPTS[@]}" "${CONTENT_DIR}/zims/zims.json" \
+            "${SSH_TARGET}:${GUEST_STAGE}/"
+    fi
     # Small files: always refresh so edits to units/installer take effect.
     scp "${SCP_OPTS[@]}" \
         "${SCRIPT_DIR}/vm/install-in-guest.sh" \

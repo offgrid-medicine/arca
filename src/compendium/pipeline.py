@@ -43,9 +43,11 @@ BUDGET_GB = 64.0
 # see the manifest.yaml header): <prefix>_<slug>_<lang>_<edition>.zim.
 ZIM_EDITION = "2026-12"
 
-# Human titles for pipeline-built ZIMs; unknown sources fall back to the
-# manifest source name.
+# Human titles for pipeline-built ZIMs and the zims.json catalog; unknown
+# sources fall back to the manifest source name.
 ZIM_TITLES = {
+    "wikipedia-en-medicine": "Wikipedia Medicine (English)",
+    "wikipedia-es-medicine": "Wikipedia Medicina (español)",
     "openstax-anatomy-physiology": "OpenStax Anatomy and Physiology 2e",
     "openstax-microbiology": "OpenStax Microbiology",
     "openstax-biology-2e": "OpenStax Biology 2e",
@@ -192,7 +194,9 @@ def _fetch_eml_page(gate: Source, sources_dir: Path, skip_fetch: bool) -> Path:
     return result.path
 
 
-def _download_zims(sources, zims_dir: Path, skip: bool) -> list[FetchResult]:
+def _download_zims(
+    sources, zims_dir: Path, skip: bool
+) -> list[tuple[Source, FetchResult]]:
     zim_sources = [
         s for s in sources if s.fetch_method == "zim-download" and not s.placeholder
     ]
@@ -221,7 +225,7 @@ def _download_zims(sources, zims_dir: Path, skip: bool) -> list[FetchResult]:
                     f"(sha256:{result.sha256[:12]}, {pin_status}, "
                     f"{_human(result.bytes)})",
                 )
-                results.append(result)
+                results.append((source, result))
             else:
                 _log("fetch-zim", f"{source.name}: skipped (--skip-fetch/--skip-zim)")
             continue
@@ -231,7 +235,7 @@ def _download_zims(sources, zims_dir: Path, skip: bool) -> list[FetchResult]:
             f"{source.name} sha256:{result.sha256[:12]} {pin_status} "
             f"-> {result.path} ({_human(result.bytes)})",
         )
-        results.append(result)
+        results.append((source, result))
     return results
 
 
@@ -341,6 +345,8 @@ def _build_source_zims(
                         "path": zim_path,
                         "source": source.name,
                         "sha256": _sha256_file(zim_path),
+                        # hesperian_<anchor>_<lang>.zim
+                        "lang": zim_path.stem.rsplit("_", 1)[-1],
                         "inputs": [],
                     }
                 )
@@ -411,6 +417,7 @@ def _build_source_zims(
                 "path": out_path,
                 "source": source.name,
                 "sha256": _sha256_file(out_path),
+                "lang": source.languages[0],
                 "inputs": results,
             }
         )
@@ -569,7 +576,7 @@ def run_pipeline(args) -> int:
         ),
     }
     cached_suffix = " (cached)" if args.skip_fetch or args.skip_zim else ""
-    for result in zim_results:
+    for _, result in zim_results:
         source_versions[result.path.stem] = f"sha256:{result.sha256}{cached_suffix}"
     for record in built_zims:
         source_versions[record["path"].stem] = f"sha256:{record['sha256']}"
@@ -587,16 +594,36 @@ def run_pipeline(args) -> int:
         f"{len(drugs)} drug rows",
     )
 
+    # --- zim catalog (hub titles + language markers) ---
+    zim_catalog = [
+        {
+            "name": result.path.stem,
+            "title": ZIM_TITLES.get(source.name, source.name),
+            "lang": source.languages[0],
+        }
+        for source, result in zim_results
+    ] + [
+        {
+            "name": record["path"].stem,
+            "title": ZIM_TITLES.get(record["source"], record["source"]),
+            "lang": record["lang"],
+        }
+        for record in built_zims
+    ]
+    zims_json_path = zims_dir / "zims.json"
+    zims_json_path.write_text(json.dumps(zim_catalog, indent=2) + "\n")
+    _log("bundle", f"zim catalog ({len(zim_catalog)} ZIMs) -> {zims_json_path}")
+
     # --- bundle manifest ---
     artifacts = [
         db_path,
-        *[r.path for r in zim_results],
+        *[result.path for _, result in zim_results],
         *[record["path"] for record in built_zims],
     ]
-    digests = {r.path: r.sha256 for r in zim_results}
+    digests = {result.path: result.sha256 for _, result in zim_results}
     digests.update({record["path"]: record["sha256"] for record in built_zims})
     extras: dict[Path, dict] = {}
-    for result in zim_results:
+    for _, result in zim_results:
         extras[result.path] = {
             "provenance": "cached" if result.from_cache else result.served_url
         }

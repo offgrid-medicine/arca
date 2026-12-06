@@ -14,6 +14,7 @@ from compendium.web.app import (
     TRAINED_WARNING_EN,
     TRAINED_WARNING_ES,
     create_app,
+    zim_metadata_from_dir,
     zim_names_from_dir,
 )
 
@@ -200,6 +201,99 @@ def test_zim_names_from_dir(tmp_path):
     (tmp_path / "notes.txt").write_text("not a zim")
     assert zim_names_from_dir(tmp_path) == ["a_bundle", "b_bundle"]
     assert zim_names_from_dir(tmp_path / "missing") == []
+
+
+def test_zim_metadata_from_dir_reads_zims_json(tmp_path):
+    import json
+
+    (tmp_path / "who_guidelines_en_2026-12.zim").write_bytes(b"z")
+    (tmp_path / "zims.json").write_text(
+        json.dumps(
+            [
+                {
+                    "name": "who_guidelines_en_2026-12",
+                    "title": "WHO Guidelines (English)",
+                    "lang": "en",
+                }
+            ]
+        )
+    )
+    meta = zim_metadata_from_dir(tmp_path)
+    assert meta["who_guidelines_en_2026-12"] == {
+        "title": "WHO Guidelines (English)",
+        "lang": "en",
+    }
+    # No zims.json -> empty metadata (hub falls back to slugs).
+    assert zim_metadata_from_dir(tmp_path / "missing") == {}
+
+
+def test_hub_shows_titles_and_english_only_marker(db_path):
+    import json
+
+    zims_dir = db_path.parent / "zims"
+    zims_dir.mkdir()
+    for name in ("who_guidelines_en_2026-12", "who_guidelines_es_2026-12"):
+        (zims_dir / f"{name}.zim").write_bytes(b"z")
+    (zims_dir / "zims.json").write_text(
+        json.dumps(
+            [
+                {
+                    "name": "who_guidelines_en_2026-12",
+                    "title": "WHO Guidelines (English)",
+                    "lang": "en",
+                },
+                {
+                    "name": "who_guidelines_es_2026-12",
+                    "title": "WHO Guidelines (Spanish)",
+                    "lang": "es",
+                },
+            ]
+        )
+    )
+    app = create_app(
+        db_path,
+        kiwix_base_url="http://localhost:8080",
+        zim_names=zim_names_from_dir(zims_dir),
+        zim_meta=zim_metadata_from_dir(zims_dir),
+    )
+    client = TestClient(app)
+
+    def list_item(page_text: str, title: str) -> str:
+        match = re.search(
+            rf"<li><a href=\"[^\"]*\">{re.escape(title)}</a>.*?</li>",
+            page_text,
+            re.DOTALL,
+        )
+        assert match, f"no hub link for {title}"
+        return match.group(0)
+
+    es = client.get("/", params={"lang": "es"}).text
+    # Human titles, not raw slugs, as link text.
+    assert ">WHO Guidelines (English)</a>" in es
+    assert ">who_guidelines_en_2026-12</a>" not in es
+    # The EN-only ZIM carries a visible marker on the Spanish page.
+    assert "(solo en inglés)" in list_item(es, "WHO Guidelines (English)")
+    # The Spanish ZIM gets no marker on the Spanish page.
+    assert "(solo en inglés)" not in list_item(es, "WHO Guidelines (Spanish)")
+
+    en = client.get("/", params={"lang": "en"}).text
+    # English page: the ES ZIM is marked instead.
+    assert "(Spanish only)" in list_item(en, "WHO Guidelines (Spanish)")
+    assert "(English only)" not in list_item(en, "WHO Guidelines (English)")
+
+
+def test_hub_without_zims_json_falls_back_to_slugs(db_path):
+    app = create_app(
+        db_path,
+        kiwix_base_url="http://localhost:8080",
+        zim_names=["who_guidelines_en_2026-12"],
+    )
+    page = TestClient(app).get("/", params={"lang": "es"})
+    # No catalog: the raw slug is the link text, but the language embedded
+    # in the wave-1 filename still drives the English-only marker.
+    assert ">who_guidelines_en_2026-12</a>" in page.text
+    slug_link = page.text.index(">who_guidelines_en_2026-12</a>")
+    assert "(solo en inglés)" in page.text[slug_link : slug_link + 200]
 
 
 def test_search_matches_en_and_es(client):

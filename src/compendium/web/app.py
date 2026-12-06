@@ -80,6 +80,31 @@ def zim_names_from_dir(zims_dir: Path) -> list[str]:
     return sorted(path.stem for path in zims_dir.glob("*.zim"))
 
 
+def zim_metadata_from_dir(zims_dir: Path) -> dict[str, dict]:
+    """ZIM display metadata (title, lang) from the pipeline's ``zims.json``.
+
+    The pipeline writes ``zims.json`` next to the ZIMs it builds/downloads;
+    when it is absent (hand-copied ZIMs, older bundles) the hub falls back
+    to the raw slug and renders no language marker.
+    """
+    zims_dir = Path(zims_dir)
+    catalog = zims_dir / "zims.json"
+    if not catalog.is_file():
+        return {}
+    try:
+        entries = json.loads(catalog.read_text())
+    except (OSError, ValueError):
+        return {}
+    meta = {}
+    for entry in entries if isinstance(entries, list) else []:
+        if isinstance(entry, dict) and isinstance(entry.get("name"), str):
+            meta[entry["name"]] = {
+                "title": entry.get("title") or entry["name"],
+                "lang": entry.get("lang"),
+            }
+    return meta
+
+
 LABEL_SECTION_KEYS = (
     "indications_and_usage",
     "dosage_and_administration",
@@ -152,6 +177,14 @@ STRINGS: dict[str, dict[str, str]] = {
     "card_formulary_link": {
         "en": "Search the formulary",
         "es": "Buscar en el formulario",
+    },
+    "zim_lang_en_only": {
+        "en": "(English only)",
+        "es": "(solo en inglés)",
+    },
+    "zim_lang_es_only": {
+        "en": "(Spanish only)",
+        "es": "(solo en español)",
     },
     "formulary_title": {
         "en": "Formulary search",
@@ -242,12 +275,16 @@ def create_app(
     db_path: Path,
     kiwix_base_url: str = "http://localhost:8080",
     zim_names: list[str] | None = None,
+    zim_meta: dict[str, dict] | None = None,
 ) -> FastAPI:
     app = FastAPI(title="compendium-hub")
     db_path = Path(db_path)
     # Hub cards link only to ZIMs actually present; with no set provided
     # (e.g. --zims-dir not given) no kiwix links are rendered at all.
     zim_names = list(zim_names or [])
+    # Display metadata (human title, language) from the pipeline's
+    # zims.json; ZIMs without an entry render their slug and no marker.
+    zim_meta = dict(zim_meta or {})
     package_dir = Path(__file__).parent
     templates = Jinja2Templates(directory=package_dir / "templates")
     app.mount(
@@ -301,14 +338,37 @@ def create_app(
     def hub(request: Request, lang: str = "en"):
         lang = _clamp_lang(lang)
 
+        def zim_language(name: str) -> str | None:
+            meta = zim_meta.get(name)
+            if meta and meta.get("lang"):
+                return meta["lang"]
+            # Fallback for ZIMs without catalog metadata: the wave-1 naming
+            # convention embeds the language code as an underscore-separated
+            # token (wikipedia_en_medicine_..., who_guidelines_es_...).
+            for part in name.split("_"):
+                if part in LANGS:
+                    return part
+            return None
+
         def zim_links(tier: str) -> list[dict]:
             names = [name for name in zim_names if tier in _tiers_for_zim(name)]
             # ZIMs matching the page language first; the rest stay reachable.
-            names.sort(key=lambda name: (lang not in name.split("_"), name))
-            return [
-                {"name": name, "url": f"{kiwix_base_url}/viewer#{name}"}
-                for name in names
-            ]
+            names.sort(key=lambda name: (zim_language(name) != lang, name))
+            links = []
+            for name in names:
+                zim_lang = zim_language(name)
+                marker = None
+                if zim_lang is not None and zim_lang != lang:
+                    marker = STRINGS.get(f"zim_lang_{zim_lang}_only", {}).get(lang)
+                links.append(
+                    {
+                        "name": name,
+                        "title": zim_meta.get(name, {}).get("title") or name,
+                        "url": f"{kiwix_base_url}/viewer#{name}",
+                        "marker": marker,
+                    }
+                )
+            return links
 
         tiers = [
             {
