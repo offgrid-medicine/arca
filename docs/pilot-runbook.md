@@ -587,11 +587,12 @@ the mirror provably carries the original bytes.
 ## 10. Wave-2 library: coverage, licenses, exclusions, and refresh
 
 Expanded-sources wave 2 (2026-12-05 → 2026-12-06) grew the bundle from
-wave-1's 10 artifacts / 3.35 GiB to **35 artifacts, ~28 GiB** (34 ZIMs +
-formulary.db, plus ~8 GiB of staged lecture videos that are not yet
-served). The source of truth stays `data/bundle-manifest.json`; per-source
-provenance and license evidence live in each source's `license_note` in
-`manifest.yaml`.
+wave-1's 10 artifacts / 3.35 GiB to **147 artifacts, 27.92 GiB** (34 ZIMs
+totaling 19.97 GiB, 112 staged lecture-video files totaling 7.94 GiB, and
+formulary.db), validated against the 64 GB budget by the full pipeline
+run on 2026-12-06. The source of truth stays `data/bundle-manifest.json`;
+per-source provenance and license evidence live in each source's
+`license_note` in `manifest.yaml`.
 
 ### What's new in the library
 
