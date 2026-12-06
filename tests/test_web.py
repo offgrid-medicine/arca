@@ -1,12 +1,19 @@
+import importlib
+import os
 import re
 import sqlite3
+import sys
+from pathlib import Path
 
 import pytest
+import uvicorn
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from compendium.dailymed import LabelDoc
 from compendium.db import build_formulary_db
 from compendium.eml import FormularyDrug
+from compendium.web import __main__ as web_main
 from compendium.web.app import (
     DISCLAIMER_EN,
     DISCLAIMER_ES,
@@ -684,3 +691,193 @@ def test_app_fails_loudly_on_invalid_curriculum(db_path, tmp_path):
             zim_meta=SCHOOL_ZIM_META,
             curriculum_path=path,
         )
+
+
+# --- Dev server: env-driven factory and --reload flag (hub-ux Task 0) -----
+#
+# uvicorn's --reload spawns a fresh interpreter per reload, so the app must
+# be rebuildable from an import string: compendium.web.dev:app reads ARCA_*
+# env vars (exported from the CLI args by __main__'s --reload branch).
+
+DEV_ENV_VARS = ("ARCA_DB", "ARCA_ZIMS_DIR", "ARCA_KIWIX_URL", "ARCA_CURRICULUM")
+
+
+def load_dev_module(monkeypatch, **env):
+    for var in DEV_ENV_VARS:
+        monkeypatch.delenv(var, raising=False)
+    for var, value in env.items():
+        monkeypatch.setenv(var, value)
+    sys.modules.pop("compendium.web.dev", None)
+    return importlib.import_module("compendium.web.dev")
+
+
+def test_dev_factory_requires_arca_db(monkeypatch):
+    monkeypatch.delenv("ARCA_DB", raising=False)
+    sys.modules.pop("compendium.web.dev", None)
+    with pytest.raises(RuntimeError, match="ARCA_DB"):
+        importlib.import_module("compendium.web.dev")
+
+
+def test_dev_factory_builds_app_from_env(
+    monkeypatch, db_path, tmp_path, curriculum_path
+):
+    zims_dir = tmp_path / "zims"
+    zims_dir.mkdir()
+    for name in SCHOOL_ZIMS:
+        (zims_dir / f"{name}.zim").write_bytes(b"z")
+    dev = load_dev_module(
+        monkeypatch,
+        ARCA_DB=str(db_path),
+        ARCA_ZIMS_DIR=str(zims_dir),
+        ARCA_KIWIX_URL="http://127.0.0.1:9999",
+        ARCA_CURRICULUM=str(curriculum_path),
+    )
+    client = TestClient(dev.app)
+
+    page = client.get("/", params={"lang": "en"})
+    assert page.status_code == 200
+    # kiwix links come from ARCA_KIWIX_URL, ZIM set from ARCA_ZIMS_DIR.
+    assert "http://127.0.0.1:9999/viewer#who_training_en_2026-12" in page.text
+    assert "http://127.0.0.1:9999/viewer#who_training_es_2026-12" in page.text
+    # ARCA_DB's formulary answers searches.
+    hits = client.get("/api/drugs", params={"q": "paracetamol", "lang": "en"}).json()
+    assert hits[0]["id"] == ACETAMINOPHEN_ID
+    # ARCA_CURRICULUM loads the schools layer.
+    schools = client.get("/schools", params={"lang": "en"})
+    assert schools.status_code == 200
+    assert "clinical school" in schools.text
+
+
+def test_dev_factory_kiwix_url_defaults_to_localhost(monkeypatch, db_path, tmp_path):
+    zims_dir = tmp_path / "zims"
+    zims_dir.mkdir()
+    (zims_dir / "some_bundle_en_2026-12.zim").write_bytes(b"z")
+    dev = load_dev_module(
+        monkeypatch, ARCA_DB=str(db_path), ARCA_ZIMS_DIR=str(zims_dir)
+    )
+    page = TestClient(dev.app).get("/", params={"lang": "en"})
+    assert page.status_code == 200
+    assert "http://localhost:8080/viewer#some_bundle_en_2026-12" in page.text
+
+
+def run_main(monkeypatch, argv, clear_env=True):
+    """Run compendium.web.__main__.main with uvicorn.run intercepted."""
+    calls = {}
+
+    def fake_run(app, **kwargs):
+        calls["app"] = app
+        calls.update(kwargs)
+
+    if clear_env:
+        for var in DEV_ENV_VARS:
+            monkeypatch.delenv(var, raising=False)
+    monkeypatch.setattr(uvicorn, "run", fake_run)
+    monkeypatch.setattr(sys, "argv", argv)
+    web_main.main()
+    return calls
+
+
+def test_reload_flag_runs_uvicorn_against_dev_import_string(
+    monkeypatch, db_path, tmp_path, curriculum_path
+):
+    import compendium.web.app as web_app
+
+    zims_dir = tmp_path / "zims"
+    zims_dir.mkdir()
+    monkeypatch.chdir(tmp_path)  # no ./curriculum.yaml fallback in play
+    calls = run_main(
+        monkeypatch,
+        [
+            "compendium.web",
+            "--db",
+            str(db_path),
+            "--port",
+            "8090",
+            "--host",
+            "127.0.0.1",
+            "--zims-dir",
+            str(zims_dir),
+            "--kiwix-base-url",
+            "http://127.0.0.1:8080",
+            "--curriculum",
+            str(curriculum_path),
+            "--reload",
+        ],
+    )
+    # uvicorn runs the import string with the reloader watching the web
+    # package (templates/ and static/ included), never an app instance.
+    assert calls["app"] == "compendium.web.dev:app"
+    assert calls["reload"] is True
+    assert calls["host"] == "127.0.0.1"
+    assert calls["port"] == 8090
+    reload_dirs = [Path(d).resolve() for d in calls["reload_dirs"]]
+    assert Path(web_app.__file__).resolve().parent in reload_dirs
+    # uvicorn's reload filter defaults to *.py; templates and CSS must be
+    # watched too.
+    assert "*.html" in calls["reload_includes"]
+    assert "*.css" in calls["reload_includes"]
+    # The CLI args reach the reload subprocess as ARCA_* env vars.
+    assert os.environ["ARCA_DB"] == str(db_path)
+    assert os.environ["ARCA_ZIMS_DIR"] == str(zims_dir)
+    assert os.environ["ARCA_KIWIX_URL"] == "http://127.0.0.1:8080"
+    assert os.environ["ARCA_CURRICULUM"] == str(curriculum_path)
+
+
+def test_reload_flag_exports_default_curriculum_when_present(
+    monkeypatch, db_path, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "curriculum.yaml").write_text("schools: []\n")
+    run_main(monkeypatch, ["compendium.web", "--db", str(db_path), "--reload"])
+    assert os.environ["ARCA_CURRICULUM"] == "curriculum.yaml"
+    assert "ARCA_ZIMS_DIR" not in os.environ
+
+
+def test_db_falls_back_to_arca_db_env_var(monkeypatch, db_path, tmp_path):
+    # The runbook's dev line sets ARCA_DB in the environment instead of
+    # passing --db.
+    monkeypatch.chdir(tmp_path)
+    for var in DEV_ENV_VARS:
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("ARCA_DB", str(db_path))
+    calls = run_main(
+        monkeypatch,
+        ["compendium.web", "--reload", "--port", "8090"],
+        clear_env=False,
+    )
+    assert calls["app"] == "compendium.web.dev:app"
+    assert os.environ["ARCA_DB"] == str(db_path)
+
+
+def test_missing_db_and_env_is_a_cli_error(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["compendium.web", "--reload"])
+    for var in DEV_ENV_VARS:
+        monkeypatch.delenv(var, raising=False)
+    with pytest.raises(SystemExit):
+        web_main.main()
+
+
+def test_without_reload_behavior_is_unchanged(monkeypatch, db_path, tmp_path):
+    monkeypatch.chdir(tmp_path)  # no ./curriculum.yaml fallback in play
+    calls = run_main(
+        monkeypatch,
+        [
+            "compendium.web",
+            "--db",
+            str(db_path),
+            "--port",
+            "8081",
+            "--host",
+            "127.0.0.1",
+        ],
+    )
+    # The app is built in-process and passed to uvicorn directly — no
+    # import string, no reloader, no env mutation.
+    assert isinstance(calls["app"], FastAPI)
+    assert calls["host"] == "127.0.0.1"
+    assert calls["port"] == 8081
+    assert "reload" not in calls
+    assert "reload_dirs" not in calls
+    for var in DEV_ENV_VARS:
+        assert var not in os.environ

@@ -998,3 +998,32 @@ in, the timer (or a manual `arca-update.service` start) fills the
 appliance over the internet on first boot. Note the bare-appliance
 caveat in §11: apply installs ZIMs only — `formulary.db` requires a
 pre-sourced image.
+
+## 13. Hub UX development: live-reload dev server
+
+For iterating on the hub's templates and CSS against real content, run
+the dev server with `--reload` (or just `just dev`, which is the same
+command):
+
+```bash
+ARCA_DB=data/formulary.db uv run python -m compendium.web --reload \
+    --port 8090 --zims-dir data/zims \
+    --kiwix-base-url http://127.0.0.1:8080
+```
+
+This serves the hub on `http://127.0.0.1:8090` against the worktree's
+built content (`data/formulary.db`, `data/zims/`, and `./curriculum.yaml`
+when present) with the preview VM's kiwix (§8) as the encyclopedia
+upstream, so every hub link lands on real articles.
+
+`--reload` runs uvicorn against the `compendium.web.dev:app` import
+string instead of an in-process app: uvicorn's reloader spawns a fresh
+interpreter per reload, so `__main__` first exports the CLI args as
+`ARCA_DB` / `ARCA_ZIMS_DIR` / `ARCA_KIWIX_URL` / `ARCA_CURRICULUM`
+(`ARCA_DB` is required — the factory refuses to import without it) and
+`compendium.web.dev` rebuilds the app from those variables each time.
+The reloader watches the whole web package directory, templates and CSS
+included, so editing a template string or a stylesheet restarts the
+server sub-second — save, refresh, see the change. Without `--reload`
+the behavior is unchanged: the app is built in-process, exactly as on
+the appliance.

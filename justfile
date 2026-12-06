@@ -33,12 +33,12 @@ pipeline-offline:
 
 # --- hub ---
 
-# Dev hub on :8090 against worktree data/ + the VM's kiwix upstream
-# (live-reload --reload flag arrives with the hub-ux wave, Task 0)
+# Dev hub on :8090 with live reload, against worktree data/ + the VM's
+# kiwix upstream (template/CSS edits restart the server sub-second)
 dev:
     uv run python -m compendium.web --db data/formulary.db --port 8090 \
         --host 127.0.0.1 --zims-dir data/zims \
-        --kiwix-base-url http://127.0.0.1:8080
+        --kiwix-base-url http://127.0.0.1:8080 --reload
 
 # --- VM appliance ---
 
