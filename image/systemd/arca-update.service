@@ -1,0 +1,19 @@
+[Unit]
+Description=ARCA content update: install newer catalog ZIMs (skips quietly when offline)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=compendium
+Group=compendium
+# Same interpreter/venv as compendium-hub.service. The updater's inputs are
+# the appliance paths: the license-gated manifest + licenses map and the
+# installed ZIM directory all live under /opt/compendium (the argparse
+# defaults are dev-tree relative and would not resolve here).
+ExecStart=/opt/compendium/venv/bin/python -m compendium.updates apply --if-online --manifest /opt/compendium/manifest.yaml --licenses /opt/compendium/licenses.yaml --zims-dir /opt/compendium/zims --state /opt/compendium/updates-state.json
+# Multi-GB downloads and sha256 passes must never starve the hub or
+# kiwix-serve.
+Nice=19
+IOSchedulingClass=idle
+NoNewPrivileges=true

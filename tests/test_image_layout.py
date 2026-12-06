@@ -23,6 +23,9 @@ IMAGE_DIR = REPO_ROOT / "image"
 BUILD_SCRIPT = IMAGE_DIR / "build-image.sh"
 HUB_UNIT = IMAGE_DIR / "compendium-hub.service"
 KIWIX_UNIT = IMAGE_DIR / "kiwix-serve.service"
+UPDATE_SERVICE = IMAGE_DIR / "systemd" / "arca-update.service"
+UPDATE_TIMER = IMAGE_DIR / "systemd" / "arca-update.timer"
+POLKIT_RULE = IMAGE_DIR / "polkit" / "50-arca-update.rules"
 SMOKE_TEST = IMAGE_DIR / "smoke-test.sh"
 README = IMAGE_DIR / "README.md"
 
@@ -219,6 +222,85 @@ def test_units_reference_existing_scripts_and_paths():
     # actually exist in image/.
     assert "compendium-hub.service" in build
     assert "kiwix-serve.service" in build
+
+
+# --- Update timer (sources-wave3 Task 8) ------------------------------------
+
+
+def test_update_service_runs_the_updater_unprivileged():
+    assert UPDATE_SERVICE.is_file(), f"missing {UPDATE_SERVICE.relative_to(REPO_ROOT)}"
+    service = UPDATE_SERVICE.read_text(encoding="utf-8")
+
+    assert "Type=oneshot" in service
+    exec_start = unit_exec_start(service)
+    # Same interpreter/venv as the hub unit, running Task 7's updater.
+    assert exec_start.startswith(VENV_PYTHON)
+    assert "-m compendium.updates apply --if-online" in exec_start
+
+    # The updater's inputs are the appliance paths, not the dev-tree
+    # argparse defaults (manifest.yaml / data/zims are repo-relative).
+    assert f"--manifest {APP_DIR}/manifest.yaml" in exec_start
+    assert f"--licenses {APP_DIR}/licenses.yaml" in exec_start
+    assert f"--zims-dir {APP_DIR}/zims" in exec_start
+    assert f"--state {APP_DIR}/updates-state.json" in exec_start
+
+    # Same unprivileged user as the hub unit; multi-GB downloads and
+    # sha256 passes must never starve the hub or kiwix-serve.
+    assert "User=compendium" in service
+    assert "Nice=19" in service
+    assert "IOSchedulingClass=idle" in service
+
+
+def test_update_timer_is_daily_randomized_and_persistent():
+    assert UPDATE_TIMER.is_file(), f"missing {UPDATE_TIMER.relative_to(REPO_ROOT)}"
+    timer = UPDATE_TIMER.read_text(encoding="utf-8")
+
+    assert "OnCalendar=daily" in timer
+    assert "RandomizedDelaySec=2h" in timer
+    # Persistent: an appliance that was off at the scheduled time catches
+    # up on the next boot.
+    assert "Persistent=true" in timer
+    assert "WantedBy=timers.target" in timer
+
+
+def test_build_script_installs_and_enables_the_update_timer():
+    text = BUILD_SCRIPT.read_text(encoding="utf-8")
+    body = text.split("install_units()", 1)[1].split("\n}", 1)[0]
+
+    assert "arca-update.service" in body
+    assert "arca-update.timer" in body
+    # Enabled the same way as the existing units (no dbus in the chroot):
+    # a symlink into the timer target's .wants directory.
+    assert "timers.target.wants" in body
+
+    # The updater runs unprivileged; its post-swap smoke check restarts
+    # kiwix-serve via systemctl, which needs the scoped polkit rule and
+    # the polkit daemon in the image.
+    assert "50-arca-update.rules" in body
+    assert "polkit-1/rules.d" in body
+    packages = text.split("install_packages()", 1)[1].split("\n}", 1)[0]
+    assert "polkitd" in packages, (
+        "install_packages must install polkitd so the update service's "
+        "kiwix-serve restart can be authorized"
+    )
+
+
+def test_build_script_ships_the_updater_manifest_and_licenses():
+    # `compendium.updates apply --manifest /opt/compendium/manifest.yaml`
+    # fails without the license-gated manifest + licenses map on the
+    # appliance; the image must carry them next to formulary.db.
+    text = BUILD_SCRIPT.read_text(encoding="utf-8")
+    body = text.split("install_content()", 1)[1].split("\n}", 1)[0]
+    assert re.search(
+        r'install -m 0644 "\$\{REPO_ROOT\}/manifest\.yaml"\s*\\\s*'
+        r'"\$\{ROOTFS_MNT\}\$\{APP_DIR\}/manifest\.yaml"',
+        body,
+    ), "install_content must install manifest.yaml into the image"
+    assert re.search(
+        r'install -m 0644 "\$\{REPO_ROOT\}/licenses\.yaml"\s*\\\s*'
+        r'"\$\{ROOTFS_MNT\}\$\{APP_DIR\}/licenses\.yaml"',
+        body,
+    ), "install_content must install licenses.yaml into the image"
 
 
 def test_smoke_test_script_is_executable_and_checks_all_services():

@@ -29,6 +29,9 @@ INSTALL_IN_GUEST = IMAGE_DIR / "vm" / "install-in-guest.sh"
 SMOKE_TEST = IMAGE_DIR / "smoke-test.sh"
 HUB_UNIT = IMAGE_DIR / "compendium-hub.service"
 KIWIX_UNIT = IMAGE_DIR / "kiwix-serve.service"
+UPDATE_SERVICE = IMAGE_DIR / "systemd" / "arca-update.service"
+UPDATE_TIMER = IMAGE_DIR / "systemd" / "arca-update.timer"
+POLKIT_RULE = IMAGE_DIR / "polkit" / "50-arca-update.rules"
 USER_DATA_TMPL = IMAGE_DIR / "vm" / "user-data.tmpl"
 META_DATA_TMPL = IMAGE_DIR / "vm" / "meta-data.tmpl"
 
@@ -417,6 +420,74 @@ def test_reprovision_prunes_stale_guest_zims():
         "stale-ZIM prune must run before the library.xml rebuild"
     )
     assert "rm -f" in content_fn[prune_at:catalog_at]
+
+
+# --- Update timer (sources-wave3 Task 8) ------------------------------------
+
+
+def test_provision_vm_ships_update_units_and_updater_inputs():
+    for path in (UPDATE_SERVICE, UPDATE_TIMER, POLKIT_RULE):
+        assert path.is_file(), f"missing {path.relative_to(REPO_ROOT)}"
+
+    text = PROVISION_VM.read_text(encoding="utf-8")
+    # The payload must carry the timer units, the polkit rule, and the
+    # updater's license-gated inputs (manifest + licenses map).
+    for name in (
+        "arca-update.service",
+        "arca-update.timer",
+        "50-arca-update.rules",
+        "manifest.yaml",
+        "licenses.yaml",
+    ):
+        assert name in text, f"provision-vm.sh does not push {name}"
+
+
+def test_install_in_guest_installs_and_enables_the_update_timer():
+    text = INSTALL_IN_GUEST.read_text(encoding="utf-8")
+    units_fn = text.split("install_units()", 1)[1].split("\n}", 1)[0]
+
+    # Both units are installed and the TIMER is enabled (the service is
+    # pulled in by the timer, never enabled on its own).
+    assert "arca-update.service" in units_fn
+    assert "arca-update.timer" in units_fn
+    assert re.search(r"systemctl enable[^|&\n]*arca-update\.timer", units_fn), (
+        "install_units must enable arca-update.timer"
+    )
+    # The timer is started so a long-running guest picks it up without a
+    # reboot (same reasoning as the restart of the service units).
+    assert re.search(r"systemctl (restart|start)[^|&\n]*arca-update\.timer", units_fn)
+
+    # The updater runs unprivileged; its post-swap smoke check restarts
+    # kiwix-serve via systemctl, which needs the scoped polkit rule and
+    # the polkit daemon in the guest.
+    assert "50-arca-update.rules" in units_fn
+    assert "/etc/polkit-1/rules.d" in units_fn
+    assert "polkitd" in text, (
+        "install_packages must install polkitd so the update service's "
+        "kiwix-serve restart can be authorized"
+    )
+
+
+def test_install_in_guest_installs_the_updater_manifest_and_licenses():
+    # `compendium.updates apply --manifest /opt/compendium/manifest.yaml`
+    # fails without the license-gated manifest + licenses map in the
+    # guest; the installer must place them under APP_DIR.
+    text = INSTALL_IN_GUEST.read_text(encoding="utf-8")
+    content_fn = text.split("install_content()", 1)[1].split("\n}", 1)[0]
+    assert "manifest.yaml" in content_fn
+    assert "licenses.yaml" in content_fn
+
+
+def test_update_polkit_rule_scopes_the_restart_to_kiwix_serve():
+    # The update service runs as the unprivileged compendium user; the
+    # rule must authorize exactly `systemctl restart kiwix-serve` and
+    # nothing broader.
+    rule = POLKIT_RULE.read_text(encoding="utf-8")
+    assert "org.freedesktop.systemd1.manage-units" in rule
+    assert "kiwix-serve.service" in rule
+    assert "compendium" in rule
+    assert "restart" in rule
+    assert "Result.YES" in rule
 
 
 # --- Task 3: operator docs ----------------------------------------------------

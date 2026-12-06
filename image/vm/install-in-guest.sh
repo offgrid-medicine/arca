@@ -12,6 +12,9 @@
 #                                               who_guidelines_*, publichealth_*)
 #     kiwix-tools_linux-x86_64-3.8.2.tar.gz    (sha256-verified by build-vm.sh)
 #     compendium-hub.service, kiwix-serve.service
+#     arca-update.service, arca-update.timer   (daily content-update timer)
+#     50-arca-update.rules                     (polkit: updater may restart kiwix-serve)
+#     manifest.yaml, licenses.yaml             (updater inputs, gate-controlled)
 #
 # Debian 12 ships Python 3.11 but the compendium wheel requires >=3.12, so
 # the venv uses a uv-managed CPython 3.12 under /opt/compendium/python (uv
@@ -60,7 +63,9 @@ preflight() {
     local payload="$1"
     [[ -d "${payload}" ]] || die "payload dir not found: ${payload}"
     local missing=0 f
-    for f in compendium-hub.service kiwix-serve.service; do
+    for f in compendium-hub.service kiwix-serve.service \
+        arca-update.service arca-update.timer 50-arca-update.rules \
+        manifest.yaml licenses.yaml; do
         if [[ ! -f "${payload}/${f}" ]]; then
             echo "preflight: missing payload file: ${f}" >&2
             missing=1
@@ -90,10 +95,13 @@ preflight() {
 }
 
 install_packages() {
-    log "installing apt packages (curl, ca-certificates)"
+    # polkitd: arca-update.service runs unprivileged, and its post-swap
+    # smoke check restarts kiwix-serve via systemctl — authorized by the
+    # scoped polkit rule installed alongside the units.
+    log "installing apt packages (curl, ca-certificates, polkitd)"
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
-    apt-get install -y -qq curl ca-certificates
+    apt-get install -y -qq curl ca-certificates polkitd
 }
 
 install_kiwix() {
@@ -179,6 +187,16 @@ install_content() {
     else
         log "  = curriculum.yaml (already installed)"
     fi
+    # The updater's inputs (license-gated manifest + licenses map): tiny,
+    # always refreshed so a re-provision converges them like the curriculum.
+    local input
+    for input in manifest.yaml licenses.yaml; do
+        if [[ -f "${payload}/${input}" ]]; then
+            mv -f "${payload}/${input}" "${APP_DIR}/${input}"
+        else
+            log "  = ${input} (already installed)"
+        fi
+    done
     local zim
     for zim in "${payload}"/*.zim; do
         # unmatched glob = no ZIMs in payload (already installed): skip
@@ -221,7 +239,16 @@ install_units() {
     local payload="$1"
     log "installing systemd units (Pi units verbatim + VM drop-in)"
     install -m 0644 "${payload}/kiwix-serve.service" \
-        "${payload}/compendium-hub.service" /etc/systemd/system/
+        "${payload}/compendium-hub.service" \
+        "${payload}/arca-update.service" \
+        "${payload}/arca-update.timer" /etc/systemd/system/
+
+    # The updater runs unprivileged; its post-swap smoke check restarts
+    # kiwix-serve via systemctl, authorized by this scoped polkit rule
+    # (polkitd is installed in install_packages; it watches rules.d, so
+    # no restart is needed).
+    install -m 0644 -D "${payload}/50-arca-update.rules" \
+        /etc/polkit-1/rules.d/50-arca-update.rules
 
     # VM reconciliation: the hub's kiwix links must resolve from the
     # operator's browser on the HOST (via the 8080 forward), not from a LAN
@@ -234,15 +261,16 @@ Environment=COMPENDIUM_HOST=localhost
 EOF
 
     systemctl daemon-reload
-    systemctl enable kiwix-serve.service compendium-hub.service
-    # restart (not just start) so re-provisioning picks up the new install
-    systemctl restart kiwix-serve.service compendium-hub.service
+    systemctl enable kiwix-serve.service compendium-hub.service arca-update.timer
+    # restart (not just start) so re-provisioning picks up the new install;
+    # restarting the timer re-arms it without rebooting a long-running guest
+    systemctl restart kiwix-serve.service compendium-hub.service arca-update.timer
 }
 
 cleanup() {
     local payload="$1"
     # Content was moved out; what remains is the wheel, the kiwix tarball,
-    # and the units — safe to drop.
+    # and the units/rule — safe to drop.
     rm -rf "${payload}" "${WORK_DIR}"
 }
 

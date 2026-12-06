@@ -192,11 +192,17 @@ copy_payload() {
     scp "${SCP_OPTS[@]}" "${expected_list}" \
         "${SSH_TARGET}:${GUEST_STAGE}/zims.expected"
     rm -f "${expected_list}"
-    # Small files: always refresh so edits to units/installer take effect.
+    # Small files: always refresh so edits to units/installer and the
+    # updater's license-gated inputs (manifest + licenses map) take effect.
     scp "${SCP_OPTS[@]}" \
         "${SCRIPT_DIR}/vm/install-in-guest.sh" \
         "${SCRIPT_DIR}/compendium-hub.service" \
         "${SCRIPT_DIR}/kiwix-serve.service" \
+        "${SCRIPT_DIR}/systemd/arca-update.service" \
+        "${SCRIPT_DIR}/systemd/arca-update.timer" \
+        "${SCRIPT_DIR}/polkit/50-arca-update.rules" \
+        "${REPO_ROOT}/manifest.yaml" \
+        "${REPO_ROOT}/licenses.yaml" \
         "${SSH_TARGET}:${GUEST_STAGE}/"
 }
 

@@ -1,0 +1,12 @@
+// arca-update.service runs the updater as the unprivileged `compendium`
+// user; its post-swap smoke check restarts kiwix-serve via systemctl
+// (src/compendium/updates.py _default_smoke). Authorize exactly that
+// restart and nothing broader.
+polkit.addRule(function (action, subject) {
+    if (action.id === "org.freedesktop.systemd1.manage-units" &&
+        subject.user === "compendium" &&
+        action.lookup("unit") === "kiwix-serve.service" &&
+        action.lookup("verb") === "restart") {
+        return polkit.Result.YES;
+    }
+});

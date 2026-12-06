@@ -15,7 +15,7 @@
 # content does not fit the stock rootfs), loop-mounts it, installs
 # kiwix-serve (official arm64 release binary), this repo's wheel (into a venv
 # inside the image, via qemu chroot), and the content, then enables the two
-# systemd units. No pi-gen; direct image modification only.
+# service units plus the daily arca-update.timer. No pi-gen; direct image modification only.
 #
 # Runs on an x86_64 or arm64 Linux build host WITH internet; the finished
 # appliance needs none.
@@ -291,9 +291,9 @@ install_packages() {
     in_chroot /usr/local/bin/kiwix-serve --version || die \
         "kiwix-serve --version failed inside the arm64 chroot; the installed binary does not run"
 
-    log "installing python3-venv and avahi-daemon in the image"
+    log "installing python3-venv, avahi-daemon and polkitd in the image"
     in_chroot apt-get update -qq
-    in_chroot apt-get install -y -qq python3-venv avahi-daemon
+    in_chroot apt-get install -y -qq python3-venv avahi-daemon polkitd
 
     log "creating service user '${APP_USER}'"
     in_chroot useradd --system --home-dir "${APP_DIR}" --shell /usr/sbin/nologin "${APP_USER}"
@@ -317,6 +317,13 @@ install_content() {
     # pipeline output: ship the repo's copy alongside formulary.db.
     sudo install -m 0644 "${REPO_ROOT}/curriculum.yaml" \
         "${ROOTFS_MNT}${APP_DIR}/curriculum.yaml"
+
+    # The updater's inputs (arca-update.timer): the license-gated source
+    # manifest and licenses map, read by `compendium.updates apply`.
+    sudo install -m 0644 "${REPO_ROOT}/manifest.yaml" \
+        "${ROOTFS_MNT}${APP_DIR}/manifest.yaml"
+    sudo install -m 0644 "${REPO_ROOT}/licenses.yaml" \
+        "${ROOTFS_MNT}${APP_DIR}/licenses.yaml"
 
     # The pipeline writes ZIMs to <content-dir>/zims/ (runbook §1). Copy
     # every ZIM there — Wikipedia, OpenStax, WHO, public health — the same
@@ -351,12 +358,22 @@ install_units() {
     log "installing systemd units"
     sudo install -m 0644 "${SCRIPT_DIR}/kiwix-serve.service" \
         "${SCRIPT_DIR}/compendium-hub.service" \
+        "${SCRIPT_DIR}/systemd/arca-update.service" \
+        "${SCRIPT_DIR}/systemd/arca-update.timer" \
         "${ROOTFS_MNT}/etc/systemd/system/"
-    # Enable without dbus: link into multi-user.target.wants.
+    # The updater runs unprivileged; its post-swap smoke check restarts
+    # kiwix-serve via systemctl, authorized by this scoped polkit rule
+    # (polkitd itself is installed in install_packages).
+    sudo install -m 0644 -D "${SCRIPT_DIR}/polkit/50-arca-update.rules" \
+        "${ROOTFS_MNT}/etc/polkit-1/rules.d/50-arca-update.rules"
+    # Enable without dbus: link into the targets' .wants.
     local wants="${ROOTFS_MNT}/etc/systemd/system/multi-user.target.wants"
     sudo mkdir -p "${wants}"
     sudo ln -sf /etc/systemd/system/kiwix-serve.service "${wants}/kiwix-serve.service"
     sudo ln -sf /etc/systemd/system/compendium-hub.service "${wants}/compendium-hub.service"
+    local timers="${ROOTFS_MNT}/etc/systemd/system/timers.target.wants"
+    sudo mkdir -p "${timers}"
+    sudo ln -sf /etc/systemd/system/arca-update.timer "${timers}/arca-update.timer"
 }
 
 unmount_image() {

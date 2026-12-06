@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily ARCA content update check (opportunistic; --if-online skips offline days)
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=2h
+# An appliance that was off at the scheduled time catches up on the next boot.
+Persistent=true
+
+[Install]
+WantedBy=timers.target
