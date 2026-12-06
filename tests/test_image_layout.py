@@ -86,8 +86,8 @@ def test_build_script_grows_the_image_before_mounting():
     # image file, root partition, and filesystem are grown before mount.
     text = BUILD_SCRIPT.read_text(encoding="utf-8")
 
-    assert re.search(r'^IMAGE_GROW_SIZE="\d+G"', text, re.MULTILINE), (
-        "image growth must be a variable with a size like 8G"
+    assert re.search(r'^IMAGE_GROW_SIZE="40G"', text, re.MULTILINE), (
+        "image growth must be 40G — headroom for the wave-2 content payload"
     )
     assert "truncate -s" in text
     assert re.search(r"parted .*resizepart 2", text), (
@@ -271,3 +271,32 @@ def test_no_hesperian_references_in_image_assets():
     assert "hesperian" in build and "refusing to ship" in build, (
         "build-image.sh lost its Hesperian license-gate guard"
     )
+
+
+def test_build_script_installs_the_schools_curriculum():
+    # The Pi image must ship curriculum.yaml next to formulary.db so the
+    # hub's schools layer works on the appliance (same gap as the VM path,
+    # found by wave-2 Task 8 live validation). Pin the install line itself
+    # (as the VM-side layout test does), not just the filename — a comment
+    # must not satisfy this assertion.
+    text = BUILD_SCRIPT.read_text(encoding="utf-8")
+    body = text.split("install_content()", 1)[1].split("\n}", 1)[0]
+    assert re.search(
+        r'install -m 0644 "\$\{REPO_ROOT\}/curriculum\.yaml"\s*\\\s*'
+        r'"\$\{ROOTFS_MNT\}\$\{APP_DIR\}/curriculum\.yaml"',
+        body,
+    ), "install_content must install curriculum.yaml into the image"
+
+
+def test_install_content_ships_the_zims_json_catalog():
+    # The zims.json catalog (hub titles + language markers) is the hub's
+    # metadata source of truth; the VM path installs it next to the ZIMs,
+    # and the Pi image must do the same or the metadata seam is dead on
+    # the primary artifact. Pin the install line, not just the filename.
+    text = BUILD_SCRIPT.read_text(encoding="utf-8")
+    body = text.split("install_content()", 1)[1].split("\n}", 1)[0]
+    assert re.search(
+        r'install -m 0644 "\$\{CONTENT_DIR\}/zims/zims\.json"\s*\\\s*'
+        r'"\$\{ROOTFS_MNT\}\$\{APP_DIR\}/zims/zims\.json"',
+        body,
+    ), "install_content must install zims.json next to the ZIMs"

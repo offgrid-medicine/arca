@@ -9,11 +9,15 @@ browser on the clinic LAN. No internet is needed, ever, after the image
 is built; every page carries a medical disclaimer, and the whole bundle
 is rebuilt from pinned, hash-verified sources.
 
-The wave-1 library is 10 artifacts, 3.35 GiB: the formulary db,
-Wikipedia medicine (EN/ES), three OpenStax textbooks, WHO clinical
-guidelines (EN/ES), the FDA Bad Bug Book, and CDC's Principles of
-Epidemiology — see `docs/pilot-runbook.md` §9 for the full coverage
-report, per-source provenance, and license notes.
+The wave-2 library is 34 ZIMs plus the formulary db (~28 GiB with staged
+lecture videos): the wave-1 core (formulary, Wikipedia medicine EN/ES,
+OpenStax textbooks, WHO guidelines, FDA/CDC references) plus the Kiwix
+catalog wave (Borden military medicine, NHS medicines, MDWiki, Wikibooks,
+WikiVet, TED, and more), bilingual MedlinePlus, the CDC Yellow Book and
+Field Epidemiology Manual, eight MIT OCW courses, WHO/PAHO training
+PDFs, and four bilingual schools curricula — see
+`docs/pilot-runbook.md` §9–§10 for the full coverage report, per-source
+provenance, license conditions, and the considered-and-excluded list.
 
 ## Quickstart
 

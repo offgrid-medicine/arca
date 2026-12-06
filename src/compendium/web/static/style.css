@@ -132,6 +132,37 @@ a {
   white-space: nowrap;
 }
 
+.level-badge {
+  display: inline-block;
+  font-size: 0.8rem;
+  font-weight: bold;
+  border-radius: 4px;
+  padding: 0.1rem 0.45rem;
+  background: var(--accent);
+  color: #fff;
+}
+
+.module {
+  border-top: 1px solid #ccc;
+  padding-top: 0.5rem;
+}
+
+.module-items {
+  padding-left: 1.2rem;
+}
+
+.checklist {
+  background: #f0f0f0;
+  border-left: 4px solid var(--accent);
+  padding: 0.5rem 1rem;
+  margin: 0.5rem 0 1.5rem;
+}
+
+.checklist ul {
+  margin: 0.25rem 0;
+  padding-left: 1.2rem;
+}
+
 .trained-warning {
   background: var(--warn-bg);
   border: 2px solid var(--warn-border);

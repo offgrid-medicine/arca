@@ -86,6 +86,29 @@ ZIM_NAME = "wikipedia_en_medicine_maxi_2026-10.zim"
 ZIM_BYTES = b"fake zim payload for hashing"
 ZIM_SHA256 = hashlib.sha256(ZIM_BYTES).hexdigest()
 
+MEDIA_SLUG = "ocw-test-course"
+MEDIA_MP4 = b"\x00\x00\x00\x18ftypmp42 pipeline media digest fixture"
+MEDIA_SRT = b"1\n00:00:01,000 --> 00:00:02,000\nHello.\n"
+MEDIA_PINS = {
+    "MITX_000F20_lec01_300k.mp4": hashlib.sha256(MEDIA_MP4).hexdigest(),
+    "MITX_000F20_lec01_300k.srt": hashlib.sha256(MEDIA_SRT).hexdigest(),
+}
+
+MEDIA_SOURCE = f"""\
+  - name: {MEDIA_SLUG}-videos
+    payload: video
+    license: cc-by-nc-sa-4.0
+    url: https://archive.org/details/MITX.000F20
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      MITX_000F20_lec01_300k.mp4: "{MEDIA_PINS["MITX_000F20_lec01_300k.mp4"]}"
+      MITX_000F20_lec01_300k.srt: "{MEDIA_PINS["MITX_000F20_lec01_300k.srt"]}"
+"""
+
 
 @pytest.fixture
 def content_dir(tmp_path, monkeypatch):
@@ -194,6 +217,55 @@ def test_offline_run_builds_db_and_bundle_manifest(content_dir, capsys):
         a for a in bundle["artifacts"] if a["path"].endswith("formulary.db")
     )
     assert len(db_entry["sha256"]) == 64
+
+
+def test_bundle_manifest_reuses_media_fetch_digests(content_dir, monkeypatch, capsys):
+    # The media stage already hashed every staged file during fetch; the
+    # bundle stage must reuse those digests (as it does for ZIMs) instead
+    # of re-hashing the staged videos — ~8 GiB of avoidable I/O on a full
+    # run.
+    from compendium import pipeline
+
+    content, manifest_path = content_dir
+    manifest_path.write_text(MANIFEST + MEDIA_SOURCE)
+    staged = content / "media" / MEDIA_SLUG
+    staged.mkdir(parents=True)
+    (staged / "MITX_000F20_lec01_300k.mp4").write_bytes(MEDIA_MP4)
+    (staged / "MITX_000F20_lec01_300k.srt").write_bytes(MEDIA_SRT)
+
+    real_sha256_file = pipeline._sha256_file
+
+    def no_media_rehash(path):
+        if Path(path).suffix in (".mp4", ".srt"):
+            raise AssertionError(f"media artifact re-hashed by bundle stage: {path}")
+        return real_sha256_file(path)
+
+    monkeypatch.setattr(pipeline, "_sha256_file", no_media_rehash)
+
+    # No --skip-zim: the full run must reuse the media digests end-to-end.
+    assert (
+        main(
+            [
+                "--content-dir",
+                str(content),
+                "--manifest",
+                str(manifest_path),
+                "--licenses",
+                str(LICENSES),
+                "--skip-fetch",
+                "--min-eml-entries",
+                "5",
+            ]
+        )
+        == 0
+    )
+
+    bundle = json.loads((content / "bundle-manifest.json").read_text())
+    media_entries = [a for a in bundle["artifacts"] if a.get("kind") == "media"]
+    assert len(media_entries) == 2
+    for name, digest in MEDIA_PINS.items():
+        (entry,) = [a for a in media_entries if a["path"].endswith(name)]
+        assert entry["sha256"] == digest
 
 
 def test_missing_eeml_page_fails_naming_stage(tmp_path, monkeypatch, capsys):
@@ -369,18 +441,25 @@ def test_zims_stage_builds_pdf_zim_and_skips_placeholder(
     assert wiki_entry["sha256"] == ZIM_SHA256
     assert wiki_entry["provenance"] == "cached"
 
-    # The zim catalog (zims.json) maps every servable ZIM to a human title
-    # and language for the hub; raw slugs never reach the page.
+    # The zim catalog (zims.json schema v2) maps every servable ZIM to a
+    # human title, language, audience tiers, source, and license name for
+    # the hub; raw slugs never reach the page.
     catalog = json.loads((content / "zims" / "zims.json").read_text())
     by_name = {entry["name"]: entry for entry in catalog}
     assert by_name["openstax_microbiology_en_2026-12"] == {
         "name": "openstax_microbiology_en_2026-12",
         "title": "OpenStax Microbiology",
         "lang": "en",
+        "tiers": [2, 3],
+        "source": "openstax-microbiology",
+        "license_name": "CC BY-NC-SA 4.0",
     }
     wiki = by_name[Path(ZIM_NAME).stem]
-    assert wiki["title"] != Path(ZIM_NAME).stem
+    assert wiki["title"] == "Wikipedia Medicine (English)"
     assert wiki["lang"] == "en"
+    assert wiki["tiers"] == [0, 1, 2, 3, 4]
+    assert wiki["source"] == "wikipedia-en-medicine"
+    assert wiki["license_name"] == "CC BY-SA 4.0"
 
 
 def test_zims_stage_skip_zim_stages_nothing_builds_nothing(pdf_content_dir, capsys):
@@ -390,6 +469,39 @@ def test_zims_stage_skip_zim_stages_nothing_builds_nothing(pdf_content_dir, caps
     assert not list((content / "zims").glob("openstax_*.zim"))
     bundle = json.loads((content / "bundle-manifest.json").read_text())
     assert all("openstax" not in a["path"] for a in bundle["artifacts"])
+
+
+def test_skip_zim_run_leaves_existing_zims_json_untouched(pdf_content_dir, capsys):
+    # zims.json is the hub's metadata source of truth; a --skip-zim run
+    # only sees partial state (no downloads, no builds), so it must NEVER
+    # rewrite the catalog — the previous full-run catalog stays intact.
+    content, manifest_path = pdf_content_dir
+    catalog_path = content / "zims" / "zims.json"
+    sentinel = json.dumps(
+        [
+            {
+                "name": "openstax_microbiology_en_2026-12",
+                "title": "OpenStax Microbiology",
+                "lang": "en",
+                "tiers": [2, 3],
+                "source": "openstax-microbiology",
+                "license_name": "CC BY-NC-SA 4.0",
+            }
+        ],
+        indent=2,
+    )
+    catalog_path.write_text(sentinel)
+
+    assert run(content, manifest_path) == 0  # --skip-fetch --skip-zim
+    out = capsys.readouterr().out
+    assert catalog_path.read_text() == sentinel
+    assert "zims.json" in out and "--skip-zim" in out
+
+    # And a run that never had a catalog does not fabricate a partial one.
+    catalog_path.unlink()
+    assert run(content, manifest_path) == 0
+    capsys.readouterr()
+    assert not catalog_path.exists()
 
 
 def test_zims_stage_reports_pin_backfill_and_verification(
@@ -518,3 +630,406 @@ def test_zim_filename_wave1_convention():
         zim_filename(src("cdc-principles-epidemiology"))
         == "publichealth_cdc_principles_epidemiology_en_2026-12.zim"
     )
+
+
+def test_zim_payload_sources_never_reach_zimwriterfs(tmp_path, monkeypatch):
+    # Review Focus 5 (wave 2): ready-made ZIM downloads (payload: zim) are
+    # fetched by the fetch-zim lane and must never enter the zims build
+    # stage — no staging directory, no zimwriterfs invocation.
+    import compendium.zim
+    from compendium.manifest import Source
+    from compendium.pipeline import _build_source_zims
+
+    def explode(*args, **kwargs):
+        raise AssertionError("zim-payload source reached the ZIM build stage")
+
+    monkeypatch.setattr(compendium.zim, "build_pdf_zim", explode)
+    source = Source(
+        name="borden-military-medicine",
+        license="public-domain-us-gov",
+        url=(
+            "https://download.kiwix.org/zim/zimit/"
+            "medcoe.army.mil_en_borden_2026-12c.zim"
+        ),
+        languages=["en"],
+        tiers=[2, 3],
+        fetch_method="zim-download",
+        expected_sha256=None,
+        redistributable=True,
+        payload="zim",
+    )
+    built = _build_source_zims(
+        [source],
+        staging_root=tmp_path / "staging",
+        zims_dir=tmp_path / "zims",
+        manifest_path=REPO_ROOT / "manifest.yaml",
+        licenses_path=LICENSES,
+        skip_fetch=False,
+        skip_zim=False,
+    )
+    assert built == []
+    assert not (tmp_path / "staging" / source.name).exists()
+
+
+# --- Wave 2, Task 3: MedlinePlus XML lane (one source -> two ZIMs) -----------
+
+MEDLINEPLUS_SOURCE_YAML = """\
+
+  - name: nih-medlineplus-topics
+    payload: xml
+    license: public-domain-us-gov
+    url: https://medlineplus.gov/xml/mplus_topics_2026-12-05.xml
+    languages: [en, es]
+    tiers: [0, 1, 2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+"""
+
+
+@pytest.fixture
+def medlineplus_content_dir(content_dir):
+    from compendium.medlineplus import STAGED_FILENAME
+
+    content, manifest_path = content_dir
+    manifest_path.write_text(manifest_path.read_text() + MEDLINEPLUS_SOURCE_YAML)
+    # The XML is already staged (a previous run downloaded it), so the zims
+    # stage works from cache without network under --skip-fetch.
+    staged = content / "staging" / "nih-medlineplus-topics"
+    staged.mkdir(parents=True)
+    shutil.copyfile(FIXTURES / "mplus_topics_sample.xml", staged / STAGED_FILENAME)
+    return content, manifest_path
+
+
+def test_zims_stage_builds_both_medlineplus_zims(medlineplus_content_dir, capsys):
+    content, manifest_path = medlineplus_content_dir
+    assert run_without_skip_zim(content, manifest_path) == 0
+    capsys.readouterr()
+
+    en_zim = content / "zims" / "medlineplus_en_2026-12.zim"
+    es_zim = content / "zims" / "medlineplus_es_2026-12.zim"
+    assert en_zim.is_file() and es_zim.is_file()
+
+    # One source -> TWO zims.json entries (schema v2).
+    catalog = json.loads((content / "zims" / "zims.json").read_text())
+    by_name = {entry["name"]: entry for entry in catalog}
+    assert by_name["medlineplus_en_2026-12"] == {
+        "name": "medlineplus_en_2026-12",
+        "title": "MedlinePlus (English)",
+        "lang": "en",
+        "tiers": [0, 1, 2, 3],
+        "source": "nih-medlineplus-topics",
+        "license_name": "Public domain (US government work)",
+    }
+    assert by_name["medlineplus_es_2026-12"] == {
+        "name": "medlineplus_es_2026-12",
+        "title": "MedlinePlus (Español)",
+        "lang": "es",
+        "tiers": [0, 1, 2, 3],
+        "source": "nih-medlineplus-topics",
+        "license_name": "Public domain (US government work)",
+    }
+
+    # Spot-check: the ES ZIM serves a Spanish topic page, offline-clean.
+    from libzim.reader import Archive
+
+    archive = Archive(es_zim)
+    html = bytes(archive.get_entry_by_path("a1c.html").get_item().content).decode()
+    assert "diabetes tipo 2" in html
+    assert 'href="http' not in html
+    assert "Information from MedlinePlus.gov" in html
+
+    # The bundle manifest records both built ZIMs with provenance.
+    bundle = json.loads((content / "bundle-manifest.json").read_text())
+    medlineplus_entries = [a for a in bundle["artifacts"] if "medlineplus" in a["path"]]
+    assert len(medlineplus_entries) == 2
+    for entry in medlineplus_entries:
+        assert len(entry["sha256"]) == 64
+        assert "nih-medlineplus-topics" in entry["provenance"]
+
+
+def test_medlineplus_skip_fetch_with_missing_staged_xml_fails(
+    medlineplus_content_dir, capsys
+):
+    # Offline mode is strict for the xml lane too: a missing staged XML is
+    # a loud stage failure, never a download, never a silent skip.
+    from compendium.medlineplus import STAGED_FILENAME
+
+    content, manifest_path = medlineplus_content_dir
+    (content / "staging" / "nih-medlineplus-topics" / STAGED_FILENAME).unlink()
+
+    assert run_without_skip_zim(content, manifest_path) == 1
+    err = capsys.readouterr().err
+    assert "zims" in err
+    assert STAGED_FILENAME in err
+
+
+# --- Wave 2, Task 4: CDC HTML scrape lane (one source -> one ZIM) ------------
+
+CDC_HTML_SOURCE_YAML = """\
+
+  - name: cdc-yellow-book
+    title: "CDC Yellow Book 2026"
+    payload: html
+    license: public-domain-us-gov
+    url: https://www.cdc.gov/yellow-book/hcp/contents/index.html
+    link_regex: '^/yellow-book/hcp/[^/]+/(?!index\\.html$)[^/]+\\.html$'
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+"""
+
+CDC_HTML_FOOTER = (
+    "Source: CDC Yellow Book 2026, cdc.gov, fetched "
+    "2026-12-06 — US government work, public domain"
+)
+
+
+@pytest.fixture
+def cdc_html_content_dir(content_dir):
+    from compendium.htmlscrape import stage_pages
+    from compendium.medlineplus import HtmlPage
+
+    content, manifest_path = content_dir
+    manifest_path.write_text(manifest_path.read_text() + CDC_HTML_SOURCE_YAML)
+    # The manual is already scraped and staged (a previous run fetched it),
+    # so the zims stage works from the staged pages under --skip-fetch.
+    pages = [
+        HtmlPage(
+            path="alpha/chapter-one.html",
+            title="Chapter One",
+            html=(
+                '<!DOCTYPE html>\n<html lang="en">\n<head>\n'
+                '<meta charset="utf-8">\n<title>Chapter One</title>\n'
+                "</head>\n<body>\n<h1>Chapter One</h1>\n"
+                "<p>Purpose text for chapter one.</p>\n"
+                f"<footer><p>{CDC_HTML_FOOTER}</p></footer>\n"
+                "</body>\n</html>\n"
+            ),
+        ),
+        HtmlPage(
+            path="beta/chapter-three.html",
+            title="Chapter Three",
+            html=(
+                '<!DOCTYPE html>\n<html lang="en">\n<head>\n'
+                '<meta charset="utf-8">\n<title>Chapter Three</title>\n'
+                "</head>\n<body>\n<h1>Chapter Three</h1>\n"
+                "<p>Chapter three text.</p>\n"
+                f"<footer><p>{CDC_HTML_FOOTER}</p></footer>\n"
+                "</body>\n</html>\n"
+            ),
+        ),
+    ]
+    stage_pages(pages, content / "staging" / "cdc-yellow-book")
+    return content, manifest_path
+
+
+def test_zims_stage_builds_cdc_html_zim(cdc_html_content_dir, capsys):
+    content, manifest_path = cdc_html_content_dir
+    assert run_without_skip_zim(content, manifest_path) == 0
+    capsys.readouterr()
+
+    zim = content / "zims" / "publichealth_cdc_yellow_book_en_2026-12.zim"
+    assert zim.is_file()
+
+    # One zims.json entry (schema v2), manifest title winning over the slug.
+    catalog = json.loads((content / "zims" / "zims.json").read_text())
+    by_name = {entry["name"]: entry for entry in catalog}
+    assert by_name["publichealth_cdc_yellow_book_en_2026-12"] == {
+        "name": "publichealth_cdc_yellow_book_en_2026-12",
+        "title": "CDC Yellow Book 2026",
+        "lang": "en",
+        "tiers": [2, 3],
+        "source": "cdc-yellow-book",
+        "license_name": "Public domain (US government work)",
+    }
+
+    # Spot-check: the ZIM serves a staged chapter page, offline-clean.
+    from libzim.reader import Archive
+
+    archive = Archive(zim)
+    html = bytes(
+        archive.get_entry_by_path("alpha/chapter-one.html").get_item().content
+    ).decode()
+    assert "<h1>Chapter One</h1>" in html
+    assert 'href="http' not in html
+    assert CDC_HTML_FOOTER in html
+
+    # The bundle manifest records the built ZIM with provenance.
+    bundle = json.loads((content / "bundle-manifest.json").read_text())
+    entries = [a for a in bundle["artifacts"] if "cdc_yellow_book" in a["path"]]
+    assert len(entries) == 1
+    assert len(entries[0]["sha256"]) == 64
+    assert "cdc-yellow-book" in entries[0]["provenance"]
+
+
+def test_cdc_html_skip_fetch_with_missing_staged_pages_fails(
+    cdc_html_content_dir, capsys
+):
+    # Offline mode is strict for the html lane too: missing staged pages
+    # are a loud stage failure, never a download, never a silent skip.
+    content, manifest_path = cdc_html_content_dir
+    shutil.rmtree(content / "staging" / "cdc-yellow-book")
+
+    assert run_without_skip_zim(content, manifest_path) == 1
+    err = capsys.readouterr().err
+    assert "zims" in err
+    assert "cdc-yellow-book" in err
+
+
+# --- Wave 2, Task 5: MIT OCW course-zip lane (one course -> one ZIM) ---------
+
+OCW_SOURCE_YAML = """\
+
+  - name: ocw-test-course
+    title: "MIT OCW: Test Course"
+    payload: ocw-zip
+    license: cc-by-nc-sa-4.0
+    url: https://ocw.mit.edu/courses/ocw-test-course-fall-2020/ocw.test-fall-2020.zip
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+"""
+
+OCW_ZIP_NAME = "ocw.test-fall-2020.zip"
+OCW_PDF_A = b"%PDF-1.7 fake ocw lecture one"
+OCW_PDF_B = b"%PDF-1.7 fake ocw lecture two"
+
+
+def _ocw_fixture_zip(path):
+    import zipfile
+
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr(
+            "static_resources/0a6e1af21c6654caac02ec9d98edc667_lec1.pdf", OCW_PDF_A
+        )
+        zf.writestr("static_resources/lec2.pdf", OCW_PDF_B)
+        zf.writestr("static_resources/lec1.mp4", b"\x00\x00\x00\x18ftypmp42")
+        zf.writestr("../evil.pdf", b"%PDF-1.7 must never be extracted")
+    return path
+
+
+@pytest.fixture
+def ocw_content_dir(content_dir):
+    content, manifest_path = content_dir
+    manifest_path.write_text(manifest_path.read_text() + OCW_SOURCE_YAML)
+    # The course zip is already staged (a previous run downloaded it), so
+    # the zims stage works from cache under --skip-fetch.
+    staged = content / "staging" / "ocw-test-course"
+    staged.mkdir(parents=True)
+    _ocw_fixture_zip(staged / OCW_ZIP_NAME)
+    return content, manifest_path
+
+
+def test_zims_stage_builds_ocw_zim(ocw_content_dir, monkeypatch, capsys):
+    content, manifest_path = ocw_content_dir
+    built = {}
+
+    def fake_build(pdf_paths, title, lang, out_path, **kwargs):
+        built["pdf_paths"] = [Path(p) for p in pdf_paths]
+        built["title"] = title
+        built["lang"] = lang
+        built["out_path"] = Path(out_path)
+        Path(out_path).write_bytes(b"fake built ocw zim")
+        return Path(out_path)
+
+    monkeypatch.setattr("compendium.zim.build_pdf_zim", fake_build)
+
+    assert run_without_skip_zim(content, manifest_path) == 0
+    out = capsys.readouterr().out
+
+    # The staged zip was extracted (hash prefix stripped, mp4 and the
+    # unsafe entry dropped) and built into one ZIM per course.
+    assert [p.name for p in built["pdf_paths"]] == ["lec1.pdf", "lec2.pdf"]
+    assert built["out_path"].name == "ocw_test_course_en_2026-12.zim"
+    assert built["out_path"].parent == content / "zims"
+    assert built["title"] == "MIT OCW: Test Course"
+    assert built["lang"] == "en"
+    assert "ocw-test-course" in out
+
+    # One zims.json entry (schema v2) for the built course ZIM.
+    catalog = json.loads((content / "zims" / "zims.json").read_text())
+    by_name = {entry["name"]: entry for entry in catalog}
+    assert by_name["ocw_test_course_en_2026-12"] == {
+        "name": "ocw_test_course_en_2026-12",
+        "title": "MIT OCW: Test Course",
+        "lang": "en",
+        "tiers": [2, 3],
+        "source": "ocw-test-course",
+        "license_name": "CC BY-NC-SA 4.0",
+    }
+
+    # The bundle manifest records the built ZIM with provenance.
+    bundle = json.loads((content / "bundle-manifest.json").read_text())
+    entries = [a for a in bundle["artifacts"] if "ocw_test_course" in a["path"]]
+    assert len(entries) == 1
+    assert "ocw-test-course" in entries[0]["provenance"]
+
+
+def test_ocw_skip_fetch_with_missing_staged_zip_fails(ocw_content_dir, capsys):
+    # Offline mode is strict for the ocw lane too: a missing staged zip is
+    # a loud stage failure, never a download, never a silent skip.
+    content, manifest_path = ocw_content_dir
+    shutil.rmtree(content / "staging" / "ocw-test-course")
+
+    assert run_without_skip_zim(content, manifest_path) == 1
+    err = capsys.readouterr().err
+    assert "zims" in err
+    assert "ocw-test-course" in err
+
+
+def test_ocw_lane_downloads_zip_through_fetcher(tmp_path, monkeypatch):
+    # A live (mock-transport) run fetches the zip through fetch_source —
+    # sha256-pin verified, provenance recorded — then extracts and builds.
+    import httpx
+
+    from compendium.manifest import Source, load_licenses
+    from compendium.pipeline import _build_ocw_source_zims
+
+    fixture_zip = _ocw_fixture_zip(tmp_path / "fixture.zip").read_bytes()
+    source = Source(
+        name="ocw-test-course",
+        title="MIT OCW: Test Course",
+        license="cc-by-nc-sa-4.0",
+        url=f"https://ocw.mit.edu/courses/ocw-test-course-fall-2020/{OCW_ZIP_NAME}",
+        languages=["en"],
+        tiers=[2, 3],
+        fetch_method="http",
+        expected_sha256=None,
+        redistributable=True,
+        payload="ocw-zip",
+        sha256={OCW_ZIP_NAME: hashlib.sha256(fixture_zip).hexdigest()},
+    )
+
+    def fake_build(pdf_paths, title, lang, out_path, **kwargs):
+        out_path = Path(out_path)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(b"fake zim")
+        return out_path
+
+    monkeypatch.setattr("compendium.zim.build_pdf_zim", fake_build)
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200, content=fixture_zip)
+    )
+
+    record = _build_ocw_source_zims(
+        source,
+        staging_root=tmp_path / "staging",
+        zims_dir=tmp_path / "zims",
+        license_map=load_licenses(LICENSES),
+        skip_fetch=False,
+        transport=transport,
+    )
+
+    assert (tmp_path / "staging" / "ocw-test-course" / OCW_ZIP_NAME).is_file()
+    assert record["path"].name == "ocw_test_course_en_2026-12.zim"
+    assert record["source"] == "ocw-test-course"
+    assert record["lang"] == "en"
+    assert len(record["sha256"]) == 64
+    (input_result,) = record["inputs"]
+    assert input_result.served_url == source.url
+    assert input_result.sha256 == hashlib.sha256(fixture_zip).hexdigest()

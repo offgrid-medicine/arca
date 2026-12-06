@@ -6,7 +6,7 @@ import pytest
 from compendium.fetch import FetchError
 from compendium.hesperian import HESPERIAN_TITLES, fetch_hesperian
 from compendium.manifest import ManifestError
-from compendium.zim import ZimToolError, build_pdf_zim
+from compendium.zim import ZimToolError, build_html_zim, build_pdf_zim
 
 
 def make_pdfs(tmp_path, names):
@@ -99,8 +99,9 @@ def test_build_invokes_zimwriterfs_with_lang_and_title(monkeypatch, tmp_path):
     assert result == out_path
 
 
-def test_zimwriterfs_found_in_tools_dir_before_path(monkeypatch, tmp_path):
-    # zimwriterfs is not installed system-wide: the pipeline keeps a pinned
+def test_zimwriterfs_found_in_tools_dir_before_path(
+    monkeypatch, tmp_path
+):  # zimwriterfs is not installed system-wide: the pipeline keeps a pinned
     # binary in data/tools/ and the lookup must prefer it over PATH.
     tools_dir = tmp_path / "tools"
     tools_dir.mkdir()
@@ -321,3 +322,79 @@ def test_fetch_hesperian_section_without_pdfs_raises(tmp_path):
             transport=httpx.MockTransport(layout_changed_transport),
         )
     assert "https://languages.hesperian.org/pages/en/pdf.html" in str(excinfo.value)
+
+
+# --- Task 3 (wave 2): HTML ZIMs via zimscraperlib ---------------------------
+
+
+def make_pages():
+    from compendium.medlineplus import HtmlPage
+
+    return [
+        HtmlPage(
+            path="a1c.html",
+            title="A1C",
+            html="<html><body><h1>A1C</h1><p>A blood test.</p></body></html>",
+        ),
+        HtmlPage(
+            path="eczema.html",
+            title="Eczema",
+            html="<html><body><h1>Eczema</h1><p>Itchy skin.</p></body></html>",
+        ),
+    ]
+
+
+def zim_metadata(archive, name):
+    value = archive.get_metadata(name)
+    return value.decode() if isinstance(value, bytes) else value
+
+
+def test_build_html_zim_creates_readable_zim(tmp_path):
+    # The HTML lane uses zimscraperlib (no zimwriterfs): build a real ZIM
+    # and read it back with libzim.
+    from libzim.reader import Archive
+
+    out = build_html_zim(
+        name="medlineplus_en_2026-12",
+        title="MedlinePlus (English)",
+        lang="en",
+        pages=make_pages(),
+        attribution="Information from MedlinePlus.gov — fetched 2026-12-05.",
+        license_name="Public domain (US government work)",
+        out_dir=tmp_path,
+    )
+    assert out == tmp_path / "medlineplus_en_2026-12.zim"
+
+    archive = Archive(out)
+    page = bytes(archive.get_entry_by_path("a1c.html").get_item().content).decode()
+    assert "<h1>A1C</h1>" in page
+
+    index = bytes(archive.get_entry_by_path("index.html").get_item().content).decode()
+    assert 'href="a1c.html"' in index
+    assert 'href="eczema.html"' in index
+    assert "A1C" in index and "Eczema" in index
+    # The index footer carries the source attribution and license name.
+    assert "Information from MedlinePlus.gov" in index
+    assert "Public domain (US government work)" in index
+
+    assert zim_metadata(archive, "Title") == "MedlinePlus (English)"
+    assert zim_metadata(archive, "Language") == "eng"
+    assert zim_metadata(archive, "License") == "Public domain (US government work)"
+    assert zim_metadata(archive, "Name") == "medlineplus_en_2026-12"
+
+
+def test_build_html_zim_spanish_language_metadata(tmp_path):
+    from libzim.reader import Archive
+
+    out = build_html_zim(
+        name="medlineplus_es_2026-12",
+        title="MedlinePlus (Español)",
+        lang="es",
+        pages=make_pages(),
+        attribution="Information from MedlinePlus.gov — fetched 2026-12-05.",
+        license_name="Public domain (US government work)",
+        out_dir=tmp_path,
+    )
+    archive = Archive(out)
+    assert zim_metadata(archive, "Language") == "spa"
+    assert zim_metadata(archive, "Title") == "MedlinePlus (Español)"

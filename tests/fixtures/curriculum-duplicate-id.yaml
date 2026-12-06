@@ -1,0 +1,74 @@
+schools:
+  - id: chw
+    level: 1
+    title:
+      en: Community health worker school
+      es: Escuela de agente comunitario de salud
+    summary:
+      en: Foundations for community health work.
+      es: Fundamentos para el trabajo comunitario de salud.
+    modules:
+      - id: health-basics
+        title:
+          en: Health basics
+          es: Conceptos básicos de salud
+        summary:
+          en: Common conditions and when to seek care.
+          es: Enfermedades comunes y cuándo buscar atención.
+        items:
+          - kind: zim
+            ref: medlineplus_es_2026-12
+            note:
+              en: Read the health topics in Spanish first.
+              es: Lea primero los temas de salud en español.
+        checklist:
+          - en: Explains when to refer a patient to a facility.
+            es: Explica cuándo referir a un paciente a un centro de salud.
+      - id: health-basics
+        title:
+          en: First aid
+          es: Primeros auxilios
+        summary:
+          en: Immediate care for injuries and emergencies.
+          es: Atención inmediata de lesiones y emergencias.
+        items:
+          - kind: zim
+            ref: medlineplus_es_2026-12
+            note:
+              en: Use the first aid topics.
+              es: Use los temas de primeros auxilios.
+        checklist:
+          - en: Demonstrates bleeding control.
+            es: Demuestra el control de hemorragias.
+      - id: common-medicines
+        title:
+          en: Common medicines
+          es: Medicamentos comunes
+        summary:
+          en: What common medicines treat and their main cautions.
+          es: Qué tratan los medicamentos comunes y sus precauciones.
+        items:
+          - kind: zim
+            ref: medlineplus_en_2026-12
+            note:
+              en: English reference for drug information.
+              es: Referencia en inglés sobre medicamentos.
+        checklist:
+          - en: Names two side effects of a common medicine.
+            es: Nombra dos efectos secundarios de un medicamento común.
+      - id: child-health
+        title:
+          en: Child health
+          es: Salud infantil
+        summary:
+          en: Assessing and referring sick young infants.
+          es: Evaluación y referencia de lactantes enfermos.
+        items:
+          - kind: zim
+            ref: who_training_es_2026-12
+            note:
+              en: Work through the IMCI materials.
+              es: Trabaje con los materiales de AIEPI.
+        checklist:
+          - en: Lists the danger signs of a sick young infant.
+            es: Enumera los signos de peligro de un lactante enfermo.

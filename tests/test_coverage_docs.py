@@ -132,3 +132,144 @@ def test_readme_introduces_the_project():
     # Repo layout map.
     for needle in ("src/", "image/", "docs/", "tests/"):
         assert needle in text, f"README layout map does not mention {needle!r}"
+
+
+# --- Wave-2 coverage docs (sources wave 2, Task 8) -------------------------
+#
+# The wave-2 runbook section must name everything the wave-2 bundle ships,
+# state the per-family license conditions plainly, carry the considered-and-
+# excluded table with reasons, document the OPDS refresh path (with the
+# collection-prefix rotations wave 2 actually hit), the 40G disk sizing,
+# and the store-now-serve-later media lane.
+
+
+def test_runbook_documents_the_wave2_library():
+    text = RUNBOOK.read_text(encoding="utf-8").lower()
+
+    # The 11 Kiwix catalog ZIMs.
+    for needle in (
+        "borden",
+        "fas",
+        "nhs",
+        "travelers' health",
+        "mdwiki",
+        "wikibooks",
+        "wikivet",
+        "medical sciences stack exchange",
+        "ted",
+    ):
+        assert needle in text, f"runbook wave-2 section does not name {needle!r}"
+
+    # The MedlinePlus XML lane (both languages, 2033 pages).
+    assert "medlineplus" in text
+    assert "2033" in text
+    assert "1017" in text and "1016" in text
+
+    # The CDC HTML scrape lane.
+    assert "yellow book" in text
+    assert "field epidemiology manual" in text
+    assert "105" in text and "25 chapters" in text
+
+    # The MIT OCW course lane.
+    assert "mit ocw" in text or "mit opencourseware" in text
+    assert "277 pdfs" in text
+
+    # WHO/PAHO training PDFs.
+    assert "who/paho" in text or "who training" in text
+    assert "pen" in text and "anc" in text and "imci" in text
+
+    # The OCW lecture-video media lane (stored, not yet served).
+    assert "112 files" in text
+    assert "7.94 gib" in text
+    assert "data/media/" in text
+
+    # The schools layer.
+    assert "school" in text
+    assert "four" in text or "4 " in text
+
+
+def test_runbook_states_wave2_license_conditions_per_group():
+    text = RUNBOOK.read_text(encoding="utf-8")
+
+    # NC family: OpenStax, WHO/PAHO (with the IGO re-license condition),
+    # MIT OCW, OpenLearn-if-shipped.
+    assert "CC BY-NC-SA 4.0" in text
+    assert "CC BY-NC-SA 3.0 IGO" in text
+    assert "re-license" in text or "re-licensed" in text
+
+    # ND-verbatim family: TED + WikiVet ship byte-verbatim.
+    assert "CC BY-NC-ND" in text
+    assert "byte-verbatim" in text.lower()
+
+    # OGL attribution family: NHS.
+    assert "Open Government Licence" in text or "OGL" in text
+
+    # CC BY-SA share-alike family.
+    assert "CC BY-SA" in text and "share-alike" in text.lower()
+
+    # Public domain family.
+    assert "public domain" in text.lower()
+
+
+def test_runbook_has_wave2_exclusions_table_with_reasons():
+    text = RUNBOOK.read_text(encoding="utf-8").lower()
+
+    # Excluded sources, each with a one-line reason.
+    for needle in (
+        "msf",
+        "saylor",
+        "khan",
+        "openwho",
+        "global health media",
+        "medical aid films",
+        "zimgit-medicine",
+        "quickguidesformedicine",
+        "urban prepper",
+        "a.d.a.m.",
+        "all rights reserved",
+    ):
+        assert needle in text, f"runbook exclusions do not mention {needle!r}"
+
+    # The pre-2016 WHO/PAHO canon.
+    for needle in ("imci 2014", "pocket book", "mhgap", "aiepi"):
+        assert needle in text, f"runbook exclusions do not mention {needle!r}"
+
+    # Deferred-with-verdicts.
+    for needle in ("statpearls", "wikem", "wikivoyage", "libretexts"):
+        assert needle in text, f"runbook deferrals do not mention {needle!r}"
+
+    # The MSF permission email is drafted in §5 alongside Hesperian's.
+    assert "msf" in text and "permission" in text
+
+
+def test_runbook_has_opds_refresh_note_and_rotations():
+    text = RUNBOOK.read_text(encoding="utf-8").lower()
+
+    assert "opds.library.kiwix.org" in text
+    assert "rot" in text  # dated URLs rot; OPDS is the refresh path
+
+    # The three collection-prefix rotations wave 2 actually hit.
+    assert "other/mdwiki" in text
+    assert "other/wikivet" in text
+    assert "zimit/nhs" in text
+
+
+def test_runbook_documents_disk_sizing_and_media_serving_state():
+    text = RUNBOOK.read_text(encoding="utf-8")
+
+    # 40G VM disk + 40G image grow, with fresh-rebuild instructions.
+    assert "40G" in text
+    assert "IMAGE_GROW_SIZE" in text
+
+    # Media lane state: stored, not yet served; browse data/media manually.
+    low = text.lower()
+    assert "not yet served" in low or "serve later" in low
+    assert "data/media/" in text
+
+
+def test_readme_reflects_the_wave2_library():
+    text = README.read_text(encoding="utf-8").lower()
+
+    # README's library summary no longer describes only the wave-1 bundle.
+    assert "wave-2" in text or "wave 2" in text
+    assert "34" in text  # 34 ZIMs in the wave-2 catalog

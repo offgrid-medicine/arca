@@ -141,10 +141,26 @@ def test_hub_without_zims_renders_no_kiwix_links(db_path):
     assert "/formulary?lang=en" in page.text
 
 
-def test_hub_tier_mapping_by_zim_name_prefix(db_path):
-    # The prefix mapping mirrors manifest.yaml tiers: Wikipedia serves every
-    # tier, WHO guidelines L2-L4, OpenStax L2-L3, CDC public health L3-L4.
-    # Unknown prefixes are linked from every tier so nothing is unreachable.
+def tier_cards(page_text: str) -> dict[str, str]:
+    cards = {}
+    for tier in ("L0", "L1", "L2", "L3", "L4"):
+        match = re.search(
+            rf'<section class="tier-card" id="tier-{tier}">(.*?)</section>',
+            page_text,
+            re.DOTALL,
+        )
+        assert match, f"no card for {tier}"
+        cards[tier] = match.group(1)
+    return cards
+
+
+def test_hub_tier_mapping_from_zim_meta_not_name_prefix(db_path):
+    # Hub tier chips are driven by zims.json (schema v2) tiers, which the
+    # pipeline copies from each source's manifest `tiers` — never by the
+    # ZIM's name. A ZIM whose meta declares tiers the old prefix map would
+    # not have chosen must appear exactly under its declared tiers, and a
+    # ZIM with NO catalog entry renders under EVERY tier with its raw name
+    # (loud, never hidden).
     zims = [
         "wikipedia_en_medicine_maxi_2026-10",
         "who_guidelines_en_2026-12",
@@ -152,34 +168,56 @@ def test_hub_tier_mapping_by_zim_name_prefix(db_path):
         "publichealth_cdc_principles_epidemiology_en_2026-12",
         "mystery_bundle_en_2026-12",
     ]
-    app = create_app(db_path, kiwix_base_url="http://localhost:8080", zim_names=zims)
+    zim_meta = {
+        "wikipedia_en_medicine_maxi_2026-10": {
+            "title": "Wikipedia Medicine (English)",
+            "lang": "en",
+            "tiers": [0, 1, 2, 3, 4],
+        },
+        # Deliberately NOT the old prefix mapping (L2-L4): meta wins.
+        "who_guidelines_en_2026-12": {
+            "title": "WHO Guidelines (English)",
+            "lang": "en",
+            "tiers": [1, 2],
+        },
+        "openstax_microbiology_en_2026-12": {
+            "title": "OpenStax Microbiology",
+            "lang": "en",
+            "tiers": [2, 3],
+        },
+        "publichealth_cdc_principles_epidemiology_en_2026-12": {
+            "title": "CDC Principles of Epidemiology (SS1978)",
+            "lang": "en",
+            "tiers": [3, 4],
+        },
+        # mystery_bundle_en_2026-12: no catalog entry at all.
+    }
+    app = create_app(
+        db_path,
+        kiwix_base_url="http://localhost:8080",
+        zim_names=zims,
+        zim_meta=zim_meta,
+    )
     page = TestClient(app).get("/", params={"lang": "en"})
     assert page.status_code == 200
-
-    cards = {}
-    for tier in ("L0", "L1", "L2", "L3", "L4"):
-        match = re.search(
-            rf'<section class="tier-card" id="tier-{tier}">(.*?)</section>',
-            page.text,
-            re.DOTALL,
-        )
-        assert match, f"no card for {tier}"
-        cards[tier] = match.group(1)
+    cards = tier_cards(page.text)
 
     for tier in ("L0", "L1", "L2", "L3", "L4"):
         assert "wikipedia_en_medicine_maxi_2026-10" in cards[tier]
-        assert "mystery_bundle_en_2026-12" in cards[tier]
-    for tier in ("L0", "L1"):
-        assert "who_guidelines_en_2026-12" not in cards[tier]
-        assert "openstax_microbiology_en_2026-12" not in cards[tier]
-    for tier in ("L2", "L3", "L4"):
+        # No meta -> every tier, raw slug as link text (loud, not hidden).
+        assert ">mystery_bundle_en_2026-12</a>" in cards[tier]
+    for tier in ("L1", "L2"):
         assert "who_guidelines_en_2026-12" in cards[tier]
+    for tier in ("L0", "L3", "L4"):
+        assert "who_guidelines_en_2026-12" not in cards[tier]
     for tier in ("L2", "L3"):
         assert "openstax_microbiology_en_2026-12" in cards[tier]
-    assert "openstax_microbiology_en_2026-12" not in cards["L4"]
-    assert "publichealth_cdc_principles_epidemiology_en_2026-12" not in cards["L2"]
+    for tier in ("L0", "L1", "L4"):
+        assert "openstax_microbiology_en_2026-12" not in cards[tier]
     for tier in ("L3", "L4"):
         assert "publichealth_cdc_principles_epidemiology_en_2026-12" in cards[tier]
+    for tier in ("L0", "L1", "L2"):
+        assert "publichealth_cdc_principles_epidemiology_en_2026-12" not in cards[tier]
 
 
 def test_hub_zim_links_prefer_page_language(db_path):
@@ -207,6 +245,7 @@ def test_zim_metadata_from_dir_reads_zims_json(tmp_path):
     import json
 
     (tmp_path / "who_guidelines_en_2026-12.zim").write_bytes(b"z")
+    (tmp_path / "legacy_v1_entry.zim").write_bytes(b"z")
     (tmp_path / "zims.json").write_text(
         json.dumps(
             [
@@ -214,7 +253,16 @@ def test_zim_metadata_from_dir_reads_zims_json(tmp_path):
                     "name": "who_guidelines_en_2026-12",
                     "title": "WHO Guidelines (English)",
                     "lang": "en",
-                }
+                    "tiers": [2, 3, 4],
+                    "source": "who-guidelines-en",
+                    "license_name": "CC BY-NC-SA 3.0 IGO",
+                },
+                {
+                    # schema v1 entry (older bundles): still understood.
+                    "name": "legacy_v1_entry",
+                    "title": "Legacy",
+                    "lang": "es",
+                },
             ]
         )
     )
@@ -222,7 +270,10 @@ def test_zim_metadata_from_dir_reads_zims_json(tmp_path):
     assert meta["who_guidelines_en_2026-12"] == {
         "title": "WHO Guidelines (English)",
         "lang": "en",
+        "tiers": [2, 3, 4],
     }
+    # v1 entries carry no tiers; the hub renders them under every tier.
+    assert meta["legacy_v1_entry"] == {"title": "Legacy", "lang": "es", "tiers": None}
     # No zims.json -> empty metadata (hub falls back to slugs).
     assert zim_metadata_from_dir(tmp_path / "missing") == {}
 
@@ -443,3 +494,193 @@ def test_api_empty_query_returns_empty_list(client):
     response = client.get("/api/drugs", params={"q": "", "lang": "en"})
     assert response.status_code == 200
     assert response.json() == []
+
+
+# --- Schools: bilingual sequenced learning paths -------------------------
+
+SCHOOL_ZIMS = [
+    "who_training_en_2026-12",
+    "who_training_es_2026-12",
+]
+
+SCHOOL_ZIM_META = {
+    "who_training_en_2026-12": {
+        "title": "WHO Training (English)",
+        "lang": "en",
+        "tiers": [1, 2, 3],
+    },
+    "who_training_es_2026-12": {
+        "title": "WHO Training (Español)",
+        "lang": "es",
+        "tiers": [1, 2, 3],
+    },
+}
+
+
+def schools_curriculum_dict():
+    def zim_item(ref, en, es):
+        return {"kind": "zim", "ref": ref, "note": {"en": en, "es": es}}
+
+    def module(mid):
+        return {
+            "id": mid,
+            "title": {"en": f"Module {mid} title", "es": f"Título del módulo {mid}"},
+            "summary": {
+                "en": f"Summary of module {mid}.",
+                "es": f"Resumen del módulo {mid}.",
+            },
+            "items": [
+                zim_item(
+                    "who_training_es_2026-12",
+                    "Work through the Spanish IMCI materials.",
+                    "Trabaje con los materiales de AIEPI en español.",
+                ),
+                zim_item(
+                    "who_training_en_2026-12",
+                    "Work through the English IMCI materials.",
+                    "Trabaje con los materiales de AIEPI en inglés.",
+                ),
+                {
+                    "kind": "formulary",
+                    "ref": "formulary",
+                    "note": {
+                        "en": "Look up a medicine in the formulary.",
+                        "es": "Busque un medicamento en el formulario.",
+                    },
+                },
+            ],
+            "checklist": [
+                {
+                    "en": "Performs the task under direct supervision.",
+                    "es": "Realiza la tarea bajo supervisión directa.",
+                },
+                {
+                    "en": "Explains the key danger signs to the supervisor.",
+                    "es": "Explica los signos de peligro clave al supervisor.",
+                },
+            ],
+        }
+
+    schools = []
+    for sid, level in (("chw", 1), ("nurse-tech", 2), ("clinical", 3), ("admin", 4)):
+        schools.append(
+            {
+                "id": sid,
+                "level": level,
+                "title": {"en": f"{sid} school", "es": f"Escuela {sid}"},
+                "summary": {
+                    "en": f"Learning path for {sid}.",
+                    "es": f"Ruta de aprendizaje para {sid}.",
+                },
+                "modules": [module(f"{sid}-m{i}") for i in range(1, 5)],
+            }
+        )
+    return {"schools": schools}
+
+
+@pytest.fixture
+def curriculum_path(tmp_path):
+    import yaml
+
+    path = tmp_path / "curriculum.yaml"
+    path.write_text(yaml.safe_dump(schools_curriculum_dict(), allow_unicode=True))
+    return path
+
+
+@pytest.fixture
+def schools_client(db_path, curriculum_path):
+    return TestClient(
+        create_app(
+            db_path,
+            kiwix_base_url="http://localhost:8080",
+            zim_names=SCHOOL_ZIMS,
+            zim_meta=SCHOOL_ZIM_META,
+            curriculum_path=curriculum_path,
+        )
+    )
+
+
+def test_schools_lists_four_schools_in_both_languages(schools_client):
+    en = schools_client.get("/schools", params={"lang": "en"})
+    assert en.status_code == 200
+    for sid in ("chw", "nurse-tech", "clinical", "admin"):
+        assert f'href="/schools/{sid}?lang=en"' in en.text
+        assert f"{sid} school" in en.text
+    assert "Level 1" in en.text
+    assert "Level 4" in en.text
+
+    es = schools_client.get("/schools", params={"lang": "es"})
+    assert es.status_code == 200
+    assert "Escuela clinical" in es.text
+    assert "Nivel 3" in es.text
+    assert 'href="/schools/admin?lang=es"' in es.text
+
+
+def test_school_page_renders_modules_in_sequence_with_checklist_and_links(
+    schools_client,
+):
+    page = schools_client.get("/schools/clinical", params={"lang": "en"})
+    assert page.status_code == 200
+    # Modules render numbered, in curriculum order.
+    assert page.text.index("Module 1") < page.text.index("Module 2")
+    assert page.text.index("Module 2") < page.text.index("Module 3")
+    assert page.text.index("Module 3") < page.text.index("Module 4")
+    # Competency checklist with supervisor sign-off framing.
+    assert "Competency checklist" in page.text
+    assert "supervisor" in page.text.lower()
+    assert "Performs the task under direct supervision." in page.text
+    # Items link into kiwix and the formulary.
+    assert "http://localhost:8080/viewer#who_training_en_2026-12" in page.text
+    assert "http://localhost:8080/viewer#who_training_es_2026-12" in page.text
+    assert "/formulary?lang=en" in page.text
+    # Standard disclaimers render on the page.
+    assert DISCLAIMER_EN in page.text
+    assert DISCLAIMER_ES in page.text
+
+
+def test_school_page_marks_en_only_items_under_spanish(schools_client):
+    es = schools_client.get("/schools/clinical", params={"lang": "es"})
+    assert es.status_code == 200
+    # The English ZIM carries the marker on the Spanish page.
+    assert "(solo en inglés)" in es.text
+    marker_at = es.text.index("(solo en inglés)")
+    assert "who_training_en_2026-12" in es.text[:marker_at]
+    # The Spanish ZIM gets no marker on the Spanish page.
+    assert "(solo en español)" not in es.text
+
+    en = schools_client.get("/schools/clinical", params={"lang": "en"})
+    assert "(English only)" not in en.text
+    assert "(Spanish only)" in en.text
+
+
+def test_unknown_school_returns_404(schools_client):
+    page = schools_client.get("/schools/no-such-school", params={"lang": "en"})
+    assert page.status_code == 404
+
+
+def test_hub_links_to_schools(schools_client):
+    en = schools_client.get("/", params={"lang": "en"})
+    assert en.status_code == 200
+    assert 'href="/schools?lang=en"' in en.text
+    assert "clinical school" in en.text
+    es = schools_client.get("/", params={"lang": "es"})
+    assert 'href="/schools?lang=es"' in es.text
+    assert "Escuela clinical" in es.text
+
+
+def test_app_fails_loudly_on_invalid_curriculum(db_path, tmp_path):
+    import yaml
+
+    from compendium.curriculum import CurriculumError
+
+    data = schools_curriculum_dict()
+    data["schools"][0]["modules"][0]["items"][0]["ref"] = "no_such_zim_2026-12"
+    path = tmp_path / "curriculum.yaml"
+    path.write_text(yaml.safe_dump(data, allow_unicode=True))
+    with pytest.raises(CurriculumError, match="no_such_zim_2026-12"):
+        create_app(
+            db_path,
+            zim_names=SCHOOL_ZIMS,
+            zim_meta=SCHOOL_ZIM_META,
+            curriculum_path=path,
+        )

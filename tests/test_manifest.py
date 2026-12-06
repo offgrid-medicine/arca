@@ -339,6 +339,145 @@ sources:
         load_manifest(manifest_path, licenses_path)
 
 
+def test_title_key_round_trip(tmp_path):
+    # Optional human display title (wave 2): used for hub/ZIM display;
+    # absent -> None and consumers fall back to the derived slug.
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: titled-source
+    title: WHO Guidelines (English)
+    license: cc-by-sa-4.0
+    url: https://example.com/doc.pdf
+    languages: [en]
+    tiers: [2]
+    fetch_method: http
+    redistributable: true
+    payload: pdf
+  - name: untitled-source
+    license: cc-by-sa-4.0
+    url: https://example.com/other.pdf
+    languages: [en]
+    tiers: [2]
+    fetch_method: http
+    redistributable: true
+    payload: pdf
+""",
+    )
+    sources = load_manifest(manifest_path, licenses_path)
+    assert sources[0].title == "WHO Guidelines (English)"
+    assert sources[1].title is None
+
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: bad-title-source
+    title: 42
+    license: cc-by-sa-4.0
+    url: https://example.com/doc.pdf
+    languages: [en]
+    tiers: [2]
+    fetch_method: http
+    redistributable: true
+""",
+    )
+    with pytest.raises(ManifestError, match="bad-title-source"):
+        load_manifest(manifest_path, licenses_path)
+
+
+def test_payload_fetch_method_consistency(tmp_path):
+    # Consistency ruling: only the known pairs are constrained —
+    # payload zim requires fetch_method zim-download, payload pdf, xml,
+    # html, and ocw-zip require fetch_method http. payload api +
+    # fetch_method http stays valid.
+    def manifest_with(payload, fetch_method):
+        link_regex = (
+            "\n    link_regex: '^/manual/[^/]+\\.html$'" if payload == "html" else ""
+        )
+        return f"""\
+sources:
+  - name: inconsistent-source
+    license: cc-by-sa-4.0
+    url: https://example.com/content
+    languages: [en]
+    tiers: [2]
+    fetch_method: {fetch_method}
+    redistributable: true
+    payload: {payload}{link_regex}
+"""
+
+    for payload, fetch_method in (
+        ("zim", "http"),
+        ("pdf", "zim-download"),
+        ("xml", "zim-download"),
+        ("html", "zim-download"),
+        ("ocw-zip", "zim-download"),
+    ):
+        manifest_path, licenses_path = write_files(
+            tmp_path, manifest_with(payload, fetch_method)
+        )
+        with pytest.raises(ManifestError, match="inconsistent-source"):
+            load_manifest(manifest_path, licenses_path)
+
+    for payload, fetch_method in (
+        ("zim", "zim-download"),
+        ("pdf", "http"),
+        ("xml", "http"),
+        ("html", "http"),
+        ("ocw-zip", "http"),
+        ("api", "http"),
+    ):
+        manifest_path, licenses_path = write_files(
+            tmp_path, manifest_with(payload, fetch_method)
+        )
+        (source,) = load_manifest(manifest_path, licenses_path)
+        assert source.payload == payload
+        assert source.fetch_method == fetch_method
+
+
+def test_html_payload_link_regex_rules(tmp_path):
+    # payload html requires a link_regex (the pattern that enumerates a
+    # manual's chapter links on its index page), and the pattern must
+    # compile at manifest load — not fail mid-scrape.
+    def manifest_with(extra):
+        return f"""\
+sources:
+  - name: html-source
+    license: cc-by-sa-4.0
+    url: https://example.com/manual/index.html
+    languages: [en]
+    tiers: [2]
+    fetch_method: http
+    redistributable: true
+    payload: html
+{extra}"""
+
+    manifest_path, licenses_path = write_files(tmp_path, manifest_with(""))
+    with pytest.raises(ManifestError, match="link_regex"):
+        load_manifest(manifest_path, licenses_path)
+
+    manifest_path, licenses_path = write_files(
+        tmp_path, manifest_with("    link_regex: '([unclosed'\n")
+    )
+    with pytest.raises(ManifestError, match="link_regex"):
+        load_manifest(manifest_path, licenses_path)
+
+    manifest_path, licenses_path = write_files(
+        tmp_path, manifest_with("    link_regex: '^/manual/[^/]+\\.html$'\n")
+    )
+    (source,) = load_manifest(manifest_path, licenses_path)
+    assert source.link_regex == r"^/manual/[^/]+\.html$"
+
+    # non-html payloads default to no link_regex
+    manifest_path, licenses_path = write_files(
+        tmp_path, manifest_with("").replace("payload: html", "payload: api")
+    )
+    (source,) = load_manifest(manifest_path, licenses_path)
+    assert source.link_regex is None
+
+
 HEX_A = "a" * 64
 HEX_B = "b" * 64
 
@@ -450,13 +589,85 @@ sources:
     assert by_name["plain-http-source"].payload == "api"
 
 
+# --- Wave 2, Task 2: Kiwix catalog wave (zim-download sources) ---
+
+WAVE2_ZIM_SOURCES = {
+    "borden-military-medicine": ("public-domain-us-gov", ["en"], [2, 3]),
+    "fas-military-medicine": ("public-domain-us-gov", ["en"], [1, 2]),
+    "nhs-medicines-az": ("ogl-3.0", ["en"], [0, 1, 2, 3]),
+    "cdc-travelers-health": ("public-domain-us-gov", ["en"], [0, 1, 2]),
+    "mdwiki": ("cc-by-sa-4.0", ["en"], [2, 3]),
+    "wikibooks-en": ("cc-by-sa-4.0", ["en"], [0, 1, 2]),
+    "wikibooks-es": ("cc-by-sa-4.0", ["es"], [0, 1, 2]),
+    "wikivet": ("cc-by-nc-nd-3.0", ["en"], [1, 2]),
+    "medical-sciences-se": ("cc-by-sa-4.0", ["en"], [2, 3]),
+    "ted-medicine": ("cc-by-nc-nd-4.0", ["mul"], [0, 1, 2, 3]),
+    "ted-surgery": ("cc-by-nc-nd-4.0", ["mul"], [3]),
+}
+
+WAVE2_ND_SOURCES = {"wikivet", "ted-medicine", "ted-surgery"}
+
+
+def test_wave2_kiwix_license_keys_on_allowlist():
+    from compendium.manifest import load_licenses
+
+    licenses = load_licenses(REPO_ROOT / "licenses.yaml")
+    expected = {
+        "ogl-3.0": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+        "cc-by-nc-nd-3.0": "https://creativecommons.org/licenses/by-nc-nd/3.0/",
+        "cc-by-nc-nd-4.0": "https://creativecommons.org/licenses/by-nc-nd/4.0/",
+    }
+    for key, url in expected.items():
+        entry = licenses[key]
+        assert entry["redistribution"] is True, key
+        assert entry["spdx_or_url"] == url, key
+        assert entry["name"], key
+
+
+def test_wave2_zim_sources_present_titled_and_gated():
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    for name, (license_key, languages, tiers) in WAVE2_ZIM_SOURCES.items():
+        source = by_name[name]
+        assert source.payload == "zim", name
+        assert source.fetch_method == "zim-download", name
+        assert source.license == license_key, name
+        assert source.languages == languages, name
+        assert source.tiers == tiers, name
+        assert source.url.startswith("https://download.kiwix.org/zim/"), name
+        assert source.redistributable is True, name
+        assert source.placeholder is False, name
+        assert source.title, f"{name}: wave-2 entries must carry a display title"
+        note = source.license_note or ""
+        assert "2026-12-05" in note or "2026-12-06" in note, (
+            f"{name}: license_note must record the verification date"
+        )
+        assert "http" in note, f"{name}: license_note must cite the terms URL"
+
+
+def test_wave2_nd_sources_declare_verbatim_shipping():
+    # CC BY-NC-ND forbids derivatives: wikivet and the TED ZIMs must ship
+    # byte-verbatim, and their license_note must say so.
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    for name in WAVE2_ND_SOURCES:
+        note = (by_name[name].license_note or "").lower()
+        assert "verbatim" in note, name
+
+
 def test_repo_manifest_payloads_set_on_every_entry():
     sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
     by_name = {source.name: source for source in sources}
-    assert all(source.payload in {"pdf", "zim", "api"} for source in sources)
+    assert all(
+        source.payload in {"pdf", "zim", "api", "xml", "html", "ocw-zip", "video"}
+        for source in sources
+    )
     assert by_name["wikipedia-en-medicine"].payload == "zim"
     assert by_name["dailymed-labels"].payload == "api"
     assert by_name["hesperian-guides"].payload == "pdf"
+    assert by_name["nih-medlineplus-topics"].payload == "xml"
+    assert by_name["cdc-yellow-book"].payload == "html"
+    assert by_name["cdc-field-epi-manual"].payload == "html"
     for name in (
         "openstax-anatomy-physiology",
         "openstax-microbiology",

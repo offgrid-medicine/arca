@@ -7,7 +7,9 @@ numbers). No Pi hardware? §8 runs the same appliance as an x86 VM.
 
 ## 1. Build the content bundle
 
-Prerequisites: `uv` on PATH, internet access, ~10 GB free disk.
+Prerequisites: `uv` on PATH, internet access, ~60 GB free disk (the
+wave-2 bundle is ~28 GiB: ~20 GiB of ZIMs plus ~8 GiB of staged lecture
+videos, plus staging caches; add ~50 GB more if you also build the VM).
 
 ```bash
 uv sync                                   # install the project + deps
@@ -20,15 +22,15 @@ and logs each one; any stage failure exits non-zero naming the stage:
 1. **manifest** — loads `manifest.yaml` through the license gate in
    `licenses.yaml`. Sources marked `placeholder: true` are skipped and
    the skip is logged (currently: `hesperian-guides`, pending written
-   redistribution permission — see §5 — plus `cdc-yellow-book`,
-   `cdc-field-epi-manual`, and `nih-medlineplus-topics`, which are
-   HTML/XML-only with no redistributable PDF — findings in each source's
-   `license_note` in `manifest.yaml` and in §9).
+   redistribution permission, and `openlearn-health`, license-clean but
+   Cloudflare-bot-gated — both with drafted workarounds in §5 and
+   findings in each source's `license_note` in `manifest.yaml`).
 2. **fetch-eml** — downloads the eEML full-list page
    (`https://list.essentialmeds.org/`, the WHO's machine-readable 23rd
    EML) into `data/sources/who-eml-en.html`.
-3. **fetch-zim** — downloads the Wikipedia medicine ZIMs (~2.3 GB total)
-   into `data/zims/`.
+3. **fetch-zim** — downloads every `payload: zim` source (the Wikipedia
+   medicine ZIMs plus the 11 wave-2 Kiwix catalog ZIMs, ~18.5 GiB total)
+   into `data/zims/`; hash-pinned files are verified from cache on reruns.
 4. **eml-parse** — parses ~650 medicines (fails loudly if fewer than 400
    entries parse, i.e. if the eEML layout changed).
 5. **es-labels** — one Wikidata SPARQL query for Spanish INN names
@@ -38,16 +40,48 @@ and logs each one; any stage failure exits non-zero naming the stage:
    API, throttled to one request per 0.4 s (full run: tens of minutes).
    Cached per drug in `data/cache/dailymed/`; failures are recorded, the
    run always continues.
-7. **zims** — manifest-driven PDF→ZIM builds (`zimwriterfs` required,
-   pinned copy in `data/tools/` or on PATH): every non-placeholder
+7. **zims** — manifest-driven ZIM builds: every non-placeholder
    `payload: pdf` source — the OpenStax textbooks, WHO guideline bundles,
    and FDA/CDC public-health PDFs — is staged into
-   `data/staging/<source>/` and built into a ZIM under `data/zims/`;
-   multi-URL sources fetch through their fallback chains (§9).
-8. **db-build** — writes `data/formulary.db` (drugs, label sections,
+   `data/staging/<source>/` and built into a ZIM under `data/zims/`
+   (`zimwriterfs` required, pinned copy in `data/tools/` or on PATH);
+   multi-URL sources fetch through their fallback chains (§9). The one
+   `payload: xml` source (`nih-medlineplus-topics`, wave 2) goes through
+   the MedlinePlus lane instead: the dated topics XML is staged to
+   `data/staging/nih-medlineplus-topics/mplus_topics.xml` (when the
+   manifest's pinned date 404s, the newest
+   `mplus_topics_YYYY-MM-DD.xml` linked from
+   `https://medlineplus.gov/xml.html` is resolved), parsed, rendered to
+   offline HTML (no external hyperlinks; EN↔ES pages cross-link), and
+   built into TWO ZIMs — `medlineplus_en_2026-12.zim` and
+   `medlineplus_es_2026-12.zim` — via `zimscraperlib` (no zimwriterfs).
+   The two `payload: html` sources (`cdc-yellow-book`,
+   `cdc-field-epi-manual`, wave 2) go through the HTML scrape lane: each
+   manual's index page is fetched, chapter links matching the manifest's
+   `link_regex` are scraped sequentially (≥0.5 s politeness delay), each
+   chapter's `div#content` is rendered offline (no external hyperlinks;
+   same-manual links rewritten local; attribution footer on every page),
+   and the pages are staged to `data/staging/<source>/` (so
+   `--skip-fetch` rebuilds offline) and built into one ZIM per manual —
+   `publichealth_cdc_yellow_book_en_2026-12.zim` and
+   `publichealth_cdc_field_epi_manual_en_2026-12.zim` — via
+   `zimscraperlib`. Scrape failures are loud (missing `div#content`,
+   zero pages, unreachable index): never a partial or empty ZIM, and no
+   Wayback fallback for multi-page scrapes. The eight `payload: ocw-zip`
+   sources (MIT OpenCourseWare course zips, wave 2) are fetched per
+   manifest URL, their PDFs extracted (safe names only, `*.pdf` only,
+   500 MB per-course cap, content-hash filename prefixes stripped), and
+   built into one `ocw_<slug>_en_2026-12.zim` per course.
+8. **media** — stages the `payload: video` sources (wave 2: OCW lecture
+   videos from official MIT OpenCourseWare Internet Archive uploads,
+   license re-verified per item at fetch time) into
+   `data/media/<course-slug>/` with per-file sha256 pins — **no ZIM
+   build** (ruling W2-R11: store now, serve later; see §10). A 20 GB
+   video budget is enforced inside the stage, in manifest priority order.
+9. **db-build** — writes `data/formulary.db` (drugs, label sections,
    source versions including every ZIM's sha256, failed-label list in
    `meta`).
-9. **bundle** — prints the bundle manifest (every artifact with its size
+10. **bundle** — prints the bundle manifest (every artifact with its size
    and sha256, source versions keyed by sha256 for ZIMs) and validates
    the total against the 64 GB budget; writes
    `data/bundle-manifest.json`.
@@ -76,14 +110,16 @@ image/build-image.sh data/ compendium-pilot.img
 
 `data/` is the pipeline's output directory from §1: `formulary.db` at the
 top level and every ZIM under `data/zims/` (Wikipedia EN/ES plus the
-wave-1 OpenStax, WHO, and public-health ZIMs) — exactly where the
-pipeline put them, no re-arranging needed. (A `library.xml` in the content
-dir is ignored: the kiwix catalog is rebuilt inside the image so its paths
-point at `/opt/compendium/zims`.)
+wave-1 OpenStax/WHO/public-health ZIMs and the wave-2 catalog, MedlinePlus,
+CDC-manual, OCW, and WHO-training ZIMs — 34 ZIMs total) — exactly where
+the pipeline put them, no re-arranging needed. (A `library.xml` in the
+content dir is ignored: the kiwix catalog is rebuilt inside the image so
+its paths point at `/opt/compendium/zims`.) Staged lecture videos under
+`data/media/` are NOT copied into the image (not yet served — §10).
 
 The script downloads Raspberry Pi OS Lite (arm64, pinned, checksum-verified),
-**grows the image by 8 GB** (`IMAGE_GROW_SIZE`; stock Pi OS Lite leaves only
-~1.2–1.5 GB free — the ~3.4 GiB of wave-1 ZIMs plus venv and apt packages
+**grows the image by 40 GB** (`IMAGE_GROW_SIZE`; stock Pi OS Lite leaves only
+~1.2–1.5 GB free — the ~20 GiB of wave-2 ZIMs plus venv and apt packages
 cannot fit), installs the pinned kiwix-tools release (arm64, sha256-pinned)
 and the compendium wheel into a venv inside the image via qemu chroot, copies
 `formulary.db` + `zims/*.zim` into `/opt/compendium/`, builds the kiwix
@@ -137,7 +173,9 @@ the old `/A/` prefix). All five must pass before the unit ships.
 7. Leave the printed disclaimer sheet from the hub footer with the
    clinic lead.
 
-## 5. Hesperian permission action (required before Hesperian content ships)
+## 5. Permission requests (required before restricted content ships)
+
+### 5a. Hesperian
 
 Hesperian's Open Copyright Policy
 (https://hesperian.org/open-copyright-policy/) permits free
@@ -185,6 +223,53 @@ rebuild the image. Also remove the license-gate refusal in
 `image/build-image.sh` (`refusing to ship Hesperian content`) and update
 `tests/test_image_layout.py::test_no_hesperian_references_in_image_assets`.
 
+### 5b. MSF (Médecins Sans Frontières) guidelines
+
+MSF's clinical guidelines (https://guidelines.msf.org/, English and
+Spanish sites) are the standard field-medicine reference for exactly the
+settings this appliance targets — but they are published **all rights
+reserved** (no open license, no bulk download terms), so they stay out
+of the bundle (§10, "Considered and excluded") until MSF grants written
+permission. No manifest entry exists yet; add one only after permission
+arrives.
+
+**Action:** email the MSF guidelines team. Draft:
+
+> Subject: Permission request — offline digital redistribution of MSF
+> clinical guidelines (non-commercial humanitarian appliance)
+>
+> Dear MSF guidelines team,
+>
+> We are building ARCA, a non-commercial, fully offline medical
+> reference appliance (a small computer on a local Wi-Fi/LAN, no
+> internet access) intended for rural clinics and humanitarian settings
+> with poor connectivity. It is distributed at cost, not sold, and
+> carries no advertising.
+>
+> Your clinical guidelines are the reference our users would reach for
+> first, but they cannot reach guidelines.msf.org from where they work.
+> We would like written permission to redistribute the MSF clinical
+> guidelines in digital form — packaged as Kiwix ZIM files and served
+> read-only on the appliance's local network — in English and Spanish,
+> byte-verbatim and unmodified.
+>
+> Every page would carry clear attribution to Médecins Sans Frontières,
+> a reference to guidelines.msf.org, the edition/date of the content,
+> and a notice that no modifications were made. We are happy to share
+> the packaging code and a sample build, comply with any conditions you
+> set (including update cadence or content selection), and pay any
+> licensing fee that applies.
+>
+> Thank you for making these guidelines freely readable online — this
+> project exists to carry them to the clinics that cannot reach them.
+>
+> [Name, project contact, address]
+
+When permission arrives: add an MSF source to `manifest.yaml` with the
+license key MSF's grant specifies (a new `licenses.yaml` entry recording
+the written permission), build through the HTML scrape or PDF lane as
+the granted form dictates, and update §10's exclusions table.
+
 ## 6. Known coverage gaps (pilot)
 
 - **DailyMed label coverage.** US labels exist under USAN names; EML
@@ -214,13 +299,13 @@ rebuild the image. Also remove the license-gate refusal in
   parenthetical qualifiers (e.g. "paracetamol (acetaminophen)") often
   miss the exact Wikidata match.
 - **Hesperian** excluded until permission (§5).
-- **Wave-1 placeholders (HTML/XML-only, no PDF to redistribute).** The
-  CDC Yellow Book and the CDC Field Epidemiology Manual publish current
-  editions as HTML-only — no official or archived PDF exists — and
-  MedlinePlus bulk redistribution is terms-clean but XML-only. All three
-  stay `placeholder: true` in `manifest.yaml` pending a non-PDF content
-  lane; the full vetting findings (with live-verification dates) are in
-  each source's `license_note`. See §9.
+- **CDC HTML manuals** — the CDC Yellow Book and the CDC Field
+  Epidemiology Manual publish current editions as HTML-only (no official
+  or archived PDF exists), so they ship via the wave-2 HTML scrape lane
+  (§7 step 7): the pipeline scrapes each manual's index page and builds
+  one ZIM per manual. No Wayback fallback for multi-page scrapes — an
+  unreachable index is a loud stage failure. (The third wave-1
+  placeholder, MedlinePlus, shipped in wave 2 via the XML lane.)
 - **Label sections** cover indications, dosage, warnings,
   contraindications, pregnancy, pediatric/geriatric use only; labels
   whose SPL is image-only store no section rows.
@@ -282,8 +367,8 @@ mini-PC** that can't take a Pi.
 - **KVM**: `/dev/kvm` readable (add your user to the `kvm` group).
   `image/build-vm.sh` refuses to boot without it — there is no
   software-emulation fallback in the script.
-- Resources: the guest gets **4 GiB RAM** (2 vCPU); keep **~10 GiB free
-  disk** under `data/vm/` (8 GiB overlay disk + base image + tarballs).
+- Resources: the guest gets **4 GiB RAM** (2 vCPU); keep **~50 GiB free
+  disk** under `data/vm/` (40 GiB overlay disk + base image + tarballs).
 - The content bundle from §1 and the wheel:
 
 ```bash
@@ -325,20 +410,29 @@ image/build-vm.sh --stop
 
 What `build-vm.sh` does: downloads the pinned Debian 12 genericcloud
 amd64 base image and kiwix-tools (both sha256-verified), creates a qcow2
-overlay at `data/vm/arca-vm.qcow2` (8 GiB; cloud-init grows the rootfs
-on first boot), generates an ed25519 ssh keypair at `data/vm/ssh_key`,
-renders a cloud-init seed, and boots headless with localhost-only
-forwards: `2222→22` (ssh), `8080→8080` (kiwix-serve), `8081→80` (hub).
-It prints the exact ssh command at the end (`arca@127.0.0.1 -p 2222`
-with the generated key). All artifacts live under `data/vm/`
-(gitignored); to force a clean rebuild, `--stop` and delete `data/vm/`.
+overlay at `data/vm/arca-vm.qcow2` (40 GiB — `VM_DISK_SIZE` — sized for
+the ~20 GiB of wave-2 ZIMs plus packages and logs; cloud-init grows the
+rootfs to fill it on first boot), generates an ed25519 ssh keypair at
+`data/vm/ssh_key`, renders a cloud-init seed, and boots headless with
+localhost-only forwards: `2222→22` (ssh), `8080→8080` (kiwix-serve),
+`8081→80` (hub). It prints the exact ssh command at the end
+(`arca@127.0.0.1 -p 2222` with the generated key). All artifacts live
+under `data/vm/` (gitignored).
+
+**Rebuilding the VM disk fresh (e.g. after the 8 GiB → 40 GiB sizing
+change):** `image/build-vm.sh --stop`, delete the old overlay
+(`rm data/vm/arca-vm.qcow2`), then `image/build-vm.sh` +
+`image/provision-vm.sh`. An existing overlay can instead be grown in
+place (`qemu-img resize data/vm/arca-vm.qcow2 40G`, then growpart/resize2fs
+inside the guest), but a fresh rebuild is the tested path — the base
+image and kiwix tarball are cached, so only provisioning re-runs.
 
 **Re-provisioning is idempotent and fast.** `provision-vm.sh` gates on
 `cloud-init status --wait`, skips re-copying content the guest already
-has (the ~3.4 GiB of ZIMs are compared by size), reinstalls the wheel,
-restarts both services, and health-checks them on 8080/8081. Re-running
-it after a wheel rebuild or unit edit takes seconds (~8 s when nothing
-changed) — that is the iteration loop, no rebuild needed.
+has (the ~20 GiB of wave-2 ZIMs are compared by size), reinstalls the
+wheel, restarts both services, and health-checks them on 8080/8081.
+Re-running it after a wheel rebuild or unit edit takes seconds (~8 s
+when nothing changed) — that is the iteration loop, no rebuild needed.
 
 ### Handing the appliance over as a VM
 
@@ -475,15 +569,147 @@ the mirror provably carries the original bytes.
 
 - **Hesperian** — written redistribution permission still pending;
   drafted request email in §5.
-- **CDC Yellow Book** and **CDC Field Epidemiology Manual** — current
-  editions are **HTML-only**: no official or archived PDF of either
-  exists, and the print editions are commercially published (OUP /
-  Elsevier, not redistributable). Findings with verification dates are
-  in each source's `license_note` in `manifest.yaml`; both ship once a
-  non-PDF (HTML) content lane exists.
-- **MedlinePlus** — bulk redistribution is terms-clean (attribution
-  line required) but the bulk format is XML, not PDF; awaiting a wave-2
-  XML lane.
+- **CDC Yellow Book** and **CDC Field Epidemiology Manual** — SHIPPED in
+  wave 2 via the HTML scrape lane (§7 step 7): both are real `payload:
+  html` sources building `publichealth_cdc_yellow_book_en_2026-12.zim`
+  (105 chapters) and `publichealth_cdc_field_epi_manual_en_2026-12.zim`
+  (25 chapters), with US-government-work attribution in every page
+  footer and ZIM index.
+- **MedlinePlus** — SHIPPED in wave 2 via the XML lane (§7 step 7):
+  `nih-medlineplus-topics` is a real `payload: xml` source building
+  `medlineplus_en_2026-12.zim` and `medlineplus_es_2026-12.zim` with the
+  required "Information from MedlinePlus.gov" attribution in every page
+  footer and ZIM index.
 - **DailyMed label coverage** — 159 of 650 drugs still unlabeled
   (§6 has the breakdown and the db query).
 - **Spanish names** — 248 of 805 drug rows flagged `missing-es` (§6).
+
+## 10. Wave-2 library: coverage, licenses, exclusions, and refresh
+
+Expanded-sources wave 2 (2026-12-05 → 2026-12-06) grew the bundle from
+wave-1's 10 artifacts / 3.35 GiB to **147 artifacts, 27.92 GiB** (34 ZIMs
+totaling 19.97 GiB, 112 staged lecture-video files totaling 7.94 GiB, and
+formulary.db), validated against the 64 GB budget by the full pipeline
+run on 2026-12-06. The source of truth stays `data/bundle-manifest.json`;
+per-source provenance and license evidence live in each source's
+`license_note` in `manifest.yaml`.
+
+### What's new in the library
+
+| group | contents | license |
+| --- | --- | --- |
+| Kiwix catalog ZIMs (11, ~16.9 GiB) | Borden Institute Textbooks of Military Medicine; FAS military-medicine collection; NHS Medicines A to Z; CDC Travelers' Health; MDWiki medical encyclopedia; Wikibooks EN + ES; WikiVet (veterinary); Medical Sciences Stack Exchange; TED Talks medicine + surgery (multilingual) | mixed — see the license groups below |
+| MedlinePlus (XML lane) | `medlineplus_en_2026-12.zim` + `medlineplus_es_2026-12.zim` — 2033 health-topic pages (1017 English + 1016 Spanish) rendered offline from NLM's official topics XML, with EN↔ES cross-links and the required "Information from MedlinePlus.gov" attribution | public domain (US gov, attribution requested) |
+| CDC HTML manuals (scrape lane) | `publichealth_cdc_yellow_book_en_2026-12.zim` (105 chapters) and `publichealth_cdc_field_epi_manual_en_2026-12.zim` (25 chapters), scraped from cdc.gov with per-page attribution footers | public domain (US gov, attribution required by CDC and carried on every page) |
+| MIT OCW courses (8, 277 PDFs) | Introductory Biology 7.016, Pharmacology HST.151, Quantitative Physiology HST.542J, Global Medicine HST.934J, Human Pathology HST.035, Neuroscience HST.131, Health Information Systems HST.S14, General Biochemistry 7.05 — course-zip PDFs, one ZIM per course | CC BY-NC-SA 4.0 |
+| WHO/PAHO training PDFs (EN + ES) | `who_training_en_2026-12.zim` (WHO PEN package, IMCI sick-young-infant chart booklet) and `who_training_es_2026-12.zim` (PEN, antenatal care recommendations — PAHO Spanish editions). The BEC workbook stays in the wave-1 `who_guidelines` bundle (W2-R12: no duplicates) | CC BY-NC-SA 3.0 IGO |
+| OCW lecture videos (media lane) | 112 files, 7.94 GiB across 3 courses (7.016: 35 lectures + subtitles; HST.S14: 12 lectures; 7.05: 15 lectures + subtitles), staged under `data/media/<course>/` from official MIT OpenCourseWare Internet Archive uploads, per-item license re-verified at fetch time | CC BY-NC-SA 4.0 / 3.0 |
+| Schools layer | 4 bilingual sequenced learning paths on the hub (`/schools`): Community Health Worker, Nurse & Technician, Clinical, Administration & Operations — each module sequences ZIM references with an EN/ES competency checklist; English-only items are marked "(solo en inglés)" on Spanish pages | n/a (curriculum.yaml is ours) |
+
+### License conditions, stated plainly
+
+- **Non-commercial families.** The OpenStax textbooks and MIT OCW
+  material are **CC BY-NC-SA 4.0**; the WHO/PAHO PDFs are **CC BY-NC-SA
+  3.0 IGO**. Both permit copy/redistribute (and adapt) with attribution
+  and share-alike **for non-commercial purposes only** — hospitals,
+  clinics, ministries, NGOs, and universities are the intended users; a
+  commercial reseller cannot sell the bundle. The IGO flavor adds a
+  **re-license condition**: verbatim copies keep the CC BY-NC-SA 3.0 IGO
+  notice, but any adapted or translated derivative must be re-licensed
+  plain CC BY-NC-SA (non-IGO) and carry the WHO/PAHO non-endorsement
+  disclaimer (their logos are never permitted). ARCA ships all of these
+  byte-verbatim or as unmodified renders, so the condition does not bite
+  here — it matters if you remix. **OpenLearn** would join this family
+  if shipped (license vetted SHIP, CC BY-NC-SA 4.0; transport blocked —
+  see exclusions).
+- **ND-verbatim family.** TED Talks (**CC BY-NC-ND 4.0**) and WikiVet
+  (**CC BY-NC-ND 3.0**) permit redistribution of *unmodified* copies
+  only: their ZIMs ship **byte-verbatim** — no re-packaging, no
+  derivatives, ever.
+- **OGL attribution family.** NHS Medicines A to Z is released under the
+  **Open Government Licence (OGL) v3.0**: reuse is free including
+  commercially, with attribution to NHS England.
+- **CC BY-SA share-alike family.** Wikipedia EN/ES, Wikibooks EN/ES,
+  MDWiki, and Medical Sciences Stack Exchange are **CC BY-SA 4.0**:
+  attribution plus share-alike on derivatives; commercial use allowed.
+- **Public domain family.** CDC (Travelers' Health, Yellow Book, Field
+  Epidemiology Manual, SS1978), FDA, Borden Institute, FAS-mirrored
+  military publications, and MedlinePlus are US federal government works
+  (17 U.S.C. §105) or equivalently public-domain — no conditions; CDC
+  and NLM *request* attribution, which the rendered pages carry.
+
+### Considered and excluded (with reasons)
+
+| source | verdict |
+| --- | --- |
+| MSF clinical guidelines | **Excluded** — all rights reserved (EN+ES sites); permission email drafted in §5b |
+| Saylor course bundles | **Excluded** — CC BY-NC-ND courseware with per-course third-party content; no clean bulk transport |
+| Khan Academy exercises | **Excluded** — exercises are NC-licensed and tied to the Khan platform; videos deferred (below) |
+| OpenWHO | **Excluded** — course content is account-gated with per-course licenses; no redistribution grant |
+| Global Health Media | **Excluded** — bespoke license; written permission needed (wave-3 track alongside MSF/Hesperian) |
+| Medical Aid Films | **Excluded** — bespoke license; written permission needed (wave-3 track) |
+| zimgit-medicine / quickguidesformedicine / Urban Prepper (ZIMs) | **Excluded** — no license declared; nothing to gate against |
+| MedlinePlus full-site scrape (official Kiwix ZIMs) | **Excluded** — contaminated with A.D.A.M. copyrighted content; the XML lane ships the NLM-owned topics instead |
+| Pre-2016 WHO/PAHO canon: IMCI 2014, Pocket Book of Hospital Care for Children 2013, mhGAP 2016, AIEPI 2002–2009 | **Excluded** — all rights reserved (pre-open-access editions; permission required) |
+| OpenLearn (Open University) | **Excluded for now** — license vetted SHIP (CC BY-NC-SA 4.0) but the site is Cloudflare bot-gated (HTTP 403 challenge, 2026-12-06); manual browser-download workaround in the manifest `license_note` |
+
+Deferred with verdicts (wave-3 candidates, researched, not shipped):
+
+- **StatPearls** — content is CC BY-NC-ND (clean for verbatim shipping)
+  but there is no bulk transport; ingest would be hand-rolled via
+  NCBI E-utilities after a ToS re-check.
+- **WikEM** — CC BY-SA, but no ready-made ZIM; needs a self-scrape via
+  mwoffliner (Docker) — wave 3.
+- **wikivoyage** — license-clean (CC BY-SA) but poor value per GB for a
+  medical appliance.
+- **LibreTexts** — per-book license audit needed; some books are
+  NC/ND-contaminated, so no blanket ingest.
+- **Khan Academy videos** — retrievable via Kolibri's ricecooker /
+  sushi-chef tooling; wave 3.
+
+### Refreshing Kiwix catalog ZIMs (dated URLs rot)
+
+Every Kiwix ZIM URL in `manifest.yaml` carries a dated filename
+(`..._2026-10.zim`); Kiwix re-scrapes on a rolling schedule, so dated
+URLs **rot** — a 404 on re-fetch means the file rotated, not that the
+source died. The refresh path is the **OPDS catalog**:
+`https://opds.library.kiwix.org/catalog/v2/entries?q=<name>` — look up
+the entry, take its current acquisition link, update the manifest URL,
+and re-fetch (the old sha256 pin will and should fail; re-pin from the
+fresh bytes). This OPDS flow is the seed of the future automatic-updates
+milestone.
+
+Wave 2 already hit **three collection-prefix rotations** — the filename
+was current but the collection directory in the URL had moved, which the
+OPDS acquisition links resolved:
+
+- `mdwiki/…` → `other/mdwiki_en_all_maxi_2025-11.zim`
+- `zimit/wikivet…` → `other/wikivet.net_en_all_maxi_2026-07a.zim`
+- `nhs.uk…` (no collection) → `zimit/nhs.uk_en_medicines_2026-09b.zim`
+
+### Disk sizing (40G)
+
+The wave-2 payload (~20 GiB of ZIMs + ~8 GiB of staged media) forced two
+sizing changes, both already in the scripts and pinned by tests:
+`IMAGE_GROW_SIZE="40G"` in `image/build-image.sh` (Pi image) and
+`VM_DISK_SIZE="40G"` in `image/build-vm.sh` (VM overlay). **Existing
+VMs must be rebuilt fresh** to pick up the new disk — §8 has the exact
+commands (`--stop`, delete `data/vm/arca-vm.qcow2`, rebuild +
+re-provision); growing the old overlay in place is possible but untested.
+
+### Media: stored now, served later
+
+The OCW lecture videos (112 files, 7.94 GiB) are **stored, not yet
+served** — no ZIM is built from them and neither kiwix-serve nor the hub
+exposes them (ruling W2-R11; the serving lane is a later milestone).
+They are NOT copied into the Pi image or the VM. In the meantime you can
+browse them manually on the build host: each course is a directory of
+plain mp4 + srt files, e.g.
+
+```bash
+ls data/media/ocw-intro-biology/          # MIT7_016F18_lec01_300k.mp4 + .srt …
+mpv data/media/ocw-biochemistry/MIT7_05S20_lec12_300k.mp4   # any player works
+```
+
+Per-file sha256 pins and served-URL provenance for every media file are
+in `manifest.yaml` and `data/bundle-manifest.json` (`kind: media`).

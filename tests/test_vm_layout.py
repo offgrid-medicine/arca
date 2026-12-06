@@ -119,6 +119,15 @@ def test_build_vm_hostfwd_triple_and_boot_shape():
     assert re.search(r"ssh .*-p 2222", text), "build-vm.sh must print the ssh command"
 
 
+def test_build_vm_disk_size_has_wave2_headroom():
+    # Wave 2 grows the content payload well past the wave-1 ~2.2 GiB; the
+    # overlay disk is sized 40G so re-provisions and new ZIM lanes fit.
+    text = BUILD_VM.read_text(encoding="utf-8")
+    assert re.search(r'^VM_DISK_SIZE="40G"', text, re.MULTILINE), (
+        "build-vm.sh must size the VM overlay disk at 40G"
+    )
+
+
 def test_build_vm_ssh_key_and_stop_path():
     text = BUILD_VM.read_text(encoding="utf-8")
 
@@ -459,3 +468,27 @@ def test_handoff_docs_warn_about_retained_ssh_trust():
 
     readme = IMAGE_README.read_text(encoding="utf-8")
     assert "authorized_keys" in readme
+
+
+def test_appliance_ships_and_serves_the_schools_curriculum():
+    # Live validation (wave-2 Task 8) found the schools layer dead on the
+    # appliance: the hub only loads curriculum.yaml when the file is next
+    # to its working directory, and nothing shipped it to the guest. The
+    # whole chain is pinned here: provision-vm.sh copies curriculum.yaml
+    # into the payload, install-in-guest.sh installs it under
+    # /opt/compendium/, and the hub unit points --curriculum at it.
+    unit = HUB_UNIT.read_text(encoding="utf-8")
+    execstart = re.search(r"^ExecStart=(.*)$", unit, re.MULTILINE).group(1)
+    assert "--curriculum /opt/compendium/curriculum.yaml" in execstart, (
+        "compendium-hub.service must point the hub at the installed curriculum"
+    )
+
+    provision = PROVISION_VM.read_text(encoding="utf-8")
+    assert "curriculum.yaml" in provision, (
+        "provision-vm.sh must copy curriculum.yaml into the guest payload"
+    )
+
+    installer = INSTALL_IN_GUEST.read_text(encoding="utf-8")
+    assert re.search(
+        r"curriculum\.yaml.*APP_DIR|APP_DIR.*curriculum\.yaml", installer
+    ), "install-in-guest.sh must install curriculum.yaml under /opt/compendium"

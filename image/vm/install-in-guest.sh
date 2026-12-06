@@ -165,13 +165,19 @@ install_content() {
     log "installing content into ${APP_DIR}"
     mkdir -p "${APP_DIR}/zims"
     # move (not copy): the payload and /opt/compendium share the rootfs, and
-    # the ZIMs are several GiB — duplicating them would strain the 8 GiB
+    # the ZIMs are several GiB — duplicating them would strain the 40G
     # disk. Content already installed by a previous run (not re-copied by
     # provision-vm.sh) is kept as-is.
     if [[ -f "${payload}/formulary.db" ]]; then
         mv -f "${payload}/formulary.db" "${APP_DIR}/formulary.db"
     else
         log "  = formulary.db (already installed)"
+    fi
+    # The schools curriculum (hub --curriculum): tiny, always refreshed.
+    if [[ -f "${payload}/curriculum.yaml" ]]; then
+        mv -f "${payload}/curriculum.yaml" "${APP_DIR}/curriculum.yaml"
+    else
+        log "  = curriculum.yaml (already installed)"
     fi
     local zim
     for zim in "${payload}"/*.zim; do

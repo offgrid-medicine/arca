@@ -7,25 +7,41 @@ runs the whole content build in stage order:
     downloads -> eEML parse -> Wikidata ES labels -> merge -> DailyMed
     labels (INN->USAN aliasing, ruling R5) -> zims stage (manifest-driven:
     every non-placeholder http source with ``payload: pdf`` is staged into
-    its own subdirectory and built into a ZIM; placeholder sources are
-    logged-skipped, ruling R7) -> formulary db build -> bundle manifest
-    printout with per-file sha256 + provenance and a 64 GB budget check.
+    its own subdirectory and built into a ZIM, ``payload: xml`` sources go
+    through the MedlinePlus lane — one source, one ZIM per language,
+    ``payload: html`` sources go through the CDC HTML scrape lane — one
+    manual index, one ZIM, ``payload: ocw-zip`` sources go through the MIT
+    OCW course-zip lane — one course zip, one ZIM;
+    placeholder sources are logged-skipped, ruling R7) -> media stage
+    (every ``payload: video`` source's lecture-video collection is staged
+    under ``media/<course-slug>/`` with per-file pins and a 20 GB budget —
+    NO ZIM is built and zims.json is untouched: store now, serve later,
+    ruling W2-R11) -> formulary db
+    build -> bundle manifest printout with per-file sha256 + provenance
+    and a 64 GB budget check.
 
 Every stage logs its source name, version, and artifact path; any stage
 failure exits non-zero naming the stage. ``--skip-fetch`` disables all
 network access (DailyMed/Wikidata then answer from their on-disk caches)
 and is strict about staged content: a pdf source with missing staged
 files fails the zims stage loudly instead of downloading or silently
-skipping. ``--skip-zim`` skips the multi-GB ZIM downloads and ZIM builds.
+skipping (a video source's manifest pin map is its offline file list —
+missing staged media fails the media stage the same way).
+``--skip-zim`` skips the multi-GB ZIM downloads and ZIM builds and the
+media stage, and leaves the zims.json catalog untouched (a skipped run
+only sees partial state and must never clobber the catalog a full run
+wrote).
 """
 
 import argparse
 import dataclasses
 import hashlib
 import json
+import shutil
 import sys
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -43,8 +59,9 @@ BUDGET_GB = 64.0
 # see the manifest.yaml header): <prefix>_<slug>_<lang>_<edition>.zim.
 ZIM_EDITION = "2026-12"
 
-# Human titles for pipeline-built ZIMs and the zims.json catalog; unknown
-# sources fall back to the manifest source name.
+# Human titles for pipeline-built ZIMs and the zims.json catalog; a
+# manifest `title` key on the source wins, unknown sources fall back to
+# the manifest source name.
 ZIM_TITLES = {
     "wikipedia-en-medicine": "Wikipedia Medicine (English)",
     "wikipedia-es-medicine": "Wikipedia Medicina (español)",
@@ -60,6 +77,7 @@ ZIM_TITLES = {
 # ZIM creator (attribution) by source-name prefix.
 _ZIM_CREATORS = (
     ("openstax-", "OpenStax (Rice University)"),
+    ("ocw-", "MIT OpenCourseWare"),
     ("who-", "World Health Organization"),
     ("fda-", "U.S. Food and Drug Administration"),
     ("cdc-", "U.S. Centers for Disease Control and Prevention"),
@@ -285,6 +303,18 @@ def _zim_creator(source_name: str) -> str:
     return source_name
 
 
+def _source_title(source: Source) -> str:
+    """Display title: manifest ``title`` key, then the wave-1 table, then
+    the source name (the derived slug)."""
+    return source.title or ZIM_TITLES.get(source.name, source.name)
+
+
+def _license_name(source: Source, licenses: dict[str, dict]) -> str:
+    """Human-readable license name for the zims.json catalog."""
+    entry = licenses.get(source.license) or {}
+    return entry.get("name") or source.license
+
+
 def _zim_attribution(source: Source, licenses: dict[str, dict]) -> str:
     """ZIM index-footer attribution: the source's license NAME and URL.
 
@@ -312,18 +342,28 @@ def _build_source_zims(
     transport=None,
 ) -> list[dict]:
     """Manifest-driven zims stage: stage pdf-payload http sources and build
-    one ZIM per source into ``zims_dir``.
+    one ZIM per source into ``zims_dir``; xml-payload sources go through
+    the MedlinePlus lane (one source -> one ZIM per language); html-payload
+    sources go through the CDC HTML scrape lane (one manual -> one ZIM);
+    ocw-zip-payload sources go through the MIT OCW course-zip lane (one
+    course zip -> one ZIM).
 
     Each staged source gets its OWN subdirectory of ``staging_root`` (the
     fetch cache keys on filename within a directory, so a shared dir would
     alias files across sources). Placeholder sources are logged-skipped
     (ruling R7). Returns one record per built ZIM: path, source name,
-    sha256, and the staging FetchResults (per-file provenance).
+    display title, audience tiers, license name, sha256, and the staging
+    FetchResults (per-file provenance).
     """
     built = []
     license_map = load_licenses(licenses_path)
     for source in sources:
-        if source.fetch_method != "http" or source.payload != "pdf":
+        if source.fetch_method != "http" or source.payload not in (
+            "pdf",
+            "xml",
+            "html",
+            "ocw-zip",
+        ):
             continue
         if source.placeholder:
             _log(
@@ -334,6 +374,48 @@ def _build_source_zims(
         if skip_zim:
             _log("zims", f"{source.name}: ZIM build skipped (--skip-zim)")
             continue
+        if source.payload == "xml":
+            built.extend(
+                _build_xml_source_zims(
+                    source,
+                    staging_root=staging_root,
+                    zims_dir=zims_dir,
+                    license_map=license_map,
+                    skip_fetch=skip_fetch,
+                    transport=transport,
+                )
+            )
+            continue
+        if source.payload == "html":
+            built.append(
+                _build_html_source_zims(
+                    source,
+                    staging_root=staging_root,
+                    zims_dir=zims_dir,
+                    license_map=license_map,
+                    skip_fetch=skip_fetch,
+                    transport=transport,
+                )
+            )
+            continue
+        if source.payload == "ocw-zip":
+            built.append(
+                _build_ocw_source_zims(
+                    source,
+                    staging_root=staging_root,
+                    zims_dir=zims_dir,
+                    license_map=license_map,
+                    skip_fetch=skip_fetch,
+                    transport=transport,
+                )
+            )
+            continue
+        record_meta = {
+            "source": source.name,
+            "title": _source_title(source),
+            "tiers": source.tiers,
+            "license_name": _license_name(source, license_map),
+        }
         if source.name == "hesperian-guides":
             # Hesperian's per-chapter index pages need a bespoke scraper,
             # not URL staging. Only reachable once the R7 placeholder lifts.
@@ -343,7 +425,7 @@ def _build_source_zims(
                 built.append(
                     {
                         "path": zim_path,
-                        "source": source.name,
+                        **record_meta,
                         "sha256": _sha256_file(zim_path),
                         # hesperian_<anchor>_<lang>.zim
                         "lang": zim_path.stem.rsplit("_", 1)[-1],
@@ -398,10 +480,9 @@ def _build_source_zims(
         else:
             from compendium.zim import build_pdf_zim
 
-            title = ZIM_TITLES.get(source.name, source.name)
             build_pdf_zim(
                 pdfs,
-                title,
+                record_meta["title"],
                 source.languages[0],
                 out_path,
                 creator=_zim_creator(source.name),
@@ -415,7 +496,7 @@ def _build_source_zims(
         built.append(
             {
                 "path": out_path,
-                "source": source.name,
+                **record_meta,
                 "sha256": _sha256_file(out_path),
                 "lang": source.languages[0],
                 "inputs": results,
@@ -424,12 +505,456 @@ def _build_source_zims(
     return built
 
 
+def _build_xml_source_zims(
+    source: Source,
+    *,
+    staging_root: Path,
+    zims_dir: Path,
+    license_map: dict[str, dict],
+    skip_fetch: bool,
+    transport=None,
+) -> list[dict]:
+    """XML lane: one MedlinePlus topics source -> one ZIM per language.
+
+    The staged XML lives at ``staging/<source>/mplus_topics.xml`` under a
+    stable name (the upstream dated filename rotates). Each language's
+    topics render to offline pages and build into
+    ``medlineplus_<lang>_<edition>.zim``; EN<->ES pages cross-link via
+    the sibling ZIM's stem. Returns one record per built ZIM (same shape
+    as the pdf lane's records, so the zims.json catalog and the bundle
+    manifest pick them up unchanged).
+    """
+    from compendium.medlineplus import (
+        STAGED_FILENAME,
+        ZIM_TITLES,
+        fetch_topics_xml,
+        parse_topics,
+        render_pages,
+    )
+    from compendium.zim import build_html_zim
+
+    if source.name != "nih-medlineplus-topics":
+        raise StageError(
+            "zims", f"{source.name}: no xml lane registered for this source"
+        )
+    staged_dir = staging_root / source.name
+    if skip_fetch and not (staged_dir / STAGED_FILENAME).is_file():
+        raise StageError(
+            "zims",
+            f"{source.name}: --skip-fetch but staged file missing: "
+            f"{staged_dir / STAGED_FILENAME}; run once without --skip-fetch",
+        )
+    result = fetch_topics_xml(source, staged_dir, transport=transport)
+    provenance = "cached" if result.from_cache else result.served_url
+    _log(
+        "zims",
+        f"{source.name}: {result.path.name} sha256:{result.sha256} "
+        f"provenance:{provenance} ({_human(result.bytes)})",
+    )
+    topics = parse_topics(result.path)
+    # The staged file's mtime is the fetch date: it dates the content even
+    # when a later --skip-fetch run rebuilds from cache.
+    fetch_date = (
+        datetime.fromtimestamp(result.path.stat().st_mtime, UTC).date().isoformat()
+    )
+    license_name = _license_name(source, license_map)
+    attribution = (
+        f"Information from MedlinePlus.gov — fetched {fetch_date}. "
+        f"{_zim_attribution(source, license_map)}"
+    )
+    zim_names = {lang: f"medlineplus_{lang}_{ZIM_EDITION}" for lang in source.languages}
+    records = []
+    for lang in source.languages:
+        pages = render_pages(
+            topics,
+            only_lang=lang,
+            fetch_date=fetch_date,
+            license_name=license_name,
+            cross_zim=zim_names,
+        )
+        out_path = build_html_zim(
+            name=zim_names[lang],
+            title=ZIM_TITLES[lang],
+            lang=lang,
+            pages=pages,
+            attribution=attribution,
+            license_name=license_name,
+            out_dir=zims_dir,
+        )
+        _log(
+            "zims",
+            f"{source.name}: built {out_path.name} "
+            f"({len(pages)} pages, {_human(out_path.stat().st_size)})",
+        )
+        records.append(
+            {
+                "path": out_path,
+                "source": source.name,
+                "title": ZIM_TITLES[lang],
+                "tiers": source.tiers,
+                "license_name": license_name,
+                "sha256": _sha256_file(out_path),
+                "lang": lang,
+                "inputs": [result],
+            }
+        )
+    return records
+
+
+def _build_html_source_zims(
+    source: Source,
+    *,
+    staging_root: Path,
+    zims_dir: Path,
+    license_map: dict[str, dict],
+    skip_fetch: bool,
+    transport=None,
+) -> dict:
+    """HTML scrape lane: one manual index page -> one ZIM of chapters.
+
+    A live run scrapes the manual (index -> chapter links matching the
+    manifest's ``link_regex`` -> one offline page per chapter, politeness
+    delay, loud failures — never a partial or empty ZIM) and stages the
+    rendered pages under ``staging/<source>/``; ``--skip-fetch`` rebuilds
+    from those staged pages and fails loudly when they are missing. There
+    is no Wayback fallback for multi-page scrapes: an unreachable index
+    is a loud stage failure. Returns one record (same shape as the pdf
+    lane's), so the zims.json catalog and bundle manifest pick it up
+    unchanged.
+    """
+    from compendium.htmlscrape import (
+        load_staged_pages,
+        scrape_manual,
+        stage_pages,
+    )
+    from compendium.zim import build_html_zim
+
+    staged_dir = staging_root / source.name
+    title = _source_title(source)
+    if skip_fetch:
+        pages = load_staged_pages(staged_dir)
+        _log(
+            "zims",
+            f"{source.name}: {len(pages)} staged pages (cached, --skip-fetch)",
+        )
+    else:
+        host = urlsplit(source.url).hostname or ""
+        source_label = f"{title}, {host.removeprefix('www.')}"
+        pages = scrape_manual(
+            source.url,
+            source.link_regex,
+            source_label=source_label,
+            transport=transport,
+        )
+        stage_pages(pages, staged_dir)
+        _log(
+            "zims",
+            f"{source.name}: scraped {len(pages)} pages -> {staged_dir}",
+        )
+    license_name = _license_name(source, license_map)
+    out_path = build_html_zim(
+        name=zim_filename(source).removesuffix(".zim"),
+        title=title,
+        lang=source.languages[0],
+        pages=pages,
+        attribution=_zim_attribution(source, license_map),
+        license_name=license_name,
+        out_dir=zims_dir,
+        creator=_zim_creator(source.name),
+    )
+    _log(
+        "zims",
+        f"{source.name}: built {out_path.name} "
+        f"({len(pages)} pages, {_human(out_path.stat().st_size)})",
+    )
+    return {
+        "path": out_path,
+        "source": source.name,
+        "title": title,
+        "tiers": source.tiers,
+        "license_name": license_name,
+        "sha256": _sha256_file(out_path),
+        "lang": source.languages[0],
+        "inputs": [],
+    }
+
+
+def _build_ocw_source_zims(
+    source: Source,
+    *,
+    staging_root: Path,
+    zims_dir: Path,
+    license_map: dict[str, dict],
+    skip_fetch: bool,
+    transport=None,
+) -> dict:
+    """MIT OCW course-zip lane: one course zip -> one ZIM of course PDFs.
+
+    The zip is fetched through the generic fetcher under its own filename
+    (so the manifest's ``sha256:`` map pins it per file) into
+    ``staging/<source>/``, its PDFs are extracted with the Review Focus 4
+    guards (safe names only, ``*.pdf`` only, per-course cap), and they
+    build into ``ocw_<slug>_<lang>_<edition>.zim`` via the existing PDF
+    ZIM lane. ``--skip-fetch`` rebuilds from the staged zip and fails
+    loudly when it is missing. A ZIM newer than its staged zip is left
+    untouched. Returns one record (same shape as the pdf lane's), so the
+    zims.json catalog and the bundle manifest pick it up unchanged.
+    """
+    from compendium.ocw import extract_course_pdfs
+    from compendium.zim import build_pdf_zim
+
+    staged_dir = staging_root / source.name
+    zip_name = PurePosixPath(urlsplit(source.url).path).name
+    zip_path = staged_dir / zip_name
+    if skip_fetch and not zip_path.is_file():
+        raise StageError(
+            "zims",
+            f"{source.name}: --skip-fetch but staged zip missing: {zip_path}; "
+            "run once without --skip-fetch",
+        )
+    out_path = zims_dir / zim_filename(source)
+    result = None
+    if (
+        out_path.exists()
+        and zip_path.is_file()
+        and out_path.stat().st_mtime >= zip_path.stat().st_mtime
+    ):
+        _log(
+            "zims",
+            f"{source.name}: {out_path.name} up to date "
+            f"({_human(out_path.stat().st_size)})",
+        )
+    else:
+        file_source = dataclasses.replace(source, name=zip_name)
+        result = fetch_source(file_source, staged_dir, transport=transport)
+        provenance = "cached" if result.from_cache else result.served_url
+        pin_status = (
+            "pin verified"
+            if source.sha256 and zip_name in source.sha256
+            else "UNPINNED (digest recorded; backfill into the manifest's "
+            "'sha256:' map)"
+        )
+        _log(
+            "zims",
+            f"{source.name}: {zip_name} sha256:{result.sha256} {pin_status} "
+            f"provenance:{provenance} ({_human(result.bytes)})",
+        )
+        pdf_dir = staged_dir / "pdfs"
+        if pdf_dir.exists():
+            shutil.rmtree(pdf_dir)  # rebuild from the zip, never stale files
+        pdfs = extract_course_pdfs(result.path, pdf_dir)
+        _log("zims", f"{source.name}: extracted {len(pdfs)} PDFs from {zip_name}")
+        build_pdf_zim(
+            pdfs,
+            _source_title(source),
+            source.languages[0],
+            out_path,
+            creator=_zim_creator(source.name),
+            attribution=_zim_attribution(source, license_map),
+        )
+        _log(
+            "zims",
+            f"{source.name}: built {out_path.name} ({_human(out_path.stat().st_size)})",
+        )
+    # The zip is the lane's single input; on the up-to-date path re-read
+    # it from cache so the record reports the same provenance shape.
+    if result is None:
+        result = fetch_source(
+            dataclasses.replace(source, name=zip_name), staged_dir, transport=transport
+        )
+    return {
+        "path": out_path,
+        "source": source.name,
+        "title": _source_title(source),
+        "tiers": source.tiers,
+        "license_name": _license_name(source, license_map),
+        "sha256": _sha256_file(out_path),
+        "lang": source.languages[0],
+        "inputs": [result],
+    }
+
+
 def _sha256_file(path: Path) -> str:
     hasher = hashlib.sha256()
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
             hasher.update(chunk)
     return hasher.hexdigest()
+
+
+def _stage_media(
+    sources,
+    *,
+    media_root: Path,
+    skip_fetch: bool = False,
+    skip_zim: bool = False,
+    transport=None,
+    budget_bytes: int | None = None,
+) -> list[dict]:
+    """Media stage (wave 2, Task 6b): stage OCW lecture videos, build NO ZIM.
+
+    Every non-placeholder ``payload: video`` source is one vetted course's
+    lecture-video collection on Internet Archive (see
+    :mod:`compendium.media`). Files stage under
+    ``media_root/<course-slug>/`` through the generic fetcher (per-file
+    sha256 pins, cache, provenance). This stage never calls a ZIM builder
+    and never touches zims.json — videos are stored now and served later
+    (ruling W2-R11).
+
+    The total video budget (``budget_bytes``, default
+    :data:`compendium.media.VIDEO_BUDGET_BYTES` = 20 GB) is enforced in
+    manifest priority order: a course whose selected files would push the
+    running total over the cap is DEFERRED (loud log, ``status:
+    "deferred"`` record) and later, smaller courses are still considered;
+    the staged actuals are re-checked against the cap afterwards and any
+    overrun is a loud stage failure. An IA item whose license is not
+    verified CC BY-NC-SA is EXCLUDED (loud log, ``status: "excluded"``)
+    — the license gate applies to transport selection.
+
+    ``--skip-fetch`` is strict, as in the other lanes: the course's file
+    list is its manifest ``sha256:`` pin map (no metadata API offline),
+    every pinned file must already be staged, and pins are re-verified
+    against the staged bytes. ``--skip-zim`` skips media staging like the
+    multi-GB ZIM downloads. Returns one record per video source:
+    source, slug, status ("staged" | "deferred" | "excluded"), files
+    (FetchResults), bytes, detail.
+    """
+    from compendium.media import (
+        VIDEO_BUDGET_BYTES,
+        LicenseExcluded,
+        MediaError,
+        VideoFile,
+        course_slug,
+        download_url,
+        fetch_video_index,
+        item_id,
+        stage_course_videos,
+    )
+
+    if budget_bytes is None:
+        budget_bytes = VIDEO_BUDGET_BYTES
+    records = []
+    spent = 0
+    for source in sources:
+        if source.payload != "video":
+            continue
+        if source.placeholder:
+            _log(
+                "media",
+                f"{source.name}: skipped (placeholder — license pending, ruling R7)",
+            )
+            continue
+        if skip_zim:
+            _log("media", f"{source.name}: media staging skipped (--skip-zim)")
+            continue
+        try:
+            slug = course_slug(source)
+            item = item_id(source)
+        except MediaError as exc:
+            raise StageError("media", str(exc)) from exc
+        dest_dir = media_root / slug
+        try:
+            if skip_fetch:
+                # Offline mode is strict: the manifest pin map is the file
+                # list; every pinned file must already be staged.
+                pins = source.sha256 or {}
+                if not pins:
+                    raise StageError(
+                        "media",
+                        f"{source.name}: --skip-fetch but the manifest has no "
+                        "sha256 pins (nothing staged yet); run once without "
+                        "--skip-fetch",
+                    )
+                missing = [name for name in pins if not (dest_dir / name).is_file()]
+                if missing:
+                    raise StageError(
+                        "media",
+                        f"{source.name}: --skip-fetch but staged file(s) "
+                        f"missing: {', '.join(sorted(missing))} (expected in "
+                        f"{dest_dir}); run once without --skip-fetch",
+                    )
+                files = [
+                    VideoFile(
+                        name=name,
+                        size=(dest_dir / name).stat().st_size,
+                        url=download_url(item, name),
+                    )
+                    for name in sorted(pins)
+                ]
+            else:
+                files = fetch_video_index(source, transport=transport)
+        except LicenseExcluded as exc:
+            _log("media", f"{source.name}: EXCLUDED — {exc}")
+            records.append(
+                {
+                    "source": source.name,
+                    "slug": slug,
+                    "status": "excluded",
+                    "files": [],
+                    "bytes": 0,
+                    "detail": str(exc),
+                }
+            )
+            continue
+        course_bytes = sum(video.size for video in files)
+        if spent + course_bytes > budget_bytes:
+            _log(
+                "media",
+                f"{source.name}: DEFERRED — {_human(course_bytes)} would push "
+                f"the video total past the {_human(budget_bytes)} budget "
+                f"({_human(spent)} staged so far); documented in the report",
+            )
+            records.append(
+                {
+                    "source": source.name,
+                    "slug": slug,
+                    "status": "deferred",
+                    "files": [],
+                    "bytes": course_bytes,
+                    "detail": "deferred: video budget cap",
+                }
+            )
+            continue
+        results = stage_course_videos(source, files, dest_dir, transport=transport)
+        pins = source.sha256 or {}
+        for result in results:
+            provenance = "cached" if result.from_cache else result.served_url
+            pin_status = (
+                "pin verified"
+                if result.path.name in pins
+                else "UNPINNED (digest recorded; backfill into the manifest's "
+                "'sha256:' map)"
+            )
+            _log(
+                "media",
+                f"{source.name}: {result.path.name} sha256:{result.sha256} "
+                f"{pin_status} provenance:{provenance} ({_human(result.bytes)})",
+            )
+        spent += sum(result.bytes for result in results)
+        _log(
+            "media",
+            f"{source.name}: staged {len(results)} files -> {dest_dir} "
+            f"({_human(sum(r.bytes for r in results))}; video total "
+            f"{_human(spent)} of {_human(budget_bytes)})",
+        )
+        records.append(
+            {
+                "source": source.name,
+                "slug": slug,
+                "status": "staged",
+                "files": results,
+                "bytes": sum(result.bytes for result in results),
+                "detail": f"archive.org item {item}",
+            }
+        )
+    if spent > budget_bytes:
+        raise StageError(
+            "media",
+            f"staged video total {_human(spent)} exceeds the "
+            f"{_human(budget_bytes)} budget (item metadata sizes understated "
+            "the downloads)",
+        )
+    return records
 
 
 def _write_bundle_manifest(
@@ -566,6 +1091,18 @@ def run_pipeline(args) -> int:
         ),
     )
 
+    # --- media (OCW lecture videos: staged files, NO ZIM — ruling W2-R11) ---
+    media_records = _stage(
+        "media",
+        lambda: _stage_media(
+            sources,
+            media_root=content_dir / "media",
+            skip_fetch=args.skip_fetch,
+            skip_zim=args.skip_zim,
+            transport=transport,
+        ),
+    )
+
     # --- db-build ---
     today = datetime.now(UTC).date().isoformat()
     source_versions = {
@@ -580,6 +1117,14 @@ def run_pipeline(args) -> int:
         source_versions[result.path.stem] = f"sha256:{result.sha256}{cached_suffix}"
     for record in built_zims:
         source_versions[record["path"].stem] = f"sha256:{record['sha256']}"
+    for record in media_records:
+        if record["status"] == "staged":
+            source_versions[record["source"]] = (
+                f"{record['detail']}, {len(record['files'])} files, "
+                f"{_human(record['bytes'])}{cached_suffix}"
+            )
+        else:
+            source_versions[record["source"]] = record["detail"]
     db_path = content_dir / "formulary.db"
     db_path.unlink(missing_ok=True)  # rebuild from scratch
     _stage(
@@ -594,34 +1139,58 @@ def run_pipeline(args) -> int:
         f"{len(drugs)} drug rows",
     )
 
-    # --- zim catalog (hub titles + language markers) ---
-    zim_catalog = [
-        {
-            "name": result.path.stem,
-            "title": ZIM_TITLES.get(source.name, source.name),
-            "lang": source.languages[0],
-        }
-        for source, result in zim_results
-    ] + [
-        {
-            "name": record["path"].stem,
-            "title": ZIM_TITLES.get(record["source"], record["source"]),
-            "lang": record["lang"],
-        }
-        for record in built_zims
-    ]
+    # --- zim catalog (hub titles + tiers + language markers) ---
+    # zims.json schema v2 is the hub's single metadata source. It is
+    # written ONLY when the zims stage actually ran: a --skip-zim run sees
+    # partial state (no downloads, no builds) and must never clobber the
+    # catalog a full run wrote.
     zims_json_path = zims_dir / "zims.json"
-    zims_json_path.write_text(json.dumps(zim_catalog, indent=2) + "\n")
-    _log("bundle", f"zim catalog ({len(zim_catalog)} ZIMs) -> {zims_json_path}")
+    if args.skip_zim:
+        _log("bundle", f"zim catalog left untouched (--skip-zim): {zims_json_path}")
+    else:
+        license_map = load_licenses(args.licenses)
+        zim_catalog = [
+            {
+                "name": result.path.stem,
+                "title": _source_title(source),
+                "lang": source.languages[0],
+                "tiers": source.tiers,
+                "source": source.name,
+                "license_name": _license_name(source, license_map),
+            }
+            for source, result in zim_results
+        ] + [
+            {
+                "name": record["path"].stem,
+                "title": record["title"],
+                "lang": record["lang"],
+                "tiers": record["tiers"],
+                "source": record["source"],
+                "license_name": record["license_name"],
+            }
+            for record in built_zims
+        ]
+        zims_json_path.write_text(json.dumps(zim_catalog, indent=2) + "\n")
+        _log("bundle", f"zim catalog ({len(zim_catalog)} ZIMs) -> {zims_json_path}")
 
     # --- bundle manifest ---
     artifacts = [
         db_path,
         *[result.path for _, result in zim_results],
         *[record["path"] for record in built_zims],
+        *[result.path for record in media_records for result in record["files"]],
     ]
     digests = {result.path: result.sha256 for _, result in zim_results}
     digests.update({record["path"]: record["sha256"] for record in built_zims})
+    # Media files were hashed at fetch/stage time; reusing those digests
+    # spares the bundle stage re-hashing GiB of staged video.
+    digests.update(
+        {
+            result.path: result.sha256
+            for record in media_records
+            for result in record["files"]
+        }
+    )
     extras: dict[Path, dict] = {}
     for _, result in zim_results:
         extras[result.path] = {
@@ -639,6 +1208,14 @@ def run_pipeline(args) -> int:
                 for ir in record["inputs"]
             ],
         }
+    for record in media_records:
+        # kind: media — staged video files, no ZIM (ruling W2-R11).
+        for result in record["files"]:
+            extras[result.path] = {
+                "kind": "media",
+                "source": record["source"],
+                "provenance": "cached" if result.from_cache else result.served_url,
+            }
     within = _stage(
         "bundle",
         lambda: _write_bundle_manifest(

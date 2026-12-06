@@ -231,3 +231,26 @@ def test_cache_reuse_verifies_pin_without_network(tmp_path):
     assert "wikipedia-en-medicine" in message
     assert "0" * 64 in message
     assert CONTENT_SHA256 in message
+
+
+def test_dead_zim_download_error_names_the_url(tmp_path):
+    # A dated Kiwix filename that 404s (rotated off the mirror) must fail
+    # with a FetchError naming the dead URL, so the operator can resolve
+    # the current dated file from the OPDS catalog.
+    zim_url = (
+        "https://download.kiwix.org/zim/zimit/medcoe.army.mil_en_borden_2026-12c.zim"
+    )
+    source = make_source(
+        name="medcoe.army.mil_en_borden_2026-12c.zim",
+        url=zim_url,
+        fetch_method="zim-download",
+    )
+
+    def transport(request):
+        return httpx.Response(404, content=b"not found")
+
+    with pytest.raises(FetchError) as excinfo:
+        fetch_source(source, tmp_path, transport=httpx.MockTransport(transport))
+    assert zim_url in str(excinfo.value)
+    assert not (tmp_path / source.name).exists()
+    assert not (tmp_path / f"{source.name}.part").exists()

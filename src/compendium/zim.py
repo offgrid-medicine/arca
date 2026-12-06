@@ -1,15 +1,21 @@
-"""Package PDF bundles into Kiwix-servable ZIM files via ``zimwriterfs``.
+"""Package content into Kiwix-servable ZIM files.
 
-:func:`build_pdf_zim` stages the given PDFs next to a generated
-``index.html`` (a linked list of every PDF, with a source/license footer)
-and shells out to ``zimwriterfs``. The tool is looked up in the repo's
-pinned location (``data/tools/zimwriterfs``) first, then on ``PATH``; when
-it is missing everywhere, a :class:`ZimToolError` with install instructions
-is raised before any work is done.
+Two lanes:
+
+- :func:`build_pdf_zim` stages PDFs next to a generated ``index.html``
+  (a linked list of every PDF, with a source/license footer) and shells
+  out to ``zimwriterfs``. The tool is looked up in the repo's pinned
+  location (``data/tools/zimwriterfs``) first, then on ``PATH``; when it
+  is missing everywhere, a :class:`ZimToolError` with install
+  instructions is raised before any work is done.
+- :func:`build_html_zim` (wave 2, controller ruling) writes pre-rendered
+  HTML pages with the ``zimscraperlib`` Python API (openzim's official
+  scraper library, built on python-libzim) — no subprocess.
 
 The creator/attribution footer defaults to Hesperian (the original use
-case); other sources (WHO, OpenStax, FDA/CDC) pass their own ``creator``
-and ``attribution`` so no ZIM ships with another source's license text.
+case); other sources (WHO, OpenStax, FDA/CDC, MedlinePlus) pass their own
+``creator`` and ``attribution`` so no ZIM ships with another source's
+license text.
 """
 
 import os
@@ -19,7 +25,22 @@ import struct
 import subprocess
 import tempfile
 import zlib
+from datetime import UTC, datetime
 from pathlib import Path
+
+from zimscraperlib.zim import Creator, StaticItem
+from zimscraperlib.zim.metadata import (
+    CreatorMetadata,
+    DateMetadata,
+    DefaultIllustrationMetadata,
+    DescriptionMetadata,
+    LanguageMetadata,
+    LicenseMetadata,
+    NameMetadata,
+    PublisherMetadata,
+    StandardMetadataList,
+    TitleMetadata,
+)
 
 SOURCE_NAME = "Hesperian Health Guides"
 POLICY_URL = "https://hesperian.org/open-copyright-policy/"
@@ -173,3 +194,94 @@ def _favicon_png() -> bytes:
 
 def _zim_name(title: str) -> str:
     return re.sub(r"[^A-Za-z0-9]+", "_", title).strip("_")
+
+
+def build_html_zim(
+    name: str,
+    title: str,
+    lang: str,
+    pages: list,
+    attribution: str,
+    license_name: str,
+    out_dir: Path,
+    *,
+    creator: str = "MedlinePlus.gov",
+    publisher: str = "compendium",
+) -> Path:
+    """Build a ZIM from pre-rendered HTML pages via ``zimscraperlib``.
+
+    ``pages`` are ``compendium.medlineplus.HtmlPage`` records (path,
+    title, html); an ``index.html`` welcome page linking every page,
+    with the ``attribution`` footer and license name, is generated here.
+    ``name`` is the ZIM filename stem: the output is
+    ``out_dir / f"{name}.zim"``.
+    """
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / f"{name}.zim"
+
+    # openZIM caps Description at 80 graphemes; long creator names (the
+    # CDC's full agency name) overflow it, and the Creator metadata field
+    # already carries the attribution.
+    description = f"{title} — offline HTML bundle from {creator}"
+    if len(description) > 80:
+        description = f"{title} — offline HTML bundle"
+
+    with Creator(out_path, main_path="index.html").config_metadata(
+        StandardMetadataList(
+            Name=NameMetadata(name),
+            Language=LanguageMetadata(_LANG_CODES.get(lang, lang)),
+            Title=TitleMetadata(title),
+            Creator=CreatorMetadata(creator),
+            Publisher=PublisherMetadata(publisher),
+            Date=DateMetadata(datetime.now(UTC).date()),
+            Illustration_48x48_at_1=DefaultIllustrationMetadata(_favicon_png()),
+            Description=DescriptionMetadata(description),
+            License=LicenseMetadata(license_name),
+        )
+    ) as zim:
+        zim.add_item(
+            StaticItem(
+                content=_render_pages_index(pages, title, attribution, license_name),
+                path="index.html",
+                title=title,
+                mimetype="text/html",
+            )
+        )
+        for page in pages:
+            zim.add_item(
+                StaticItem(
+                    content=page.html,
+                    path=page.path,
+                    title=page.title,
+                    mimetype="text/html",
+                )
+            )
+    return out_path
+
+
+def _render_pages_index(
+    pages: list, title: str, attribution: str, license_name: str
+) -> str:
+    items = "\n".join(
+        f'    <li><a href="{page.path}">{page.title}</a></li>'
+        for page in sorted(pages, key=lambda p: p.title.lower())
+    )
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{title}</title>
+</head>
+<body>
+  <h1>{title}</h1>
+  <ul>
+{items}
+  </ul>
+  <footer>
+    <p>{attribution}</p>
+    <p>License: {license_name}</p>
+  </footer>
+</body>
+</html>
+"""

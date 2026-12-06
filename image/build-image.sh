@@ -42,9 +42,10 @@ KIWIX_TOOLS_SHA256="a9898fc5363437327350db669bbc03dcc7ecfd498dae727d7184bebe7701
 
 # How much to grow the image file before mounting. Stock Pi OS Lite leaves
 # only ~1.2-1.5 GB free in the rootfs; the wave-1 content payload (~3.4 GiB
-# of ZIMs) plus the venv and apt packages needs ~4.5 GB more, so 8G leaves
-# comfortable headroom for logs and future content.
-IMAGE_GROW_SIZE="8G"
+# of ZIMs) plus the venv and apt packages needs ~4.5 GB more, and the wave-2
+# content lanes grow the payload further — 40G leaves comfortable headroom
+# for logs and future content.
+IMAGE_GROW_SIZE="40G"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -312,6 +313,10 @@ install_content() {
     sudo mkdir -p "${ROOTFS_MNT}${APP_DIR}/zims"
     sudo install -m 0644 "${CONTENT_DIR}/formulary.db" \
         "${ROOTFS_MNT}${APP_DIR}/formulary.db"
+    # The schools curriculum (hub --curriculum) is a repo file, not
+    # pipeline output: ship the repo's copy alongside formulary.db.
+    sudo install -m 0644 "${REPO_ROOT}/curriculum.yaml" \
+        "${ROOTFS_MNT}${APP_DIR}/curriculum.yaml"
 
     # The pipeline writes ZIMs to <content-dir>/zims/ (runbook §1). Copy
     # every ZIM there — Wikipedia, OpenStax, WHO, public health — the same
@@ -321,6 +326,14 @@ install_content() {
         log "  + ${zim##*/}"
         sudo install -m 0644 "${zim}" "${ROOTFS_MNT}${APP_DIR}/zims/"
     done
+
+    # The zims.json catalog (hub titles + language markers) ships next to
+    # the ZIMs — the hub's --zims-dir picks it up, same seam as the VM
+    # path. Written only by full pipeline runs, hence the guard.
+    if [[ -f "${CONTENT_DIR}/zims/zims.json" ]]; then
+        sudo install -m 0644 "${CONTENT_DIR}/zims/zims.json" \
+            "${ROOTFS_MNT}${APP_DIR}/zims/zims.json"
+    fi
 
     # library.xml is built here, not copied from the content dir: its
     # entries must point at /opt/compendium/zims inside the image.
