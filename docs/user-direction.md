@@ -25,6 +25,15 @@ strengthen the cycle over adding a feature.
 - General: keep pushing style/UX consistency across every surface the
   user can land on.
 
+## 2026-12-07 — Identity research must be upstream-driven
+
+The IdP choice is informed by what the OSS platforms we integrate
+(Kolibri, the EMR candidates, OpenBoxes, ERPNext) can or will support —
+their actual auth surfaces (local-only / LDAP / OIDC client / proxy auth)
+are the deciding evidence, not IdP feature lists in the abstract. Applies
+to the identity+notify vetting (docs/research/) and the step-4 design
+wave: build the upstream-auth matrix first, choose the IdP against it.
+
 ## 2026-12-07 — Process: keep memory across sessions
 
 "Take notes of what I ask for and re-use memories from this workspace."
