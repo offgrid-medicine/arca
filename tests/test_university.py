@@ -236,23 +236,75 @@ def test_import_script_hardlink_fallback_is_logged():
     assert "log " in stage_fn[:fallback_at], "the copy fallback must be logged"
 
 
-def test_import_script_importcontent_invocation_is_pinned_and_marked():
-    # One clearly-marked invocation (T6 verifies the exact 0.19.5 flags
-    # against `kolibri manage importcontent --help` in the live VM).
+def test_import_script_import_invocations_are_the_live_verified_ones():
+    # T6 live verification against the 0.19.5 pex: the old best-guess
+    # `importcontent <id> --local --drive` does not exist (argparse
+    # rejects it — importcontent has network/disk subcommands). The
+    # verified flow is importchannel disk (registers ChannelMetadata +
+    # nodes, copying the db from the drive layout) followed by
+    # importcontent disk (annotates availability from the staged
+    # storage; pre-staged files are size-matched and never copied).
     text = IMPORT_SCRIPT.read_text(encoding="utf-8")
-    assert text.count("manage importcontent") == 1
-    import_line = next(
-        line for line in text.splitlines() if "manage importcontent" in line
+    assert "manage importcontent" in text
+    assert "--local" not in text
+
+    import_fn = text.split("import_channels()", 1)[1].split("\n}", 1)[0]
+    channel_line = next(
+        line
+        for line in import_fn.splitlines()
+        if "manage importchannel disk" in line
     )
-    assert "--local" in import_line
-    assert "--drive" in import_line
-    assert "PINNED" in text, "the invocation must be marked for T6 verification"
+    assert '"${channel_id}" "${DRIVE_DIR}"' in channel_line
+    content_line = next(
+        line for line in import_fn.splitlines() if "manage importcontent disk" in line
+    )
+    assert '"${channel_id}" "${KOLIBRI_HOME}"' in content_line
+    # importchannel must precede importcontent (importcontent refuses a
+    # channel id with no ChannelMetadata row).
+    assert import_fn.index("manage importchannel") < import_fn.index(
+        "manage importcontent"
+    )
+    assert "PINNED" in text and "verified live" in text
+
+    # The channel-db link must live in the DRIVE layout, never at the
+    # import destination: importchannel COPIES the db into KOLIBRI_HOME,
+    # and a FileCopy onto the same inode would truncate it.
+    link_fn = text.split("link_channel_dbs()", 1)[1].split("\n}", 1)[0]
+    assert '${DRIVE_DIR}/content/databases/' in link_fn
+    assert '${KOLIBRI_HOME}/content/databases' not in link_fn
 
 
 def test_import_script_enables_learner_self_signup():
     text = IMPORT_SCRIPT.read_text(encoding="utf-8")
     assert "learner_can_sign_up" in text
-    assert 'ADMIN_USER="arca-admin"' in text
+    assert 'ADMIN_USER="arca_admin"' in text
+
+
+def test_import_script_provisioning_is_the_live_verified_flow():
+    # T6 live verification: the original all-in-one shell snippet used
+    # FacilityDataset.get_or_create(facility=...) — FacilityDataset has
+    # no `facility` field in 0.19.5 (the FK lives on Facility.dataset) —
+    # and never marked the DEVICE provisioned, so Kolibri would have
+    # kept serving its first-run setup wizard. The verified flow:
+    #   1. `provisiondevice --noinput` creates the facility (nonformal
+    #      preset + explicit learner_can_sign_up facility_settings) and
+    #      provisions the device;
+    #   2. a shell snippet creates the superuser via the ORM's
+    #      create_superuser, password from the ENVIRONMENT.
+    text = IMPORT_SCRIPT.read_text(encoding="utf-8")
+    body = text.split("provision_facility()", 1)[1].split("\n}", 1)[0]
+    assert "manage provisiondevice --noinput" in body
+    assert "--preset nonformal" in body
+    assert '"learner_can_sign_up": true' in body
+    assert "create_superuser" in body
+    # Review Focus 4: provisiondevice only accepts the password via
+    # argv — that option must never be used.
+    assert "--superuserpassword" not in text
+    # provisiondevice precedes the superuser snippet (the snippet gets
+    # the facility by name).
+    assert body.index("manage provisiondevice") < body.index(
+        "FacilityUser.objects.create_superuser"
+    )
 
 
 def test_import_script_reprovisions_admin_after_partial_failure():
@@ -277,14 +329,18 @@ def test_import_script_reprovisions_admin_after_partial_failure():
     # exists; generate (and write the file) only when it does not.
     assert guard < file_check < reuse < generate
     assert body.index("install -m 0600") > generate
+    # T6 live finding: /etc/arca may not exist on a pre-sourced
+    # appliance — the credential write must create the directory first.
+    assert body.index("install -d") < body.index("install -m 0600")
 
 
 def test_import_script_ownership_correct_by_construction():
-    # Fix round 1, Critical 2: every root-side path under KOLIBRI_HOME —
-    # the media storage AND content/databases with its channel-db links —
-    # exists before the recursive chown, and the first kolibri write
-    # (import_channels) runs after it, so the service user can create
-    # SQLite journal files no matter where a previous run stopped.
+    # Fix round 1, Critical 2: every root-side path the service user
+    # needs — the media storage under KOLIBRI_HOME and the drive-layout
+    # channel-db links — exists before the recursive chown, and the
+    # first kolibri write (import_channels) runs after it, so the
+    # service user can create SQLite journal files no matter where a
+    # previous run stopped.
     text = IMPORT_SCRIPT.read_text(encoding="utf-8")
 
     link_fn = text.split("link_channel_dbs()", 1)[1].split("\n}", 1)[0]
@@ -321,11 +377,18 @@ def test_kolibri_service_unit():
     # content from a separate alternate-origin port that a single-origin
     # proxy cannot capture — so Kolibri binds the guest LAN. The bind
     # address stays ONE obvious line.
-    binds = re.findall(r"^Environment=KOLIBRI_BIND=(\S+)$", unit, re.MULTILINE)
+    # T6 live verification: `kolibri start` has no --host flag in 0.19.5;
+    # the bind is the LISTEN_ADDRESS option (env override), and
+    # --foreground is required (start daemonizes by default, defeating
+    # Type=simple).
+    binds = re.findall(
+        r"^Environment=KOLIBRI_LISTEN_ADDRESS=(\S+)$", unit, re.MULTILINE
+    )
     assert binds == ["0.0.0.0"], "the bind address must be one obvious line"
     exec_start = re.search(r"^ExecStart=(.*)$", unit, re.MULTILINE).group(1)
     assert "/opt/compendium/university/kolibri-0.19.5.pex" in exec_start
-    assert "${KOLIBRI_BIND}" in exec_start
+    assert "--host" not in exec_start
+    assert "--foreground" in exec_start
     assert "--port 8082" in exec_start  # packs/university/pack.yaml
     assert "Restart=on-failure" in unit
     assert "NoNewPrivileges=true" in unit
@@ -372,7 +435,7 @@ def test_install_university_script():
     assert "/var/lib/kolibri" in text
 
     # Payload lands under /opt/compendium/university; media trees move
-    # (never copy) — they are GiB on a 40G disk.
+    # (never copy) — they are GiB on a 60G disk.
     assert "/opt/compendium/university" in text
     assert "mv " in text
 
@@ -387,6 +450,46 @@ def test_install_university_script():
     assert "--no-block" in text
 
 
+def test_install_university_verifies_pex_digest():
+    # Review Important (Task 4 -> T6): the pex executes at every boot, so
+    # the guest re-verifies it against a shipped digest before anything
+    # installs from it — the same discipline as the kiwix-tools tarball
+    # (KIWIX_X86_SHA256 in install-in-guest.sh).
+    text = INSTALL_SCRIPT.read_text(encoding="utf-8")
+    bash_syntax_ok(INSTALL_SCRIPT)
+
+    match = re.search(r'^KOLIBRI_PEX_SHA256="([0-9a-f]{64})"', text, re.MULTILINE)
+    assert match, "install-university.sh must pin KOLIBRI_PEX_SHA256 (64 hex)"
+    assert "sha256sum -c" in text
+
+    # The guest pin must equal the manifest's sha256: pin on the
+    # university-kolibri source (the host-side fetch verification).
+    manifest = (REPO_ROOT / "manifest.yaml").read_text(encoding="utf-8")
+    block = manifest.split("- name: university-kolibri", 1)[1]
+    manifest_pin = re.search(
+        r"kolibri-0\.19\.5\.pex:\s*([0-9a-f]{64})", block
+    )
+    assert manifest_pin, (
+        "manifest.yaml's university-kolibri source must carry the "
+        "sha256: pin for kolibri-0.19.5.pex"
+    )
+    assert match.group(1) == manifest_pin.group(1), (
+        "guest pex pin must equal the manifest's university-kolibri sha256 pin"
+    )
+
+    # Verification runs after the payload lands and before the units are
+    # installed/started (the pex must never run unverified).
+    main_body = text.split("main() {", 1)[1]
+    order = [
+        main_body.index("install_payload"),
+        main_body.index("verify_pex"),
+        main_body.index("install_units"),
+    ]
+    assert order == sorted(order), (
+        "main() must run install_payload -> verify_pex -> install_units"
+    )
+
+
 def test_provision_vm_pushes_pack_payloads_via_generic_hook():
     text = PROVISION_VM.read_text(encoding="utf-8")
     bash_syntax_ok(PROVISION_VM)
@@ -399,6 +502,13 @@ def test_provision_vm_pushes_pack_payloads_via_generic_hook():
     # Media trees are named by the pack's own media-sources.txt and are
     # size-gated like the ZIMs (a re-provision must not re-push GiB).
     assert "media-sources.txt" in text
+    # T6 live-run finding: the list must be mapfile'd into an array —
+    # a `while read < file` loop shares stdin with the guest_ssh calls
+    # inside it, and the first ssh swallows every remaining line (only
+    # the first media tree was pushed).
+    hook = text.split("push_pack_payloads()", 1)[1].split("\n}", 1)[0]
+    assert "mapfile" in hook
+    assert 'done <"${payload_dir}/media-sources.txt"' not in hook
 
     # The hook runs in the pre-sourced branch only (bare appliances carry
     # no content).

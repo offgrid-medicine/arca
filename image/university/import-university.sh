@@ -15,10 +15,10 @@
 #      ($KOLIBRI_HOME/content/storage/<c1>/<c2>/<checksum>.<ext>), falling
 #      back to a logged copy when the link crosses filesystems (EXDEV —
 #      Review Focus 5);
-#   2. hardlinks each channel db into the drive layout
-#      ($KOLIBRI_HOME/content/databases/) and imports it
-#      non-interactively;
-#   3. creates the ARCA facility, the arca-admin superuser (generated
+#   2. hardlinks each channel db into a drive layout
+#      ($UNIVERSITY_DIR/drive/content/databases/) and imports it
+#      non-interactively (importchannel disk, then importcontent disk);
+#   3. creates the ARCA facility, the arca_admin superuser (generated
 #      password -> root-only /etc/arca/university-admin, never logged —
 #      Review Focus 4), and enables learner self-signup;
 #   4. touches /var/lib/kolibri/.arca-import-done ONLY on full success.
@@ -38,9 +38,12 @@ PEX="${UNIVERSITY_DIR}/kolibri-0.19.5.pex"
 CHANNELS_DIR="${UNIVERSITY_DIR}/channels"
 IMPORT_MANIFEST="${UNIVERSITY_DIR}/import-manifest.tsv"
 STORAGE_DIR="${KOLIBRI_HOME}/content/storage"
+DRIVE_DIR="${UNIVERSITY_DIR}/drive"
 MARKER="${KOLIBRI_HOME}/.arca-import-done"
 ADMIN_CRED="/etc/arca/university-admin"
-ADMIN_USER="arca-admin"
+# Letters/numbers/underscores only: Kolibri's user model full_clean()
+# rejects hyphens (T6 live finding — 'arca-admin' fails validation).
+ADMIN_USER="arca_admin"
 
 log() {
     echo "[import-university] $*"
@@ -102,16 +105,15 @@ stage_media() {
 }
 
 link_channel_dbs() {
-    # A local import reads the channel db from the drive's
-    # content/databases/; the drive IS KOLIBRI_HOME here, whose
-    # content/storage/ stage_media already populated. This runs as root,
-    # BEFORE main's recursive chown, so the service user owns the
-    # directory (SQLite journal files land next to the db) and the links
-    # by construction, not by ordering luck.
+    # `importchannel disk` reads the channel db from a DRIVE layout —
+    # <drive>/content/databases/<channel_id>.sqlite3 — and COPIES it into
+    # KOLIBRI_HOME itself. The link must therefore live under a separate
+    # drive dir, never at the import destination: FileCopy onto the same
+    # inode would truncate the db (T6 live verification).
     local db channel_id drive_db
     for db in "${CHANNELS_DIR}"/*.sqlite3; do
         channel_id="$(basename "${db}" .sqlite3)"
-        drive_db="${KOLIBRI_HOME}/content/databases/${channel_id}.sqlite3"
+        drive_db="${DRIVE_DIR}/content/databases/${channel_id}.sqlite3"
         mkdir -p "$(dirname "${drive_db}")"
         if [[ ! -e "${drive_db}" ]]; then
             if ln "${db}" "${drive_db}" 2>/dev/null; then
@@ -130,9 +132,18 @@ import_channels() {
     for db in "${CHANNELS_DIR}"/*.sqlite3; do
         channel_id="$(basename "${db}" .sqlite3)"
         log "importing channel ${channel_id}"
-        # PINNED 0.19.5 import invocation — ONE line, verified/corrected
-        # by T6 against the pex's own --help output in the live VM.
-        kolibri_cmd manage importcontent "${channel_id}" --local --drive "${KOLIBRI_HOME}"
+        # PINNED 0.19.5 invocations — verified live in the T6 VM against
+        # the pex's own importchannel/importcontent help and a full
+        # first-boot import. Two steps per channel:
+        #   importchannel disk <id> <drive> — registers ChannelMetadata +
+        #     the topic/content tree (importcontent refuses an unknown id);
+        #   importcontent disk <id> <dir>   — annotates file availability
+        #     from <dir>/content/storage. <dir> is KOLIBRI_HOME itself:
+        #     stage_media already hardlinked every needed file there, and
+        #     the importer skips files whose size matches, so nothing is
+        #     copied — the command only marks the pre-staged files usable.
+        kolibri_cmd manage importchannel disk "${channel_id}" "${DRIVE_DIR}"
+        kolibri_cmd manage importcontent disk "${channel_id}" "${KOLIBRI_HOME}"
     done
 }
 
@@ -144,6 +155,18 @@ admin_user_present() {
 import sys
 from kolibri.core.auth.models import FacilityUser
 sys.exit(0 if FacilityUser.objects.filter(username='${ADMIN_USER}').exists() else 1)
+" >/dev/null 2>&1
+}
+
+device_provisioned() {
+    # provisiondevice is NOT idempotent — provision_device() raises
+    # DeviceAlreadyProvisioned on a re-run (T6 live finding: an
+    # interrupted run can leave the device provisioned with the admin
+    # user still missing).
+    kolibri_cmd manage shell -c "
+import sys
+from kolibri.core.device.utils import device_provisioned
+sys.exit(0 if device_provisioned() else 1)
 " >/dev/null 2>&1
 }
 
@@ -170,6 +193,9 @@ provision_facility() {
             die "credential file ${ADMIN_CRED} has no password line; refusing to rotate it silently"
     else
         password="$(openssl rand -base64 24)"
+        # /etc/arca may not exist yet on a pre-sourced appliance (only
+        # the bare shape's installer creates it) — T6 live finding.
+        install -d -m 0755 "$(dirname "${ADMIN_CRED}")"
         install -m 0600 -o root -g root /dev/null "${ADMIN_CRED}"
         {
             printf 'ARCA university (Kolibri) administrator\n'
@@ -177,27 +203,49 @@ provision_facility() {
             printf 'password: %s\n' "${password}"
         } >> "${ADMIN_CRED}"
     fi
-    # Non-interactive facility + superuser + learner self-signup via a
-    # `manage shell -c` snippet (0.19.5 has no non-interactive
-    # createsuperuser for facility users; the interactive operator
-    # fallback is `kolibri manage createsuperuser`). T6 verifies this
-    # snippet live.
+    # PINNED 0.19.5 provisioning — verified live in the T6 VM. Two steps:
+    #
+    #   1. `provisiondevice` (0.19.5's supported non-interactive path)
+    #      creates the ARCA facility with the nonformal preset (which
+    #      natively enables learner self-signup; the facility_settings
+    #      file pins it explicitly), sets learner-can-sign-up, and marks
+    #      the DEVICE provisioned — without that, Kolibri keeps showing
+    #      its first-run setup wizard and the first LAN comer could
+    #      claim superuser. A re-run with the facility already present
+    #      reuses it (partial-failure posture). NO superuser args here:
+    #      provisiondevice only takes the password via argv, and the
+    #      password must never appear in argv (Review Focus 4).
+    #   2. a `manage shell -c` snippet creates the superuser via the
+    #      ORM's create_superuser (user + facility admin + device
+    #      superuser in one call), reading the password from the
+    #      ENVIRONMENT, never argv. (0.19.5 has no non-interactive
+    #      createsuperuser; the interactive operator fallback is
+    #      `kolibri manage createsuperuser`.)
+    if device_provisioned; then
+        log "device already provisioned (interrupted earlier run) — skipping provisiondevice"
+    else
+        local facility_settings
+        facility_settings="$(mktemp)"
+        printf '{"learner_can_sign_up": true}\n' >"${facility_settings}"
+        chmod 0644 "${facility_settings}"
+        kolibri_cmd manage provisiondevice --noinput \
+            --facility "ARCA" \
+            --preset nonformal \
+            --language_id en \
+            --facility_settings "${facility_settings}"
+        rm -f "${facility_settings}"
+    fi
     ARCA_ADMIN_PASSWORD="${password}" ARCA_ADMIN_USER="${ADMIN_USER}" \
         kolibri_cmd manage shell -c "
 import os
-from kolibri.core.auth.models import Facility, FacilityDataset, FacilityUser, Role
-facility, _ = Facility.objects.get_or_create(name='ARCA')
-dataset, _ = FacilityDataset.objects.get_or_create(facility=facility)
-dataset.learner_can_sign_up = True
-dataset.save()
-user = FacilityUser.objects.filter(username=os.environ['ARCA_ADMIN_USER'], facility=facility).first()
-if user is None:
-    user = FacilityUser(username=os.environ['ARCA_ADMIN_USER'], facility=facility)
-user.set_password(os.environ['ARCA_ADMIN_PASSWORD'])
-user.is_active = True
-user.save()
-if not user.roles.filter(role_name='superuser').exists():
-    Role.objects.create(user=user, collection=facility, role_name='superuser')
+from kolibri.core.auth.models import Facility, FacilityUser
+facility = Facility.objects.get(name='ARCA')
+if not FacilityUser.objects.filter(username=os.environ['ARCA_ADMIN_USER'], facility=facility).exists():
+    FacilityUser.objects.create_superuser(
+        os.environ['ARCA_ADMIN_USER'],
+        os.environ['ARCA_ADMIN_PASSWORD'],
+        facility=facility,
+    )
 "
     unset password
     log "facility 'ARCA' + superuser '${ADMIN_USER}' provisioned (credential: ${ADMIN_CRED}, root-only 0600)"
@@ -219,10 +267,12 @@ main() {
 
     stage_media
     link_channel_dbs
-    # Everything root created above — media storage, the channel-db
-    # links AND their directories — must belong to the service user
-    # before kolibri writes anything (SQLite journal files included):
-    # ownership correct by construction, not by ordering luck.
+    # Everything root created above — the media storage directories and
+    # links — must belong to the service user before kolibri writes
+    # anything (importchannel copies the channel dbs into KOLIBRI_HOME
+    # and SQLite journal files land next to them): ownership correct by
+    # construction, not by ordering luck. The drive-layout links under
+    # DRIVE_DIR are only ever read by the service user.
     chown -R "${KOLIBRI_USER}:${KOLIBRI_USER}" "${KOLIBRI_HOME}"
     import_channels
     provision_facility

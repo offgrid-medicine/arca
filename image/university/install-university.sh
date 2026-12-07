@@ -16,6 +16,16 @@
 
 set -euo pipefail
 
+# --- Pinned versions (bump deliberately, then re-test the whole pipeline) ---
+# Kolibri 0.19.5 pex, pushed by provision-vm.sh from the pipeline's
+# data/university/. This MUST equal the sha256: pin on the manifest's
+# 'university-kolibri' source (verified at fetch time on the host); it
+# is re-verified here, in the guest, before anything installs from it —
+# the pex runs at every boot via arca-university-import.service, the
+# same discipline as KIWIX_X86_SHA256 in image/vm/install-in-guest.sh.
+KOLIBRI_PEX_SHA256="96b23180f33efeda60053960e31b254acf4fe90c4275ab944b18167fe3568d46"
+# --- End pins ---------------------------------------------------------------
+
 PACK_USER="kolibri"
 KOLIBRI_HOME="/var/lib/kolibri"
 UNIVERSITY_DIR="/opt/compendium/university"
@@ -97,6 +107,16 @@ install_payload() {
     chown -R "${PACK_USER}:${PACK_USER}" "${UNIVERSITY_DIR}"
 }
 
+verify_pex() {
+    # The pex executes on every boot (arca-university-import.service);
+    # verify it against the shipped digest before it is ever run — the
+    # same discipline as the kiwix-tools tarball in install-in-guest.sh.
+    # Runs after install_payload so it covers both the freshly-moved
+    # payload and the already-installed copy a re-run keeps.
+    log "verifying Kolibri pex sha256"
+    echo "${KOLIBRI_PEX_SHA256}  ${UNIVERSITY_DIR}/kolibri-0.19.5.pex" | sha256sum -c -
+}
+
 install_units() {
     local pack="$1"
     log "installing university units"
@@ -117,6 +137,7 @@ main() {
     preflight "${pack}"
     create_user
     install_payload "${pack}"
+    verify_pex
     install_units "${pack}"
     log "done — the first import runs in the background;"
     log "watch: journalctl -u arca-university-import.service -f"

@@ -207,7 +207,15 @@ push_pack_payloads() {
         # Media trees are GiB: size-gated like the ZIMs — a tree the guest
         # already holds (same byte count, staged or installed) is skipped.
         if [[ -f "${payload_dir}/media-sources.txt" ]]; then
-            while IFS= read -r rel; do
+            # mapfile into an array, NOT `while read < file`: every
+            # guest_ssh call in the loop body reads stdin, and with the
+            # list file redirected as the loop's stdin the first ssh
+            # swallows all remaining lines (T6 live-run finding: only
+            # the first media tree was ever pushed).
+            local rels=()
+            mapfile -t rels <"${payload_dir}/media-sources.txt"
+            local rel
+            for rel in "${rels[@]}"; do
                 [[ -n "${rel}" ]] || continue
                 name="$(basename "${rel}")"
                 if [[ ! -d "${CONTENT_DIR}/${rel}" ]]; then
@@ -224,7 +232,7 @@ push_pack_payloads() {
                 guest_ssh "mkdir -p '${GUEST_STAGE}/${pack}/media/${name}'"
                 tar -C "${CONTENT_DIR}/${rel}" -cf - . |
                     guest_ssh "tar -C '${GUEST_STAGE}/${pack}/media/${name}' -xf -"
-            done <"${payload_dir}/media-sources.txt"
+            done
         fi
     done
 }
