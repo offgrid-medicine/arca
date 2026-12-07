@@ -450,6 +450,36 @@ def test_install_university_script():
     assert "--no-block" in text
 
 
+def test_install_university_writes_hub_enablement_marker():
+    # Pack-driven enablement (hub-chrome wave): the hub unit reads
+    # /etc/arca/university-enabled as an optional EnvironmentFile and
+    # appends its ARCA_UNIVERSITY_ARGS to ExecStart. The installer drops
+    # the marker as part of its payload install — re-provisioned/rebuilt
+    # appliances land it through the normal installer path, so a plain
+    # content-rewriting write is idempotent. The installer must also
+    # restart the hub: install-in-guest.sh restarts the hub BEFORE the
+    # pack hook runs, so without a restart here a live appliance would
+    # keep the destination off until the next hub restart.
+    text = INSTALL_SCRIPT.read_text(encoding="utf-8")
+
+    assert "/etc/arca/university-enabled" in text
+    assert "ARCA_UNIVERSITY_ARGS=--university-url http://127.0.0.1:8082" in text, (
+        "the marker must carry --university-url for the Kolibri loopback "
+        "(:8082, pack.yaml's port)"
+    )
+
+    # Marker lands before the units step, and the hub is restarted there.
+    main_body = text.split("main() {", 1)[1]
+    assert main_body.index("write_enablement_marker") < main_body.index(
+        "install_units"
+    )
+    install_units_fn = text.split("install_units()", 1)[1].split("\n}", 1)[0]
+    assert "systemctl restart compendium-hub.service" in install_units_fn, (
+        "re-running the installer on a live appliance must flip the card "
+        "on without a manual hub restart"
+    )
+
+
 def test_install_university_verifies_pex_digest():
     # Review Important (Task 4 -> T6): the pex executes at every boot, so
     # the guest re-verifies it against a shipped digest before anything

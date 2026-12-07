@@ -1255,6 +1255,13 @@ the appliance's LAN at **`:8082`**. The hub's University card and
 The library itself (`/`, `/content/…`, `/formulary`, `/library`) stays
 open — no login anywhere on the hub.
 
+**Hub enablement.** The hub's University card/nav follow the installed
+pack: the installer drops `/etc/arca/university-enabled` (an optional
+`EnvironmentFile` whose `ARCA_UNIVERSITY_ARGS` appends `--university-url`
+to the hub's `ExecStart`); bare appliances lack the file, so the card is
+absent and `/learn/` 404s. Re-provisioned/rebuilt appliances get the
+marker through the normal pack-install path — no migration.
+
 **First boot.** `arca-university-import.service` (oneshot, root)
 hardlinks the staged media into Kolibri's content storage, imports both
 filtered channels, creates the `ARCA` facility + `arca_admin`

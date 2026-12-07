@@ -12,7 +12,8 @@
 #   <pack-dir>/media/<tree>/           (the khan lanes' staged media trees)
 #
 # Idempotent: re-runs keep already-installed payload/media (provision-vm.sh
-# size-gates the GiB media re-push, so a staged tree is always a fresh one).
+# size-gates the GiB media re-push, so a staged tree is always a fresh one)
+# and rewrite identical unit/marker content.
 
 set -euo pipefail
 
@@ -117,6 +118,21 @@ verify_pex() {
     echo "${KOLIBRI_PEX_SHA256}  ${UNIVERSITY_DIR}/kolibri-0.19.5.pex" | sha256sum -c -
 }
 
+write_enablement_marker() {
+    # Pack-driven hub enablement: compendium-hub.service reads this file as
+    # an optional EnvironmentFile and appends ${ARCA_UNIVERSITY_ARGS} to its
+    # ExecStart. A bare appliance has no marker -> no University card/nav,
+    # /learn/ 404s. Plain rewrite of identical content on re-runs. The port
+    # is the pack's own (packs/university/pack.yaml, echoed in
+    # kolibri.service's --port 8082).
+    log "writing hub enablement marker /etc/arca/university-enabled"
+    install -d -m 0755 /etc/arca
+    printf '%s\n' \
+        'ARCA_UNIVERSITY_ARGS=--university-url http://127.0.0.1:8082' \
+        > /etc/arca/university-enabled
+    chmod 0644 /etc/arca/university-enabled
+}
+
 install_units() {
     local pack="$1"
     log "installing university units"
@@ -130,6 +146,12 @@ install_units() {
     # imports) runs in the background; kolibri.service orders After it.
     # Watch: journalctl -u arca-university-import.service -f
     systemctl restart --no-block arca-university-import.service kolibri.service
+    # The hub reads the enablement marker at service start, and the base
+    # installer restarts the hub BEFORE the pack hook runs — restart it
+    # here so the University card/nav come up with the pack (and a re-run
+    # of this installer on a live appliance flips them on without a
+    # manual hub restart).
+    systemctl restart compendium-hub.service
 }
 
 main() {
@@ -138,6 +160,7 @@ main() {
     create_user
     install_payload "${pack}"
     verify_pex
+    write_enablement_marker
     install_units "${pack}"
     log "done — the first import runs in the background;"
     log "watch: journalctl -u arca-university-import.service -f"
