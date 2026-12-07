@@ -1,7 +1,7 @@
 # Hub Chrome Unification + Mobile — Design
 
 Date: 2026-12-07
-Status: draft (user-driven; autonomy mandate — proceed, owner reviews at check-in)
+Status: implemented
 Parent: library spec + user-direction 2026-12-07 UX entry
 
 ## Intent and the why
