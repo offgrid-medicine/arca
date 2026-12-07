@@ -684,7 +684,7 @@ def test_state_corrupt_json_fails_loudly(tmp_path):
     assert state_path.read_text() == "{ not json"  # never silently reset
 
 
-def test_zims_json_regenerated_with_schema_v2_keys(tmp_path):
+def test_zims_json_regenerated_with_schema_v3_keys(tmp_path):
     zims_dir = make_zims_dir(tmp_path)
     # A catalog entry owned by another lane must survive regeneration.
     other = {
@@ -716,11 +716,35 @@ def test_zims_json_regenerated_with_schema_v2_keys(tmp_path):
         "tiers",
         "source",
         "license_name",
+        "type",
+        "kind",
     }
     assert entry["lang"] == "en"
     assert entry["tiers"] == [0, 1]
     assert entry["source"] == "wikipedia-en-medicine"
     assert entry["license_name"]
+
+
+def test_apply_regenerated_entry_carries_type_and_kind(tmp_path):
+    # Hub-UX wave, Task 1 (cross-wave integration): an appliance
+    # `update apply` regenerates the updated source's zims.json entry from
+    # the manifest — it MUST carry the v3 keys (content_type as `type`,
+    # kind "zim"), or every apply would strip them and silently degrade
+    # the hub's library facets for the updated source.
+    zims_dir = make_zims_dir(tmp_path)
+    apply_updates(
+        [make_source(content_type="encyclopedia")],
+        zims_dir,
+        tmp_path / "updates-state.json",
+        make_apply_client(),
+        budget_gb=64.0,
+        smoke=ok_smoke(),
+        catalog_updater=noop_catalog,
+    )
+    catalog = json.loads((zims_dir / "zims.json").read_text())
+    entry = next(e for e in catalog if e["source"] == "wikipedia-en-medicine")
+    assert entry["type"] == "encyclopedia"
+    assert entry["kind"] == "zim"
 
 
 def test_apply_zims_json_uses_license_display_name(tmp_path):
@@ -749,7 +773,7 @@ def test_apply_zims_json_uses_license_display_name(tmp_path):
 
 def test_apply_zims_json_license_key_fallback_without_map(tmp_path):
     # No licenses map (the default): the entry still validates against
-    # schema v2, with the license key as the display-name fallback.
+    # schema v3, with the license key as the display-name fallback.
     zims_dir = make_zims_dir(tmp_path)
     apply_updates(
         [make_source()],

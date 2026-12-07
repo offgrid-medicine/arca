@@ -1,0 +1,106 @@
+/* ==========================================================================
+   ARCA reading-page styles — injected by the /content/ proxy into every
+   proxied kiwix page, concatenated after tokens.css in one inline style
+   block (see app.py injection_payload).
+
+   ADDITIVE ONLY. These rules style foreign ZIM pages we do not control:
+   element selectors and inherited properties only (type, color, links),
+   never layout — no position/float/display, no !important, no class or id
+   selectors that could collide with a ZIM's own. A ZIM with its own
+   conflicting styles keeps its layout; bare pages gain our typography, so
+   reading looks like the same product as the hub. The static guards in
+   tests/test_web.py enforce all of this. The #arca-topbar block is exempt:
+   it styles our own injected element, never the ZIM's content.
+   ========================================================================== */
+
+body {
+  font-family: var(--arca-font-family);
+  line-height: var(--arca-leading);
+  color: var(--arca-color-ink);
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  line-height: 1.25;
+  color: var(--arca-color-ink);
+}
+
+h1 {
+  font-size: 1.6em;
+}
+
+h2 {
+  font-size: 1.35em;
+}
+
+h3 {
+  font-size: 1.15em;
+}
+
+a {
+  color: var(--arca-color-primary);
+}
+
+/* --- ARCA top bar (our own element, exempt from the additive rules) --- */
+
+#arca-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 2147483000;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--arca-space-1) var(--arca-space-3);
+  padding: 0.35rem 0.9rem;
+  background: var(--arca-color-primary);
+  color: var(--arca-color-primary-contrast);
+  font-family: var(--arca-font-family);
+  font-size: var(--arca-text-sm);
+  line-height: 1.4;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  text-align: left;
+}
+
+#arca-topbar a {
+  color: var(--arca-color-primary-contrast);
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--arca-touch);
+  padding: 0 var(--arca-space-2);
+  border-radius: var(--arca-radius-sm);
+}
+
+#arca-topbar a:hover,
+#arca-topbar a:focus {
+  background: rgba(255, 255, 255, 0.2);
+  text-decoration: underline;
+}
+
+#arca-topbar .arca-site-title {
+  font-weight: 700;
+  font-size: var(--arca-text-base);
+}
+
+#arca-topbar nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem;
+}
+
+#arca-topbar .arca-lang-toggle {
+  margin-left: auto;
+  border: 1px solid rgba(255, 255, 255, 0.6);
+}
+
+/* Reading pages never load style.css, so their print rule lives here:
+   the injected hub bar must not appear on a printed article. */
+@media print {
+  #arca-topbar {
+    display: none;
+  }
+}

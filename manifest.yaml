@@ -30,6 +30,7 @@
 # here from data/bundle-manifest.json.
 sources:
   - name: who-eml-en
+    content_type: formulary
     payload: api
     license: who-free-use
     url: https://www.who.int/publications/i/item/WHO-MHP-HPS-EML-2023.02
@@ -43,6 +44,7 @@ sources:
   # names come from one Wikidata SPARQL query (exact en-label match),
   # cached on disk. Unmatched drugs are flagged missing-es, never dropped.
   - name: wikidata-inn-es
+    content_type: formulary
     payload: api
     license: cc0-1.0
     url: https://query.wikidata.org/sparql
@@ -53,6 +55,7 @@ sources:
     redistributable: true
 
   - name: dailymed-labels
+    content_type: formulary
     payload: api
     license: public-domain-us-gov
     url: https://dailymed.nlm.nih.gov/dailymed/services/v2/
@@ -63,6 +66,7 @@ sources:
     redistributable: true
 
   - name: wikipedia-en-medicine
+    content_type: encyclopedia
     payload: zim
     license: cc-by-sa-4.0
     url: https://download.kiwix.org/zim/wikipedia/wikipedia_en_medicine_maxi_2026-10.zim
@@ -75,6 +79,7 @@ sources:
       wikipedia_en_medicine_maxi_2026-10.zim: 9a1570f2f346aa18694ee520e0483f19b7447f69e0970e2f727c53ccf0dcc7d6
 
   - name: wikipedia-es-medicine
+    content_type: encyclopedia
     payload: zim
     license: cc-by-sa-4.0
     url: https://download.kiwix.org/zim/wikipedia/wikipedia_es_medicine_maxi_2026-10.zim
@@ -91,6 +96,7 @@ sources:
   # which has not been obtained. placeholder: true keeps this entry out of
   # built bundles until permission arrives from permissions@hesperian.org.
   - name: hesperian-guides
+    content_type: textbook
     payload: pdf
     license: hesperian-free-distribution
     url: https://hesperian.org/free-downloads/
@@ -109,6 +115,7 @@ sources:
   # offline compendium; license key cc-by-nc-sa-4.0 is allowlisted.
   # `#name.pdf` fragments name the staged file (never sent to the server).
   - name: openstax-anatomy-physiology
+    content_type: textbook
     payload: pdf
     license: cc-by-nc-sa-4.0
     url: "https://assets.openstax.org/oscms-prodcms/media/documents/anatomy-and-physiology-2e_-_WEB.pdf#openstax-anatomy-and-physiology-2e.pdf"
@@ -130,6 +137,7 @@ sources:
       PDF verified live 2026-12-05: %PDF-1.7 magic, 476335014 bytes.
 
   - name: openstax-microbiology
+    content_type: textbook
     payload: pdf
     license: cc-by-nc-sa-4.0
     url: "https://assets.openstax.org/oscms-prodcms/media/documents/microbiology_-_WEB.pdf#openstax-microbiology.pdf"
@@ -151,6 +159,7 @@ sources:
       PDF verified live 2026-12-05: %PDF-1.7 magic, 332873038 bytes.
 
   - name: openstax-biology-2e
+    content_type: textbook
     payload: pdf
     license: cc-by-nc-sa-4.0
     url: "https://assets.openstax.org/oscms-prodcms/media/documents/Biology-2e_-_WEB.pdf#openstax-biology-2e.pdf"
@@ -183,6 +192,7 @@ sources:
   # checklist manual EN+ES (2009), WHO safe childbirth checklist guide
   # EN+ES (2015), Pregnancy childbirth postpartum and newborn care (2015).
   - name: who-guidelines-en
+    content_type: guideline
     payload: pdf
     license: cc-by-nc-sa-3.0-igo
     urls:
@@ -214,6 +224,7 @@ sources:
       antibiotic book (2022, 10323301 B).
 
   - name: who-guidelines-es
+    content_type: guideline
     payload: pdf
     license: cc-by-nc-sa-3.0-igo
     urls:
@@ -260,6 +271,7 @@ sources:
   # Chosen as the FDA public-domain reference: the Bad Bug Book is the
   # standard outbreak-response reference for foodborne pathogens.
   - name: fda-emergency-reference
+    content_type: guideline
     payload: pdf
     license: public-domain-us-gov
     urls:
@@ -294,6 +306,7 @@ sources:
   # is CDC's own archive host (archive.cdc.gov), the second a timestamp-
   # pinned Wayback capture of the removed original.
   - name: cdc-principles-epidemiology
+    content_type: guideline
     payload: pdf
     license: public-domain-us-gov
     urls:
@@ -337,6 +350,7 @@ sources:
   # links).
 
   - name: cdc-yellow-book
+    content_type: guideline
     title: "CDC Yellow Book 2026"
     payload: html
     license: public-domain-us-gov
@@ -369,6 +383,7 @@ sources:
       TemplatePackage 5.0 with a single div#content container.
 
   - name: cdc-field-epi-manual
+    content_type: guideline
     title: "CDC Field Epidemiology Manual"
     payload: html
     license: public-domain-us-gov
@@ -408,6 +423,7 @@ sources:
   # sha256-pinned: each rotation is a new file, so the digest is recorded
   # per run in the bundle manifest instead.
   - name: nih-medlineplus-topics
+    content_type: reference
     title: "MedlinePlus Health Topics"
     payload: xml
     license: public-domain-us-gov
@@ -436,6 +452,7 @@ sources:
   # statpearls_en_all_<YYYY-MM>.zim with chapter article HTML UNALTERED
   # (CC BY-NC-ND 4.0: chrome strip + href/src neutralization only).
   - name: statpearls
+    content_type: reference
     title: StatPearls
     license: cc-by-nc-nd-4.0
     url: https://www.ncbi.nlm.nih.gov/books/NBK430685/
@@ -468,6 +485,7 @@ sources:
   # selectors (source name -> channel topic_path prefix) live in
   # pipeline.KHAN_TOPIC_SELECTORS, verified against channel v5 (2026-12-06).
   - name: khan-biology
+    content_type: course
     title: Khan Academy — Biology
     license: cc-by-nc-sa-4.0
     url: https://www.khanacademy.org/science/biology
@@ -491,6 +509,7 @@ sources:
       2026-01-23). Accessed 2026-12-06.
 
   - name: khan-arithmetic
+    content_type: course
     title: Khan Academy — Arithmetic
     license: cc-by-nc-sa-4.0
     url: https://www.khanacademy.org/math/arithmetic
@@ -514,6 +533,7 @@ sources:
       2026-01-23). Accessed 2026-12-06.
 
   - name: khan-pre-algebra
+    content_type: course
     title: Khan Academy — Pre-algebra
     license: cc-by-nc-sa-4.0
     url: https://www.khanacademy.org/math/pre-algebra
@@ -537,6 +557,7 @@ sources:
       2026-01-23). Accessed 2026-12-06.
 
   - name: khan-algebra-1
+    content_type: course
     title: Khan Academy — Algebra 1
     license: cc-by-nc-sa-4.0
     url: https://www.khanacademy.org/math/algebra
@@ -574,6 +595,7 @@ sources:
   # medicine. Borden Institute textbooks are works of the US Army Medical
   # Center of Excellence (federal government works).
   - name: borden-military-medicine
+    content_type: textbook
     title: "Borden Institute: Textbooks of Military Medicine"
     payload: zim
     license: public-domain-us-gov
@@ -594,6 +616,7 @@ sources:
       chain, final 200, 6124912298 bytes.
 
   - name: fas-military-medicine
+    content_type: reference
     title: "FAS: Military Medicine"
     payload: zim
     license: public-domain-us-gov
@@ -614,6 +637,7 @@ sources:
       verified live 2026-12-05: 206 on range request, 64986090 bytes.
 
   - name: nhs-medicines-az
+    content_type: reference
     title: "NHS Medicines A to Z"
     payload: zim
     license: ogl-3.0
@@ -636,6 +660,7 @@ sources:
       URL verified live 2026-12-05: 206 on range request, 15322705 bytes.
 
   - name: cdc-travelers-health
+    content_type: guideline
     title: "CDC Travelers' Health"
     payload: zim
     license: public-domain-us-gov
@@ -657,6 +682,7 @@ sources:
   # mdwiki ZIMs live under the "other" collection (resolved via the OPDS
   # catalog 2026-12-05 after the brief's mdwiki/ path 404ed).
   - name: mdwiki
+    content_type: encyclopedia
     title: "MDWiki Medical Encyclopedia"
     payload: zim
     license: cc-by-sa-4.0
@@ -688,6 +714,7 @@ sources:
       range request, 2302838768 bytes.
 
   - name: wikibooks-en
+    content_type: textbook
     title: "Wikibooks (English)"
     payload: zim
     license: cc-by-sa-4.0
@@ -706,6 +733,7 @@ sources:
       request, 4739739728 bytes.
 
   - name: wikibooks-es
+    content_type: textbook
     title: "Wikibooks (español)"
     payload: zim
     license: cc-by-sa-4.0
@@ -727,6 +755,7 @@ sources:
   # catalog 2026-12-05 after the brief's zimit/ path 404ed). ND license:
   # the ZIM ships byte-verbatim.
   - name: wikivet
+    content_type: reference
     title: "WikiVet"
     payload: zim
     license: cc-by-nc-nd-3.0
@@ -749,6 +778,7 @@ sources:
       56980345 bytes.
 
   - name: medical-sciences-se
+    content_type: reference
     title: "Medical Sciences Stack Exchange"
     payload: zim
     license: cc-by-sa-4.0
@@ -770,6 +800,7 @@ sources:
   # TED ZIMs: multilingual (mul) — talks carry subtitles in many languages.
   # ND license: the ZIMs ship byte-verbatim.
   - name: ted-medicine
+    content_type: talks
     title: "TED Talks: Medicine"
     payload: zim
     license: cc-by-nc-nd-4.0
@@ -791,6 +822,7 @@ sources:
       2026-12-05: 206 on range request, 3607249475 bytes.
 
   - name: ted-surgery
+    content_type: talks
     title: "TED Talks: Surgery"
     payload: zim
     license: cc-by-nc-nd-4.0
@@ -818,6 +850,7 @@ sources:
   # of wikem.org (ToU requires written consent; request drafted in
   # runbook §5c).
   - name: wikem
+    content_type: reference
     title: WikEM — Emergency Medicine Wiki (2020 edition)
     license: cc-by-sa-4.0
     url: https://archive.org/download/wikem_en_all_maxi_2020-06.zim/wikem_en_all_maxi_2020-06.zim
@@ -861,6 +894,7 @@ sources:
   # backfilled from the live fetch.
 
   - name: ocw-intro-biology
+    content_type: course
     title: "MIT OCW: Introductory Biology 7.016"
     payload: ocw-zip
     license: cc-by-nc-sa-4.0
@@ -887,6 +921,7 @@ sources:
       28501001 bytes.
 
   - name: ocw-pharmacology
+    content_type: course
     title: "MIT OCW: Principles of Pharmacology"
     payload: ocw-zip
     license: cc-by-nc-sa-4.0
@@ -914,6 +949,7 @@ sources:
       live 2026-12-06: 206 on range request, PK magic, 22431596 bytes.
 
   - name: ocw-quantitative-physiology
+    content_type: course
     title: "MIT OCW: Quantitative Physiology"
     payload: ocw-zip
     license: cc-by-nc-sa-4.0
@@ -941,6 +977,7 @@ sources:
       21616320 bytes.
 
   - name: ocw-global-medicine
+    content_type: course
     title: "MIT OCW: Introduction to Global Medicine"
     payload: ocw-zip
     license: cc-by-nc-sa-4.0
@@ -970,6 +1007,7 @@ sources:
       range request, PK magic, 19039767 bytes.
 
   - name: ocw-pathology
+    content_type: course
     title: "MIT OCW: Human Pathology"
     payload: ocw-zip
     license: cc-by-nc-sa-4.0
@@ -999,6 +1037,7 @@ sources:
       30129817 bytes.
 
   - name: ocw-neuroscience
+    content_type: course
     title: "MIT OCW: Introduction to Neuroscience"
     payload: ocw-zip
     license: cc-by-nc-sa-4.0
@@ -1027,6 +1066,7 @@ sources:
       16014413 bytes.
 
   - name: ocw-health-info-systems
+    content_type: course
     title: "MIT OCW: Health Information Systems"
     payload: ocw-zip
     license: cc-by-nc-sa-4.0
@@ -1057,6 +1097,7 @@ sources:
       59148729 bytes.
 
   - name: ocw-biochemistry
+    content_type: course
     title: "MIT OCW: General Biochemistry"
     payload: ocw-zip
     license: cc-by-nc-sa-4.0
@@ -1104,6 +1145,7 @@ sources:
   # official MIT upload exists on archive.org (checked 2026-12-06).
 
   - name: ocw-intro-biology-videos
+    content_type: course
     title: "MIT OCW: Introductory Biology 7.016 — lecture videos"
     payload: video
     license: cc-by-nc-sa-4.0
@@ -1202,6 +1244,7 @@ sources:
       -> 206 on range request, video/mp4.
 
   - name: ocw-health-info-systems-videos
+    content_type: course
     title: "MIT OCW: Health Information Systems — lecture videos"
     payload: video
     license: cc-by-nc-sa-3.0
@@ -1247,6 +1290,7 @@ sources:
       request, video/mp4.
 
   - name: ocw-biochemistry-videos
+    content_type: course
     title: "MIT OCW: General Biochemistry — lecture videos"
     payload: video
     license: cc-by-nc-sa-4.0
@@ -1310,6 +1354,7 @@ sources:
   # gate that blocks non-browser clients, so the lane cannot fetch it.
   # placeholder: true keeps it out of built bundles (ruling R7).
   - name: openlearn-health
+    content_type: course
     title: "OpenLearn Health & Medicine"
     payload: api
     license: cc-by-nc-sa-4.0
@@ -1352,6 +1397,7 @@ sources:
   # intervention guide (2016), AIEPI (2002-2009) — documented for the
   # Task 8 coverage docs, never added here.
   - name: who-training-en
+    content_type: guideline
     title: "WHO Training (English)"
     payload: pdf
     license: cc-by-nc-sa-3.0-igo
@@ -1389,6 +1435,7 @@ sources:
       (who-guidelines-en), where the training curriculum references it.
 
   - name: who-training-es
+    content_type: guideline
     title: "WHO Training (Español)"
     payload: pdf
     license: cc-by-nc-sa-3.0-igo

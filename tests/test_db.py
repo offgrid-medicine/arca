@@ -109,6 +109,41 @@ def test_builds_schema_and_rows(tmp_path):
     conn.close()
 
 
+def test_fts_index_covers_names_and_label_section_text(tmp_path):
+    drugs = [make_drug(name_en="amlodipine", name_es="amlodipino")]
+    label = make_label(
+        drug_name="amlodipine",
+        sections={"indications_and_usage": "For the treatment of hypertension."},
+    )
+    db_path = build(tmp_path, drugs, [label])
+
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+
+    tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master")}
+    assert "formulary_fts" in tables
+
+    def match(query):
+        return [
+            (row["drug_id"], row["kind"], row["section"])
+            for row in conn.execute(
+                "SELECT drug_id, kind, section FROM formulary_fts "
+                "WHERE formulary_fts MATCH ?",
+                (query,),
+            )
+        ]
+
+    # English and Spanish names are indexed as drug rows.
+    assert match('"amlodipine"') == [(1, "drug", None)]
+    assert match('"amlodipino"') == [(1, "drug", None)]
+    # Label-section text is searchable even though no drug name contains
+    # the term ("what treats X" works offline).
+    assert match('"hypertension"') == [(1, "section", "indications_and_usage")]
+    # Section text does not bleed into the drug-name rows.
+    assert all(kind == "section" for _, kind, _ in match('"treatment"'))
+    conn.close()
+
+
 def test_meta_records_versions(tmp_path):
     db_path = build(tmp_path, [make_drug()], [make_label()], labels_failed=["xyz"])
 

@@ -359,7 +359,7 @@ _license_name = license_display_name
 
 
 def write_zims_json(zims_dir: Path, catalog: list[dict]) -> Path:
-    """Write the hub's zims.json catalog (schema v2) into ``zims_dir``.
+    """Write the hub's zims.json catalog (schema v3) into ``zims_dir``.
 
     Single writer for the catalog: the pipeline's bundle stage and the
     update applier both compose their entry lists and hand them here, so
@@ -478,6 +478,7 @@ def _build_source_zims(
             "title": _source_title(source),
             "tiers": source.tiers,
             "license_name": _license_name(source, license_map),
+            "type": source.content_type,
         }
         if source.name == "hesperian-guides":
             # Hesperian's per-chapter index pages need a bespoke scraper,
@@ -656,6 +657,7 @@ def _build_xml_source_zims(
                 "title": ZIM_TITLES[lang],
                 "tiers": source.tiers,
                 "license_name": license_name,
+                "type": source.content_type,
                 "sha256": _sha256_file(out_path),
                 "lang": lang,
                 "inputs": [result],
@@ -736,6 +738,7 @@ def _build_html_source_zims(
         "title": title,
         "tiers": source.tiers,
         "license_name": license_name,
+        "type": source.content_type,
         "sha256": _sha256_file(out_path),
         "lang": source.languages[0],
         "inputs": [],
@@ -820,6 +823,7 @@ def _build_statpearls_zim(
         "title": title,
         "tiers": source.tiers,
         "license_name": license_name,
+        "type": source.content_type,
         "sha256": _sha256_file(out_path),
         "lang": source.languages[0],
         "inputs": [],
@@ -1002,6 +1006,9 @@ def _stage_khan(
         f"({_human(staged_bytes)} of {_human(budget_bytes)} budget"
         f"{'; cutoff hit' if cutoff else ''})",
     )
+    license_map = load_licenses(licenses_path)
+    license_name = _license_name(khan_sources[0], license_map)
+    tiers = sorted({tier for source in khan_sources for tier in source.tiers})
     media_record = {
         "source": "khan-academy",
         "slug": "khan",
@@ -1012,6 +1019,12 @@ def _stage_khan(
             f"Kolibri Studio channel {KHAN_CHANNEL_ID} (Khan Academy "
             "English - US curriculum)" + ("; media budget cutoff hit" if cutoff else "")
         ),
+        # zims.json (schema v3) catalog fields for the media/<slug> entry.
+        "title": "Khan Academy",
+        "lang": khan_sources[0].languages[0],
+        "tiers": tiers,
+        "license_name": license_name,
+        "type": khan_sources[0].content_type,
     }
 
     # Every kept lesson renders, budget or no budget; staged subtitles
@@ -1021,8 +1034,6 @@ def _stage_khan(
         datetime.fromtimestamp(db_result.path.stat().st_mtime, UTC).date().isoformat()
     )
     pages = render_lessons(kept, fetch_date=fetch_date, media_dir=media_root)
-    license_map = load_licenses(licenses_path)
-    license_name = _license_name(khan_sources[0], license_map)
     out_path = build_html_zim(
         name=f"khan_academy_en_all_{ZIM_EDITION}",
         title="Khan Academy",
@@ -1045,8 +1056,9 @@ def _stage_khan(
         "path": out_path,
         "source": "khan-academy",
         "title": "Khan Academy",
-        "tiers": sorted({tier for source in khan_sources for tier in source.tiers}),
+        "tiers": tiers,
         "license_name": license_name,
+        "type": khan_sources[0].content_type,
         "sha256": _sha256_file(out_path),
         "lang": khan_sources[0].languages[0],
         "inputs": [db_result],
@@ -1143,6 +1155,7 @@ def _build_ocw_source_zims(
         "title": _source_title(source),
         "tiers": source.tiers,
         "license_name": _license_name(source, license_map),
+        "type": source.content_type,
         "sha256": _sha256_file(out_path),
         "lang": source.languages[0],
         "inputs": [result],
@@ -1161,6 +1174,7 @@ def _stage_media(
     sources,
     *,
     media_root: Path,
+    licenses_path=None,
     skip_fetch: bool = False,
     skip_zim: bool = False,
     transport=None,
@@ -1172,9 +1186,9 @@ def _stage_media(
     lecture-video collection on Internet Archive (see
     :mod:`compendium.media`). Files stage under
     ``media_root/<course-slug>/`` through the generic fetcher (per-file
-    sha256 pins, cache, provenance). This stage never calls a ZIM builder
-    and never touches zims.json — videos are stored now and served later
-    (ruling W2-R11).
+    sha256 pins, cache, provenance). This stage never calls a ZIM builder;
+    its staged records feed the zims.json catalog (schema v3,
+    ``kind: "media"`` entries) at the bundle stage (hub-UX wave, Task 1).
 
     The total video budget (``budget_bytes``, default
     :data:`compendium.media.VIDEO_BUDGET_BYTES` = 20 GB) is enforced in
@@ -1192,7 +1206,8 @@ def _stage_media(
     against the staged bytes. ``--skip-zim`` skips media staging like the
     multi-GB ZIM downloads. Returns one record per video source:
     source, slug, status ("staged" | "deferred" | "excluded"), files
-    (FetchResults), bytes, detail.
+    (FetchResults), bytes, detail, and the zims.json catalog fields
+    (title, lang, tiers, license_name, type).
     """
     from compendium.media import (
         VIDEO_BUDGET_BYTES,
@@ -1208,6 +1223,7 @@ def _stage_media(
 
     if budget_bytes is None:
         budget_bytes = VIDEO_BUDGET_BYTES
+    license_map = load_licenses(licenses_path) if licenses_path is not None else {}
     records = []
     spent = 0
     for source in sources:
@@ -1222,6 +1238,15 @@ def _stage_media(
         if skip_zim:
             _log("media", f"{source.name}: media staging skipped (--skip-zim)")
             continue
+        # zims.json (schema v3) catalog fields, shared by every record
+        # status so the record shape stays uniform.
+        catalog_fields = {
+            "title": _source_title(source),
+            "lang": source.languages[0],
+            "tiers": source.tiers,
+            "license_name": _license_name(source, license_map),
+            "type": source.content_type,
+        }
         try:
             slug = course_slug(source)
             item = item_id(source)
@@ -1268,6 +1293,7 @@ def _stage_media(
                     "files": [],
                     "bytes": 0,
                     "detail": str(exc),
+                    **catalog_fields,
                 }
             )
             continue
@@ -1287,6 +1313,7 @@ def _stage_media(
                     "files": [],
                     "bytes": course_bytes,
                     "detail": "deferred: video budget cap",
+                    **catalog_fields,
                 }
             )
             continue
@@ -1320,6 +1347,7 @@ def _stage_media(
                 "files": results,
                 "bytes": sum(result.bytes for result in results),
                 "detail": f"archive.org item {item}",
+                **catalog_fields,
             }
         )
     if spent > budget_bytes:
@@ -1505,6 +1533,7 @@ def run_pipeline(args) -> int:
         lambda: _stage_media(
             sources,
             media_root=content_dir / "media",
+            licenses_path=args.licenses,
             skip_fetch=args.skip_fetch,
             skip_zim=args.skip_zim,
             transport=transport,
@@ -1550,39 +1579,67 @@ def run_pipeline(args) -> int:
         f"{len(drugs)} drug rows",
     )
 
-    # --- zim catalog (hub titles + tiers + language markers) ---
-    # zims.json schema v2 is the hub's single metadata source. It is
-    # written ONLY when the zims stage actually ran: a --skip-zim run sees
-    # partial state (no downloads, no builds) and must never clobber the
-    # catalog a full run wrote.
+    # --- zim catalog (hub titles + tiers + language badges) ---
+    # zims.json schema v3 is the hub's single metadata source: every zim
+    # entry carries the source's content_type as `type` plus
+    # `kind: "zim"`, and each staged media collection appears as a
+    # `media/<slug>` entry with `kind: "media"` (hub-UX wave, Task 1 —
+    # the library facets and search grouping key on these). The catalog
+    # is written ONLY when the zims stage actually ran: a --skip-zim run
+    # sees partial state (no downloads, no builds) and must never clobber
+    # the catalog a full run wrote.
     zims_json_path = zims_dir / "zims.json"
     if args.skip_zim:
         _log("bundle", f"zim catalog left untouched (--skip-zim): {zims_json_path}")
     else:
         license_map = load_licenses(args.licenses)
-        zim_catalog = [
-            {
-                "name": result.path.stem,
-                "title": _source_title(source),
-                "lang": source.languages[0],
-                "tiers": source.tiers,
-                "source": source.name,
-                "license_name": _license_name(source, license_map),
-            }
-            for source, result in zim_results
-        ] + [
-            {
-                "name": record["path"].stem,
-                "title": record["title"],
-                "lang": record["lang"],
-                "tiers": record["tiers"],
-                "source": record["source"],
-                "license_name": record["license_name"],
-            }
-            for record in built_zims
-        ]
+        zim_catalog = (
+            [
+                {
+                    "name": result.path.stem,
+                    "title": _source_title(source),
+                    "lang": source.languages[0],
+                    "tiers": source.tiers,
+                    "source": source.name,
+                    "license_name": _license_name(source, license_map),
+                    "type": source.content_type,
+                    "kind": "zim",
+                }
+                for source, result in zim_results
+            ]
+            + [
+                {
+                    "name": record["path"].stem,
+                    "title": record["title"],
+                    "lang": record["lang"],
+                    "tiers": record["tiers"],
+                    "source": record["source"],
+                    "license_name": record["license_name"],
+                    "type": record["type"],
+                    "kind": "zim",
+                }
+                for record in built_zims
+            ]
+            + [
+                {
+                    "name": f"media/{record['slug']}",
+                    "title": record["title"],
+                    "lang": record["lang"],
+                    "tiers": record["tiers"],
+                    "source": record["source"],
+                    "license_name": record["license_name"],
+                    "type": record["type"],
+                    "kind": "media",
+                }
+                for record in media_records
+                if record["status"] == "staged"
+            ]
+        )
         zims_json_path = write_zims_json(zims_dir, zim_catalog)
-        _log("bundle", f"zim catalog ({len(zim_catalog)} ZIMs) -> {zims_json_path}")
+        _log(
+            "bundle",
+            f"zim catalog ({len(zim_catalog)} entries) -> {zims_json_path}",
+        )
 
     # --- bundle manifest ---
     artifacts = [

@@ -1,0 +1,14 @@
+{#- Injected into proxied kiwix pages right after <body> (hub-ux Task 3).
+    Fully self-contained: no external references (offline rule). Its styles
+    live in content.css, which app.py concatenates after tokens.css into one
+    inline <style> block appended to this markup (Task 8). -#}
+<div id="arca-topbar">
+<a class="arca-site-title" href="/?lang={{ lang }}">{{ t('site_title') }}</a>
+<nav>
+  <a href="/search?lang={{ lang }}">{{ t('nav_search') }}</a>
+  <a href="/schools?lang={{ lang }}">{{ t('schools_nav') }}</a>
+  <a href="/library?lang={{ lang }}">{{ t('nav_library') }}</a>
+  <a href="/formulary?lang={{ lang }}">{{ t('nav_formulary') }}</a>
+</nav>
+<a class="arca-lang-toggle" href="{{ toggle_url }}" lang="{{ 'es' if lang == 'en' else 'en' }}">{{ 'Español' if lang == 'en' else 'English' }}</a>
+</div>

@@ -20,6 +20,18 @@ UPDATE_POLICIES = {"track", "pinned"}
 
 PAYLOADS = {"pdf", "zim", "api", "xml", "html", "ocw-zip", "video"}
 
+# Hub-UX wave (Task 1): the content-type vocabulary the hub's library
+# facets and search grouping key on; emitted into zims.json as `type`.
+CONTENT_TYPES = {
+    "encyclopedia",
+    "textbook",
+    "guideline",
+    "course",
+    "talks",
+    "reference",
+    "formulary",
+}
+
 SOURCE_KEYS = {
     "name",
     "title",
@@ -37,6 +49,7 @@ SOURCE_KEYS = {
     "payload",
     "link_regex",
     "update_policy",
+    "content_type",
 }
 
 
@@ -92,6 +105,10 @@ class Source:
     # Only catalog ZIMs (fetch_method "zim-download") are refreshable,
     # so "track" is rejected for any other fetch method.
     update_policy: str = "pinned"
+    # Hub-UX wave (Task 1): the library-facet bucket this source's
+    # content belongs to (one of CONTENT_TYPES); emitted into zims.json
+    # (schema v3) as the entry's `type`.
+    content_type: str = "reference"
 
     def __post_init__(self) -> None:
         if self.urls is None:
@@ -206,6 +223,14 @@ def _parse_source(entry: object, allowed: set[str]) -> Source:
         )
     if update_policy == "track" and fetch_method != "zim-download":
         raise fail("'update_policy: track' requires 'fetch_method: zim-download'")
+    content_type = entry.get("content_type")
+    if content_type is None:
+        content_type = "reference"
+    elif content_type not in CONTENT_TYPES:
+        raise fail(
+            f"'content_type' must be one of {sorted(CONTENT_TYPES)}, "
+            f"got {content_type!r}"
+        )
     expected_sha256 = entry.get("expected_sha256")
     if expected_sha256 is not None and not isinstance(expected_sha256, str):
         raise fail("'expected_sha256' must be a string or null")
@@ -275,6 +300,7 @@ def _parse_source(entry: object, allowed: set[str]) -> Source:
         link_regex=link_regex,
         sha256=sha256,
         update_policy=update_policy,
+        content_type=content_type,
     )
 
 

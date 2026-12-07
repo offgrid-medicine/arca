@@ -96,7 +96,11 @@ and logs each one; any stage failure exits non-zero naming the stage:
 10. **bundle** — prints the bundle manifest (every artifact with its size
    and sha256, source versions keyed by sha256 for ZIMs) and validates
    the total against the 64 GB budget; writes
-   `data/bundle-manifest.json`.
+   `data/bundle-manifest.json`. Also writes the hub's
+   `data/zims/zims.json` catalog (schema v3 — every entry carries the
+   source's `content_type` as `type` plus `kind: zim`, and each staged
+   media collection appears as a `kind: media` entry; §14). A
+   `--skip-zim` run never touches the catalog.
 
 Useful flags:
 
@@ -136,7 +140,8 @@ The script downloads Raspberry Pi OS Lite (arm64, pinned, checksum-verified),
 cannot fit), installs the pinned kiwix-tools release (arm64, sha256-pinned)
 and the compendium wheel into a venv inside the image via qemu chroot, copies
 `formulary.db` + `zims/*.zim` into `/opt/compendium/`, builds the kiwix
-`library.xml`, and enables the `kiwix-serve` (:8080) and `compendium-hub`
+`library.xml`, and enables the `kiwix-serve` (:8080, localhost only —
+reached through the hub's `/content/` proxy) and `compendium-hub`
 (:80) systemd units. It refuses to ship Hesperian content (license gate) and
 verifies `kiwix-serve --version` inside the image before finishing.
 
@@ -156,33 +161,38 @@ image/smoke-test.sh compendium.local     # or the unit's IP
 ```
 
 Checks: hub home page (port 80), hub drug search API
-(`/api/drugs?q=paracetamol` must actually find paracetamol), kiwix home
-page (port 8080), the kiwix viewer page (`:8080/viewer` — the target of
-the hub's encyclopedia links), and one real Wikipedia article
+(`/api/drugs?q=paracetamol` must actually find paracetamol), and one real
+Wikipedia article fetched **through the hub's `/content/` proxy**
 (`/content/wikipedia_en_medicine_maxi_2026-10/Paracetamol` —
 namespace-less path; kiwix-serve 3.x / libzim 9 stores articles without
-the old `/A/` prefix). All five must pass before the unit ships.
+the old `/A/` prefix), including that the injected hub top bar is present
+in the response. kiwix-serve itself binds localhost on the appliance, so
+the proxy is the only reading path. All checks must pass before the unit
+ships.
 
 ## 4. Handing a unit to a clinic
 
 1. Run the smoke test against the unit on your bench LAN — all checks
    must pass.
-2. In a browser, open the hub and **click one hub→Wikipedia link** (any
-   tier card's "Open the medical encyclopedia"): it must land on a working
-   kiwix viewer. This exercises the `COMPENDIUM_HOST` base URL the way a
-   clinic user will; if it fails, set the host override (see
-   `image/README.md`: create `compendium-host.conf` on the SD card's boot
-   partition — no shell access needed).
+2. In a browser, open the hub and **click one hub→Wikipedia link**: it
+   must land on a working article inside the wrapped reading view (hub top
+   bar on top, relative assets loading). Library links are same-origin
+   `/content/…` URLs served by the hub's proxy to the localhost-bound
+   kiwix-serve, so they work from any client that can reach the hub — no
+   per-site host override exists anymore.
 3. Label the unit with its hostname (`compendium`) and the bundle build
    date (from `data/bundle-manifest.json` / the db `meta.built_at`).
 4. At the clinic: plug into power and the clinic LAN (or a standalone
    router/switch for a closed network). No internet is needed, ever.
 5. On any clinic computer/phone on that network, open
-   `http://compendium.local/` (or `http://<unit-ip>/`). The hub's five
-   tier cards (L0–L4) link to the formulary and the encyclopedias.
-6. Show staff the drug search (try "paracetamol" and "paracetamol" in
-   Spanish: the same entry is found under both names) and the medical
-   disclaimer that renders on every page.
+   `http://compendium.local/` (or `http://<unit-ip>/`). The home page is
+   search-first (§14): one unified search box, the school cards, a tools
+   row (formulary, faceted library browse), and the language-layered
+   library list with EN/ES badges.
+6. Show staff the unified search (try "paracetamol" in English and in
+   Spanish: the same formulary entry is found under both names, and the
+   library section below the drug hits full-text-searches every ZIM) and
+   the medical disclaimer that renders on every page.
 7. Leave the printed disclaimer sheet from the hub footer with the
    clinic lead.
 
@@ -470,11 +480,11 @@ Then, from the host:
 
 ```bash
 # browse the appliance
-#   hub:          http://localhost:8081
-#   kiwix direct: http://localhost:8080
+#   hub:          http://localhost:8081   (kiwix content at /content/…)
+#   (kiwix-serve binds the guest's loopback — debug it over ssh)
 
-# smoke test — the same five checks as §3, through the localhost forwards
-HUB_PORT=8081 KIWIX_PORT=8080 image/smoke-test.sh 127.0.0.1
+# smoke test — the same checks as §3, through the localhost forward
+HUB_PORT=8081 image/smoke-test.sh 127.0.0.1
 
 # shut the VM down
 image/build-vm.sh --stop
@@ -486,8 +496,11 @@ overlay at `data/vm/arca-vm.qcow2` (40 GiB — `VM_DISK_SIZE` — sized for
 the ~20 GiB of wave-2 ZIMs plus packages and logs; cloud-init grows the
 rootfs to fill it on first boot), generates an ed25519 ssh keypair at
 `data/vm/ssh_key`, renders a cloud-init seed, and boots headless with
-localhost-only forwards: `2222→22` (ssh), `8080→8080` (kiwix-serve),
-`8081→80` (hub). It prints the exact ssh command at the end
+localhost-only forwards: `2222→22` (ssh), `8081→80` (hub). kiwix-serve
+binds the guest's loopback (the hub's `/content/` proxy is the only
+reading path), so there is deliberately no 8080 forward — debug kiwix by
+ssh-ing in and curling `http://127.0.0.1:8080/` inside the guest. It
+prints the exact ssh command at the end
 (`arca@127.0.0.1 -p 2222` with the generated key). All artifacts live
 under `data/vm/` (gitignored).
 
@@ -502,7 +515,8 @@ image and kiwix tarball are cached, so only provisioning re-runs.
 **Re-provisioning is idempotent and fast.** `provision-vm.sh` gates on
 `cloud-init status --wait`, skips re-copying content the guest already
 has (the ~20 GiB of wave-2 ZIMs are compared by size), reinstalls the
-wheel, restarts both services, and health-checks them on 8080/8081.
+wheel, restarts both services, and health-checks the hub and its
+`/content/` proxy chain on 8081.
 Re-running it after a wheel rebuild or unit edit takes seconds (~8 s
 when nothing changed) — that is the iteration loop, no rebuild needed.
 
@@ -527,20 +541,17 @@ qemu-img convert -O qcow2 data/vm/arca-vm.qcow2 arca-appliance.qcow2
 Save as `run-vm.sh` next to the exported disk and run it:
 
 ```bash
-qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 4096 -display none -drive file=arca-appliance.qcow2,if=virtio,format=qcow2 -netdev user,id=net0,hostfwd=tcp::8081-:80,hostfwd=tcp::8080-:8080 -device virtio-net-pci,netdev=net0
+qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 4096 -display none -drive file=arca-appliance.qcow2,if=virtio,format=qcow2 -netdev user,id=net0,hostfwd=tcp::8081-:80 -device virtio-net-pci,netdev=net0
 ```
 
 - `-enable-kvm` is strongly recommended; it runs without KVM but very
   slowly (drop `-enable-kvm -cpu host` on a target with no KVM).
-- These forwards bind all interfaces, so other machines on the LAN
-  browse `http://<host-ip>:8081/`. When clients are remote, point the
-  hub's encyclopedia links at that address: edit
-  `/etc/systemd/system/compendium-hub.service.d/compendium-host.conf`
-  inside the guest (`COMPENDIUM_HOST=<host-ip>`) and
-  `sudo systemctl restart compendium-hub`. (Browsing from the same
-  machine needs no change — the guest drop-in already sets `localhost`.)
+- The forward binds all interfaces, so other machines on the LAN browse
+  `http://<host-ip>:8081/`. Library links are same-origin `/content/…`
+  URLs served by the hub's proxy, so remote clients need no extra
+  configuration.
 - Verify with the smoke test against the host's address:
-  `HUB_PORT=8081 KIWIX_PORT=8080 image/smoke-test.sh <host-ip>`.
+  `HUB_PORT=8081 image/smoke-test.sh <host-ip>`.
 
 ## 9. Wave-1 library: coverage, licenses, and preserved sources
 
@@ -549,8 +560,9 @@ Expanded-sources wave 1 (2026-12-05) grew the bundle from the pilot's
 is `data/bundle-manifest.json`, written by the bundle stage: every
 artifact with its size, sha256, and provenance (for built ZIMs, the
 sha256 and URL of every input PDF). All ten artifacts are served by the
-appliance: the hub answers on :80 with the formulary, and kiwix-serve on
-:8080 lists the nine ZIMs in its catalog.
+appliance: the hub answers on :80 with the formulary, and the nine ZIMs
+are read through the hub's `/content/` proxy (kiwix-serve itself binds
+localhost — §14).
 
 ### What's in the library now
 
@@ -998,3 +1010,98 @@ in, the timer (or a manual `arca-update.service` start) fills the
 appliance over the internet on first boot. Note the bare-appliance
 caveat in §11: apply installs ZIMs only — `formulary.db` requires a
 pre-sourced image.
+
+## 13. Hub UX development: live-reload dev server
+
+For iterating on the hub's templates and CSS against real content, run
+the dev server with `--reload` (or just `just dev`, which is the same
+command):
+
+```bash
+ARCA_DB=data/formulary.db uv run python -m compendium.web --reload \
+    --port 8090 --zims-dir data/zims \
+    --kiwix-base-url http://127.0.0.1:8080
+```
+
+This serves the hub on `http://127.0.0.1:8090` against the worktree's
+built content (`data/formulary.db`, `data/zims/`, and `./curriculum.yaml`
+when present) with the preview VM's kiwix (§8) as the encyclopedia
+upstream, so every hub link lands on real articles.
+
+`--reload` runs uvicorn against the `compendium.web.dev:app` import
+string instead of an in-process app: uvicorn's reloader spawns a fresh
+interpreter per reload, so `__main__` first exports the CLI args as
+`ARCA_DB` / `ARCA_ZIMS_DIR` / `ARCA_KIWIX_URL` / `ARCA_CURRICULUM`
+(`ARCA_DB` is required — the factory refuses to import without it) and
+`compendium.web.dev` rebuilds the app from those variables each time.
+The reloader watches the whole web package directory, templates and CSS
+included, so editing a template string or a stylesheet restarts the
+server sub-second — save, refresh, see the change. Without `--reload`
+the behavior is unchanged: the app is built in-process, exactly as on
+the appliance.
+
+## 14. Hub UX wave: search-first interface, wrapped reading, per-device progress
+
+The hub-UX wave (2026-12-06) rebuilt the hub's interface around search
+and reading. Everything below is served by the same `compendium-hub`
+unit on :80 — no new services, no new ports.
+
+### What changed for users
+
+- **Search-first home (`/`).** One unified search box, the four school
+  cards, a tools row (formulary, library browse), and the
+  language-layered library list with EN/ES badges. A persistent top nav
+  (Search / Schools / Library / Formulary plus the EN|ES toggle) renders
+  on every hub page, and again inside the reading view.
+- **Unified search (`/search`).** One box queries two corpora: the
+  formulary first — SQLite FTS5 over drug names (EN + ES) and the FDA
+  label sections — then the whole ZIM library full-text via kiwix's
+  root-level `/search` (one request per language group, repeated
+  `books.name` params), grouped per book under the catalog titles. The
+  kiwix call is bounded at 5 s: an unreachable encyclopedia degrades to
+  the formulary hits plus a plain-language notice, never an error page.
+- **Library browse (`/library`).** Every source as a card, with
+  content-type facets (encyclopedia / textbook / guideline / course /
+  talks / reference / formulary — only types present in the visible set
+  are offered) and the hub's language layer. Facets are plain links, no
+  JS; entries from an old (v2) catalog facet under "Other". Staged media
+  collections render badged and unlinked (stored, not yet served — §10).
+- **Wrapped reading view (`/content/<book>/<article>`).** The hub
+  reverse-proxies the localhost-bound kiwix-serve and injects the hub
+  top bar plus the shared design-token styles after `<body>`, so every
+  article carries hub navigation and hub styling with no external
+  references. kiwix-serve's own UI is never exposed to clients.
+- **Per-device progress.** School module checkboxes and the per-school
+  "% complete" bars live in the browser's localStorage
+  (`arca.progress.v1`), with a "continue where you left off" strip on
+  the home page. There is no server state and no accounts: clearing
+  browser data resets progress, and two devices do not sync — by design.
+- **Design tokens and print.** A single `tokens.css` palette/type/space
+  scale drives both the hub stylesheet and the injected reading-view
+  styles (WCAG AA contrast), and the hub stylesheet carries a print
+  stylesheet (drug pages print cleanly for paper handouts).
+
+### What changed for operators
+
+- **kiwix-serve is loopback-only; there is no 8080 forward.** The hub's
+  `/content/` reverse proxy is the only reading path. The VM's old
+  `8080→8080` host forward was removed in this wave; debug kiwix by
+  ssh-ing in and curling `http://127.0.0.1:8080/` inside the guest (§8).
+  On the Pi the binding was always loopback — nothing to change there.
+- **Smoke goes through the hub proxy.** `image/smoke-test.sh` checks the
+  hub home page, the drug search API, and one Wikipedia article fetched
+  through `/content/`, including that the injected top bar
+  (`id="arca-topbar"`) is present — proof the appliance serves the
+  wrapped reading view, not bare kiwix HTML. No direct-kiwix check
+  remains in the script.
+- **zims.json is schema v3.** Every catalog entry carries `type` (the
+  manifest source's `content_type`) and `kind` (`zim` or `media`); the
+  library facets and the search grouping key on these fields. An
+  appliance provisioned before this wave still serves a v2 catalog —
+  everything works, but every library card facets under "Other".
+  Regenerate with a full pipeline run (§1; caches make re-runs cheap —
+  the catalog is rewritten by the bundle stage) and re-provision or
+  rebuild the image so the new catalog lands.
+- **Dev workflow.** §13's `just dev` live-reload server (port 8090) is
+  the iteration loop for hub templates and CSS; the reloader watches the
+  web package, so a template or stylesheet save restarts sub-second.

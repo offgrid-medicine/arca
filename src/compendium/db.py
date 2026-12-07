@@ -8,6 +8,13 @@ English name and linked to *every* drug row of that name, so a query by
 any single drug id finds its label. Labels with no extracted sections
 (image-only SPLs) store no rows. Build failures from the DailyMed fetch
 are recorded in ``meta`` under ``labels_failed`` as a JSON list.
+
+``formulary_fts`` is an FTS5 index populated alongside the tables: one
+``kind='drug'`` row per drug (English + Spanish names) and one
+``kind='section'`` row per label-section row (section key + text), so
+name lookups and "what treats X" section-text queries both work offline.
+Databases built before this table existed are still served — the web
+layer falls back to LIKE when the table is absent.
 """
 
 import json
@@ -41,6 +48,16 @@ _SCHEMA = (
         section TEXT,
         text_en TEXT,
         source_url TEXT
+    )
+    """,
+    """
+    CREATE VIRTUAL TABLE formulary_fts USING fts5(
+        name_en,
+        name_es,
+        section,
+        section_text,
+        drug_id UNINDEXED,
+        kind UNINDEXED
     )
     """,
     """
@@ -98,6 +115,11 @@ def _insert_drugs(
             ),
         )
         drug_ids.setdefault(_normalize(drug.name_en), []).append(cursor.lastrowid)
+        conn.execute(
+            "INSERT INTO formulary_fts (name_en, name_es, drug_id, kind)"
+            " VALUES (?, ?, ?, 'drug')",
+            (drug.name_en, drug.name_es or "", cursor.lastrowid),
+        )
     return drug_ids
 
 
@@ -114,6 +136,11 @@ def _insert_labels(
                     "INSERT INTO label_sections (drug_id, section, text_en, source_url)"
                     " VALUES (?, ?, ?, ?)",
                     (drug_id, section, text, label.source_url),
+                )
+                conn.execute(
+                    "INSERT INTO formulary_fts (section, section_text, drug_id, kind)"
+                    " VALUES (?, ?, ?, 'section')",
+                    (section, text, drug_id),
                 )
 
 

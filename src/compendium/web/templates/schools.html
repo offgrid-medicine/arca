@@ -2,12 +2,12 @@
 {% block content %}
 <h2>{{ t('schools_heading') }}</h2>
 <p>{{ t('schools_intro') }}</p>
-<div class="tier-cards">
+<div class="card-grid">
   {% for school in schools %}
-  <section class="tier-card school-card" id="school-{{ school.id }}">
+  <section class="card school-card" id="school-{{ school.id }}">
     <h3><span class="level-badge">{{ t('level_label') }} {{ school.level }}</span> {{ school.title }}</h3>
     <p>{{ school.summary }}</p>
-    <ul class="tier-links">
+    <ul class="card-links">
       <li><a href="/schools/{{ school.id }}?lang={{ lang }}">{{ t('view_path') }}</a></li>
     </ul>
   </section>

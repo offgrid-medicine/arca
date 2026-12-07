@@ -5,8 +5,9 @@ retrieved — we will find ways to serve them up later." This lane stores
 now and serves later: each manifest ``payload: video`` source is one
 vetted OCW course's lecture-video collection, staged under
 ``data/media/<course-slug>/`` (the source name minus its ``-videos``
-suffix). It builds NO ZIM — nothing is served yet, and zims.json is
-never touched.
+suffix). It builds NO ZIM — serving comes later; the pipeline's bundle
+stage lists each staged collection in zims.json (schema v3,
+``kind: "media"``) for the hub.
 
 Transport (the license gate applies to transport selection): the
 official OCW course-zip endpoint never carries video (upstream policy),

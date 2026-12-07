@@ -325,3 +325,63 @@ def test_readme_reflects_the_wave3_library():
     assert "statpearls" in text
     assert "khan" in text
     assert "wikem" in text and "2020 edition" in text
+
+
+# --- Hub-UX wave coverage docs (hub-ux wave, Task 9) ------------------------
+#
+# The hub-UX runbook section must document the new user-facing surfaces
+# (unified search, faceted library, wrapped reading view, per-device
+# progress) and the operator-facing changes (kiwix loopback-only, the
+# removed 8080 forward, smoke through the hub proxy, zims.json schema
+# v3). The smoke script itself is pinned against the proxy path: no
+# direct-kiwix check may survive.
+
+SMOKE = REPO_ROOT / "image" / "smoke-test.sh"
+
+
+def test_runbook_documents_the_hub_ux_surfaces():
+    text = RUNBOOK.read_text(encoding="utf-8").lower()
+
+    # The user-facing surfaces, by route.
+    for needle in ("/search", "/library", "/content/", "/schools"):
+        assert needle in text, f"runbook hub-UX section does not name {needle!r}"
+
+    # Unified search: formulary FTS5 first, cross-ZIM library second.
+    assert "unified search" in text
+    assert "fts5" in text
+
+    # Library facets keyed on the zims.json v3 type/kind fields.
+    assert "facet" in text
+    assert "schema v3" in text
+    assert "content_type" in text
+
+    # Per-device progress: localStorage, no server state.
+    assert "localstorage" in text
+    assert "arca.progress.v1" in text
+    assert "no server state" in text
+
+
+def test_runbook_states_the_kiwix_loopback_operator_notes():
+    text = RUNBOOK.read_text(encoding="utf-8").lower()
+
+    # kiwix-serve binds loopback; the hub proxy is the only reading path,
+    # and the VM's 8080 host forward is gone.
+    assert "loopback" in text
+    assert "no 8080 forward" in text
+    assert "/content/" in text
+
+    # Smoke goes through the hub proxy and proves the injected top bar.
+    assert "arca-topbar" in text
+
+
+def test_smoke_test_goes_through_the_hub_proxy():
+    text = SMOKE.read_text(encoding="utf-8")
+
+    # Content checks go through the hub's /content/ proxy and assert the
+    # injected hub top bar — the wrapped reading view, not bare kiwix.
+    assert "/content/" in text
+    assert "arca-topbar" in text
+
+    # No direct-kiwix check survives: kiwix is loopback-only on the
+    # appliance and the VM has no 8080 host forward anymore.
+    assert ":8080" not in text

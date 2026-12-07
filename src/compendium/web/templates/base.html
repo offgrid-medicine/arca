@@ -4,13 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ t('site_title') }}{% endblock %}</title>
+  <link rel="stylesheet" href="/static/tokens.css">
   <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/progress.js" defer></script>
 </head>
 <body>
   <header class="site-header">
     <h1><a href="/?lang={{ lang }}">{{ t('site_title') }}</a></h1>
-    <nav class="lang-toggle">
-      <a href="{{ toggle_url }}" lang="{{ 'es' if lang == 'en' else 'en' }}">
+    <nav class="site-nav">
+      <a href="/search?lang={{ lang }}"{% if active_section == 'search' %} class="active" aria-current="page"{% endif %}>{{ t('nav_search') }}</a>
+      <a href="/schools?lang={{ lang }}"{% if active_section == 'schools' %} class="active" aria-current="page"{% endif %}>{{ t('schools_nav') }}</a>
+      <a href="/library?lang={{ lang }}"{% if active_section == 'library' %} class="active" aria-current="page"{% endif %}>{{ t('nav_library') }}</a>
+      <a href="/formulary?lang={{ lang }}"{% if active_section == 'formulary' %} class="active" aria-current="page"{% endif %}>{{ t('nav_formulary') }}</a>
+      <a class="lang-toggle" href="{{ toggle_url }}" lang="{{ 'es' if lang == 'en' else 'en' }}">
         {{- 'Español' if lang == 'en' else 'English' -}}
       </a>
     </nav>

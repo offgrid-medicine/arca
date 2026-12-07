@@ -19,11 +19,15 @@
 #
 #   2 vCPU, 4 GiB RAM, user-mode networking, localhost-only forwards:
 #     127.0.0.1:2222 -> guest 22    (ssh: the printed ssh command)
-#     127.0.0.1:8080 -> guest 8080  (kiwix-serve)
 #     127.0.0.1:8081 -> guest 80    (hub)
 #
+# kiwix-serve binds the GUEST's loopback (the hub's /content/ proxy is the
+# only reading path), so there is no 8080 forward — a slirp forward targets
+# the guest's external address, which refuses. To debug kiwix directly, ssh
+# in and curl http://127.0.0.1:8080/ inside the guest.
+#
 # After boot + cloud-init, smoke-test from the host with:
-#   HUB_PORT=8081 KIWIX_PORT=8080 image/smoke-test.sh 127.0.0.1
+#   HUB_PORT=8081 image/smoke-test.sh 127.0.0.1
 #
 # All artifacts live under data/vm/ (gitignored). To force a clean rebuild,
 # stop the VM and delete data/vm/.
@@ -174,7 +178,7 @@ boot_vm() {
             -monitor unix:"${MONITOR_SOCK}",server,nowait \
             -drive file="${VM_DISK}",if=virtio,format=qcow2 \
             -drive file="${SEED_ISO}",format=raw,if=virtio \
-            -netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22,hostfwd=tcp:127.0.0.1:8080-:8080,hostfwd=tcp:127.0.0.1:8081-:80 \
+            -netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22,hostfwd=tcp:127.0.0.1:8081-:80 \
             -device virtio-net-pci,netdev=net0
         echo "VM booted (pid $(cat "${PIDFILE}"))"
     fi
@@ -182,7 +186,7 @@ boot_vm() {
     echo "ssh into the appliance (after cloud-init finishes, ~1 min):"
     echo "  ssh -i ${SSH_KEY} -p 2222 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=${VM_DIR}/known_hosts arca@127.0.0.1"
     echo "smoke-test the appliance from this host:"
-    echo "  HUB_PORT=8081 KIWIX_PORT=8080 ${SCRIPT_DIR}/smoke-test.sh 127.0.0.1"
+    echo "  HUB_PORT=8081 ${SCRIPT_DIR}/smoke-test.sh 127.0.0.1"
     if ((BARE)); then
         echo
         echo "bare appliance: provision with ${SCRIPT_DIR}/provision-vm.sh (no content"
