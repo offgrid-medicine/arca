@@ -14,7 +14,12 @@ from pathlib import Path
 import pytest
 
 from compendium.manifest import load_manifest
-from compendium.ocw import OcwError, extract_course_files, extract_course_pdfs
+from compendium.ocw import (
+    OcwError,
+    assign_staged_names,
+    extract_course_files,
+    extract_course_pdfs,
+)
 from compendium.sources import stage_pdf_source
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -79,9 +84,11 @@ def test_extracts_only_pdfs_and_rejects_unsafe_entries(tmp_path):
     assert not (tmp_path / "escape.pdf").exists()
 
 
-def test_keeps_distinct_hash_prefixed_files_with_same_real_name(tmp_path):
-    # Two different files whose real names collide after prefix stripping
-    # must both survive: the second keeps its hash-prefixed name.
+def test_colliding_same_basename_files_all_keep_hash_prefixed_names(tmp_path):
+    # CQ-R5: when two distinct files strip to the same basename, ALL
+    # colliding files keep their full hash-prefixed names. The rule is
+    # order-independent so the extractor and the structure parser agree
+    # no matter which order they walk the zip in.
     other_hash = "ffffffffffffffffffffffffffffffff"
     zip_path = make_course_zip(
         tmp_path / "course.zip",
@@ -93,9 +100,35 @@ def test_keeps_distinct_hash_prefixed_files_with_same_real_name(tmp_path):
 
     pdfs = extract_course_pdfs(zip_path, tmp_path / "out")
 
-    assert [p.name for p in pdfs] == [f"{other_hash}_quiz.pdf", "quiz.pdf"]
-    assert (tmp_path / "out" / "quiz.pdf").read_bytes() == PDF_A
+    assert [p.name for p in pdfs] == [f"{HASH}_quiz.pdf", f"{other_hash}_quiz.pdf"]
+    assert (tmp_path / "out" / f"{HASH}_quiz.pdf").read_bytes() == PDF_A
     assert (tmp_path / "out" / f"{other_hash}_quiz.pdf").read_bytes() == PDF_B
+
+
+OTHER_HASH = "ffffffffffffffffffffffffffffffff"
+
+
+def test_assign_staged_names_strips_unless_distinct_files_collide():
+    names = [
+        f"{HASH}_midterm.pdf",
+        f"{OTHER_HASH}_midterm.pdf",  # distinct file, same stripped name
+        f"{HASH}_lec1.pdf",
+        f"{HASH}_notes.webvtt",
+        "notes.webvtt",  # unprefixed file colliding with a prefixed one
+    ]
+
+    staged = assign_staged_names(names)
+
+    assert staged == {
+        f"{HASH}_midterm.pdf": f"{HASH}_midterm.pdf",
+        f"{OTHER_HASH}_midterm.pdf": f"{OTHER_HASH}_midterm.pdf",
+        f"{HASH}_lec1.pdf": "lec1.pdf",  # no collision: prefix strips
+        f"{HASH}_notes.webvtt": f"{HASH}_notes.webvtt",
+        "notes.webvtt": "notes.webvtt",
+    }
+    # Order-independent (CQ-R5): extractor walks zip infolist order, the
+    # parser walks a sorted name set — both must get the same mapping.
+    assert assign_staged_names(list(reversed(names))) == staged
 
 
 def test_per_course_cap_is_enforced(tmp_path):

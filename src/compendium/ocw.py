@@ -21,12 +21,19 @@ entry names are rejected, only entries with an allowed suffix are kept,
 and a per-course byte cap guards against oversized/hostile archives.
 Files are flattened into the destination directory with the content-hash
 prefix stripped so staged names match the ``CourseItem.file`` names the
-structure parser emits; when two distinct files would collide on the
-stripped name, the later one keeps its prefixed name.
+structure parser emits. Collisions follow controller ruling CQ-R5 via
+:func:`assign_staged_names`, the shared order-independent rule both the
+extractor and the parser use: strip the 32-hex prefix unless two distinct
+files collide on the stripped name — then ALL colliding files keep their
+full hash-prefixed names. (The extractor walks zip ``infolist()`` order
+while the parser walks ``resources/*/data.json``, so any order-dependent
+rule could make the two halves disagree — the HST.151 ``2005_midterm.pdf``
+defect.)
 """
 
 import re
 import zipfile
+from collections import Counter
 from pathlib import Path, PurePosixPath
 
 # Per-course extracted-bytes cap (Review Focus 4). The largest vetted
@@ -40,11 +47,32 @@ _CHUNK_SIZE = 1024 * 1024
 _HASH_PREFIX = re.compile(r"^[0-9a-f]{32}_")
 
 _PDF_SUFFIXES = (".pdf",)
-_COURSE_SUFFIXES = (".pdf", ".webvtt", ".vtt", ".txt")
+COURSE_SUFFIXES = (".pdf", ".webvtt", ".vtt", ".txt")
 
 
 class OcwError(Exception):
     """A course-zip extraction failure (cap exceeded or nothing kept)."""
+
+
+def assign_staged_names(names) -> dict[str, str]:
+    """Map original zip basenames to staged names, order-independently.
+
+    Controller ruling CQ-R5, shared by :func:`extract_course_files` and
+    ``compendium.ocw_structure.parse_course_structure`` so both halves of
+    the structured lane agree on ``CourseItem.file`` regardless of the
+    order they walk the zip in. The 32-hex content-hash prefix is
+    stripped unless two distinct files collide on the stripped name — in
+    which case ALL colliding files keep their full hash-prefixed names
+    (keeping one stripped would still collide with the other side's
+    choice). Names without a hex prefix pass through unchanged.
+    """
+    unique = list(dict.fromkeys(names))
+    stripped = {name: _HASH_PREFIX.sub("", name) for name in unique}
+    counts = Counter(stripped.values())
+    return {
+        name: stripped_name if counts[stripped_name] == 1 else name
+        for name, stripped_name in stripped.items()
+    }
 
 
 def extract_course_pdfs(
@@ -68,10 +96,11 @@ def extract_course_files(
     Same guards as :func:`extract_course_pdfs` (safe names only, byte cap,
     loud-empty) but keeps ``.pdf``, ``.webvtt``, ``.vtt`` and ``.txt``
     entries, so the staged directory holds every file a structured course
-    ZIM links. Hash-prefix stripping matches the structure parser's
-    ``CourseItem.file`` names.
+    ZIM links. Staged names come from :func:`assign_staged_names` (CQ-R5)
+    over the course-suffix file set — exactly the mapping the structure
+    parser's ``CourseItem.file`` names use.
     """
-    return _extract_files(zip_path, dest_dir, cap_bytes, _COURSE_SUFFIXES, "PDF/transcript")
+    return _extract_files(zip_path, dest_dir, cap_bytes, COURSE_SUFFIXES, "PDF/transcript")
 
 
 def _extract_files(
@@ -82,6 +111,7 @@ def _extract_files(
     extracted: dict[str, Path] = {}
     total = 0
     with zipfile.ZipFile(zip_path) as zf:
+        candidates = []
         for info in zf.infolist():
             name = info.filename
             if info.is_dir() or not name.lower().endswith(suffixes):
@@ -89,11 +119,10 @@ def _extract_files(
             parts = PurePosixPath(name)
             if parts.is_absolute() or ".." in parts.parts:
                 continue  # zip-slip guard: rejected, never written
-            target_name = _HASH_PREFIX.sub("", parts.name)
-            if target_name in extracted:
-                # Two distinct files sharing a stripped name: keep the
-                # content-hash-prefixed name for the later one.
-                target_name = parts.name
+            candidates.append((info, parts.name))
+        staged = assign_staged_names([basename for _, basename in candidates])
+        for info, basename in candidates:
+            target_name = staged[basename]
             if target_name in extracted:
                 raise OcwError(
                     f"{zip_path.name}: duplicate zip entries for {target_name!r}"

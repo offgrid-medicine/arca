@@ -20,6 +20,13 @@ entries returns ``None`` so callers can fall back to the flat PDF lane.
 Resources whose ``file`` is absent from the zip's ``static_resources/``
 are skipped with a logged warning; files the structure lane does not
 model (videos and other non-PDF/non-transcript payloads) are skipped.
+
+``CourseItem.file`` names come from
+:func:`compendium.ocw.assign_staged_names` (controller ruling CQ-R5) over
+the zip's full ``static_resources`` course-file listing — the same
+order-independent mapping ``extract_course_files`` stages with, so every
+item file exists under its staged name (the HST.151 ``2005_midterm.pdf``
+collision regression).
 """
 
 import json
@@ -31,15 +38,12 @@ from html import unescape
 from pathlib import Path, PurePosixPath
 
 from compendium.khan import parse_vtt
+from compendium.ocw import COURSE_SUFFIXES, assign_staged_names
 
 log = logging.getLogger(__name__)
 
 _RESOURCE_DATA_RE = re.compile(r"^resources/[^/]+/data\.json$")
 _STATIC_PREFIX = "static_resources/"
-
-# OCW prefixes static_resources filenames with a 32-hex content hash;
-# stray transcripts may carry a non-hex prefix, which must survive.
-_HASH_PREFIX = re.compile(r"^[0-9a-f]{32}_")
 
 _LECTURE_TOKEN = re.compile(r"lec(?:ture)?[\s_]*(\d+)", re.IGNORECASE)
 _DIGIT_RUN = re.compile(r"(\d+)")
@@ -106,12 +110,21 @@ def parse_course_structure(zip_path: Path) -> CourseStructure | None:
             for name in names
             if name.startswith(_STATIC_PREFIX) and name != _STATIC_PREFIX
         }
+        # Same universe extract_course_files stages from, so the shared
+        # assignment agrees with the extractor for every item file.
+        staged_names = assign_staged_names(
+            sorted(
+                name
+                for name in static_names
+                if name.lower().endswith(COURSE_SUFFIXES)
+            )
+        )
         pairs = []
         for entry in resource_entries:
             data = _read_json(zf, entry)
             if data is None:
                 continue
-            item = _build_item(zf, data, static_names, zip_path)
+            item = _build_item(zf, data, static_names, staged_names, zip_path)
             if item is not None:
                 pairs.append((data.get("parent_title") or "", item))
 
@@ -146,7 +159,11 @@ def _read_json(zf: zipfile.ZipFile, name: str) -> dict | None:
 
 
 def _build_item(
-    zf: zipfile.ZipFile, data: dict, static_names: set[str], zip_path: Path
+    zf: zipfile.ZipFile,
+    data: dict,
+    static_names: set[str],
+    staged_names: dict[str, str],
+    zip_path: Path,
 ) -> CourseItem | None:
     title = (data.get("title") or "").strip() or "Untitled"
     resource_type = _resource_type(data)
@@ -178,7 +195,7 @@ def _build_item(
         return CourseItem(
             title=title,
             kind=kind,
-            file=_HASH_PREFIX.sub("", basename),
+            file=staged_names[basename],
             text=text,
             resource_type=resource_type,
         )
