@@ -189,9 +189,14 @@ def _topic_path(node_id: str, titles: dict) -> str:
     return "/".join(reversed(parts))
 
 
-def _storage_relpath(checksum: str, extension: str) -> str:
+def storage_relpath(checksum: str, extension: str) -> str:
     """Kolibri storage layout: ``<c1>/<c2>/<checksum>.<ext>``."""
     return f"{checksum[0]}/{checksum[1]}/{checksum}.{extension}"
+
+
+# Private alias retained so existing call sites keep working; new code
+# (e.g. channel_emit) uses the public name.
+_storage_relpath = storage_relpath
 
 
 def select_topics(nodes: list[ChannelNode], topics: list[str]) -> list[ChannelNode]:
