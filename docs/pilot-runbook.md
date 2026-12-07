@@ -70,9 +70,21 @@ and logs each one; any stage failure exits non-zero naming the stage:
    zero pages, unreachable index): never a partial or empty ZIM, and no
    Wayback fallback for multi-page scrapes. The eight `payload: ocw-zip`
    sources (MIT OpenCourseWare course zips, wave 2) are fetched per
-   manifest URL, their PDFs extracted (safe names only, `*.pdf` only,
-   500 MB per-course cap, content-hash filename prefixes stripped), and
-   built into one `ocw_<slug>_en_2026-12.zim` per course. Two bespoke
+   manifest URL, their files extracted (safe names only, 500 MB
+   per-course cap, content-hash filename prefixes stripped), and built
+   into one `ocw_<slug>_en_2026-12.zim` per course. Since the
+   content-quality wave (§15) the build is **structured**: the lane
+   parses the course zip's own metadata (`resources/*/data.json`) into
+   sections with real lecture titles in course order, transcripts
+   attached to their lecture and syllabus/course-info pages re-rendered
+   offline; a zip without that structure degrades to the old flat PDF
+   index (logged, never a failed build). The one
+   `payload: borden-books` source (`borden-military-medicine`) goes
+   through the Borden book lane (§15): its pinned Kiwix zimit ZIM is
+   fetched under its own filename into `data/staging/` as a **build
+   input — never shipped, never in zims.json** — and each book page in
+   the scrape is re-packaged into its own fully-offline
+   `borden_<slug>_en_<edition>.zim`. Two bespoke
    wave-3 lanes run after the generic dispatch: **statpearls** (the
    manifest's `statpearls` entry, `payload: api`) enumerates chapters via
    NCBI E-utilities, fetches each Bookshelf chapter page at ≤3 rps into a
@@ -682,7 +694,7 @@ per-source provenance and license evidence live in each source's
 
 | group | contents | license |
 | --- | --- | --- |
-| Kiwix catalog ZIMs (11, ~16.9 GiB) | Borden Institute Textbooks of Military Medicine; FAS military-medicine collection; NHS Medicines A to Z; CDC Travelers' Health; MDWiki medical encyclopedia; Wikibooks EN + ES; WikiVet (veterinary); Medical Sciences Stack Exchange; TED Talks medicine + surgery (multilingual) | mixed — see the license groups below |
+| Kiwix catalog ZIMs (11, ~16.9 GiB) | Borden Institute Textbooks of Military Medicine (re-sourced as per-book ZIMs in the content-quality wave — §15); FAS military-medicine collection; NHS Medicines A to Z; CDC Travelers' Health; MDWiki medical encyclopedia; Wikibooks EN + ES; WikiVet (veterinary); Medical Sciences Stack Exchange; TED Talks medicine + surgery (multilingual) | mixed — see the license groups below |
 | MedlinePlus (XML lane) | `medlineplus_en_2026-12.zim` + `medlineplus_es_2026-12.zim` — 2033 health-topic pages (1017 English + 1016 Spanish) rendered offline from NLM's official topics XML, with EN↔ES cross-links and the required "Information from MedlinePlus.gov" attribution | public domain (US gov, attribution requested) |
 | CDC HTML manuals (scrape lane) | `publichealth_cdc_yellow_book_en_2026-12.zim` (105 chapters) and `publichealth_cdc_field_epi_manual_en_2026-12.zim` (25 chapters), scraped from cdc.gov with per-page attribution footers | public domain (US gov, attribution required by CDC and carried on every page) |
 | MIT OCW courses (8, 277 PDFs) | Introductory Biology 7.016, Pharmacology HST.151, Quantitative Physiology HST.542J, Global Medicine HST.934J, Human Pathology HST.035, Neuroscience HST.131, Health Information Systems HST.S14, General Biochemistry 7.05 — course-zip PDFs, one ZIM per course | CC BY-NC-SA 4.0 |
@@ -1105,3 +1117,120 @@ unit on :80 — no new services, no new ports.
 - **Dev workflow.** §13's `just dev` live-reload server (port 8090) is
   the iteration loop for hub templates and CSS; the reloader watches the
   web package, so a template or stylesheet save restarts sub-second.
+
+
+## 15. Content-quality wave: structured OCW courses, Borden re-source, link-audit guard
+
+The content-quality wave (2026-12-06) fixed two shipped content defects
+found by clicking through the preview VM — flat, slug-titled OCW course
+indexes, and a Borden Institute ZIM whose chapter links escaped to the
+dead internet — and added a guard so the bug class cannot silently
+return. Design and rulings:
+`docs/superpowers/specs/2026-12-06-content-quality-design.md`.
+
+### What changed in the bundle
+
+- **OCW course ZIMs are structured courses now.** Each of the 8
+  `ocw_<slug>_en_2026-12.zim` files opens on a course page built from
+  the course zip's own metadata: real lecture titles in course order,
+  grouped into the course's own units/sections, with each lecture's
+  transcript attached and syllabus/course-info pages re-rendered as
+  clean offline pages. A course zip without parseable structure still
+  builds (flat index, logged) — structure is an upgrade, never a build
+  requirement. ZIM names are unchanged, so updates stay compatible.
+- **Borden Institute content is re-sourced as per-book ZIMs.** The
+  wave-2 monolith `medcoe.army.mil_en_borden_2026-12c.zim` (6.1 GB of
+  Gatsby HTML linking absolute `https://medcoe.army.mil/…` URLs) no
+  longer ships. In its place the bundle carries 39 fully-offline
+  `borden_<slug>_en_<edition>.zim` book ZIMs — one per book enumerated
+  from the scrape — each with a chapter index whose links resolve
+  inside the ZIM, plus the whole-book EPUB as a download.
+- **Link-audit guard.** The pipeline hard-fails the build if any
+  *generated* index/navigation page (PDF/HTML lane indexes, the OCW and
+  Borden structured indexes) contains an absolute external `href`/`src`.
+  Rendered content pages are report-only (StatPearls/MedlinePlus may
+  lawfully carry upstream outbound links). The smoke test gained crawl
+  checks (§3): it resolves one `ocw_*` and one `borden_*` ZIM from
+  zims.json, fetches each index through the hub proxy, asserts zero
+  external links, and follows one chapter link; scraped third-party
+  ZIMs (Wikipedia, WikEM) are sampled report-only.
+
+### The Borden lane: zim-input posture
+
+The pinned Kiwix zimit scrape of medcoe.army.mil stays in
+`manifest.yaml` as the `borden-military-medicine` source with
+`payload: borden-books` and `update_policy: pinned`, but it is a
+**build-host input, not a shipped artifact**:
+
+- The pipeline fetches it under its own filename into
+  `data/staging/borden-military-medicine/` (sha256-pinned like any
+  fetch) — never into `data/zims/`, never into the zims.json catalog.
+- The lane enumerates the scrape's book pages (an HTML page linking
+  `pfw-images/dbimages/` chapter PDFs), extracts each book's chapter
+  PDFs and whole-book EPUB from the ZIM's entries, and builds one
+  structured `borden_<slug>_en_<edition>.zim` per book. A book with no
+  extractable files is skipped with a logged warning, never shipped
+  empty.
+- The lane's total extracted bytes are capped at 8 GB
+  (`BORDEN_BUDGET_BYTES`); exceeding it is a loud stage failure.
+- `--skip-fetch` rebuilds the books from the staged ZIM and fails
+  loudly when it is missing. Refreshing the scrape is the manual
+  pinned-source flow (§10): fetch fresh bytes, verify, update the
+  manifest URL, re-pin the sha256.
+
+### One-time stale-ZIM deletion on build hosts
+
+When rebuilding a worktree that still carries the **pre-rebuild**
+bundle, delete the stale artifacts before rerunning the pipeline:
+
+```bash
+rm data/zims/ocw_*.zim data/zims/medcoe.army.mil_en_borden_*.zim
+```
+
+The OCW lane's mtime guard leaves a ZIM that is newer than its staged
+course zip untouched, so without the deletion the old flat-index ZIMs
+survive the rebuild; the retired zimit monolith would simply linger on
+disk (nothing ships it anymore). Fresh checkouts and `--skip-fetch`
+rebuilds after this one-time cleanup need nothing special — the staged
+zimit ZIM and course zips make reruns offline and cheap.
+
+### ZIM garbage collection on appliances (managed-set rule)
+
+Deployed appliances shed retired ZIMs through the update applier's GC
+(`compendium/updates.py`, content-quality Task 6):
+
+- The updater state file (`updates-state.json`) carries a `managed`
+  list — the ZIM filenames the bundle/updater owns — seeded at
+  provision time (`seed-managed`) and grown by every apply.
+- After the update loop, every *managed* file whose stem no longer
+  matches any manifest-shipped ZIM source (e.g. the retired Borden
+  zimit monolith; the `borden-books` build input does not vouch for it)
+  is staged into `zims/.gc/`, the kiwix catalog is regenerated, and the
+  smoke check reruns — with the same rollback discipline as an apply:
+  any failure restores the `.gc/` files and the previous catalog.
+  GC collects only ZIMs that were seeded into `managed` while they were
+  still shipped: the pre-wave Borden monolith predates seeding on
+  appliances deployed before this wave, so there it is removed manually
+  (as the validated flow below did) or by re-provisioning.
+- Only after smoke passes is `.gc/` deleted and `managed` rewritten to
+  the surviving set.
+- **A file NOT in `managed` is never touched**, whatever its name, and
+  a pre-GC state file (no `managed` key) makes GC a no-op — ownership
+  is never guessed.
+
+### Validated rebuild (2026-12-06)
+
+Full pipeline run on the build host (caches warm; the one-time 5.7 GiB
+zimit staging fetch happened on the first attempt and is reused from
+cache): 75 ZIMs in the catalog — the 8 structured OCW courses
+and 39 Borden book ZIMs among them — plus formulary.db and
+staged media, totaling 28.6 GiB (15,136 artifacts) against the 64 GB budget. zims.json
+carries `ocw_*` and `borden_*` entries and no `medcoe.army.mil_en_borden`
+entry. VM validation: `just vm-stop && just vm-up` +
+`image/provision-vm.sh` (re-provisioned, stale monolith removed from the
+guest, updater managed set seeded),
+`HUB_PORT=8081 image/smoke-test.sh 127.0.0.1` all green including the
+link-audit crawl checks; an OCW course index shows real lecture titles
+in order, a Borden book's chapter PDF and whole-book EPUB return 200
+through the proxy, and `/library` lists the 39 books under 39 distinct
+real titles.

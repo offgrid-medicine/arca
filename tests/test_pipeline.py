@@ -1198,6 +1198,392 @@ def test_ocw_lane_downloads_zip_through_fetcher(tmp_path, monkeypatch):
     assert input_result.sha256 == hashlib.sha256(fixture_zip).hexdigest()
 
 
+# --- Content-quality wave, Task 3: OCW lane builds structured course ZIMs -----
+
+
+def _ocw_structured_fixture_zip(path):
+    # Same course as _ocw_fixture_zip but carrying the OCW data.json
+    # metadata the structure parser (Task 1) consumes.
+    import zipfile
+
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr(
+            "data.json",
+            json.dumps(
+                {
+                    "course_title": "MIT OCW: Test Course",
+                    "course_description": "<p>A test course.</p>",
+                }
+            ),
+        )
+        zf.writestr(
+            "resources/lec1/data.json",
+            json.dumps(
+                {
+                    "title": "Lecture 1: Introduction",
+                    "file": "0a6e1af21c6654caac02ec9d98edc667_lec1.pdf",
+                    "parent_title": "Lectures",
+                }
+            ),
+        )
+        zf.writestr(
+            "resources/lec2/data.json",
+            json.dumps(
+                {
+                    "title": "Lecture 2: Cells",
+                    "file": "lec2.pdf",
+                    "parent_title": "Lectures",
+                }
+            ),
+        )
+        zf.writestr(
+            "static_resources/0a6e1af21c6654caac02ec9d98edc667_lec1.pdf", OCW_PDF_A
+        )
+        zf.writestr("static_resources/lec2.pdf", OCW_PDF_B)
+    return path
+
+
+@pytest.fixture
+def ocw_structured_content_dir(content_dir):
+    content, manifest_path = content_dir
+    manifest_path.write_text(manifest_path.read_text() + OCW_SOURCE_YAML)
+    staged = content / "staging" / "ocw-test-course"
+    staged.mkdir(parents=True)
+    _ocw_structured_fixture_zip(staged / OCW_ZIP_NAME)
+    return content, manifest_path
+
+
+def test_zims_stage_builds_structured_ocw_zim(
+    ocw_structured_content_dir, monkeypatch, capsys
+):
+    content, manifest_path = ocw_structured_content_dir
+    built = {}
+
+    def fake_structured(structure, files_dir, title, lang, out_path, **kwargs):
+        built["structure"] = structure
+        built["files_dir"] = Path(files_dir)
+        built["title"] = title
+        built["lang"] = lang
+        built["out_path"] = Path(out_path)
+        built["kwargs"] = kwargs
+        Path(out_path).write_bytes(b"fake built structured ocw zim")
+        return Path(out_path)
+
+    def fail_flat(*args, **kwargs):
+        raise AssertionError("a structured course must not use the flat PDF lane")
+
+    monkeypatch.setattr("compendium.zim.build_structured_zim", fake_structured)
+    monkeypatch.setattr("compendium.zim.build_pdf_zim", fail_flat)
+
+    assert run_without_skip_zim(content, manifest_path) == 0
+
+    # The parsed course structure drives the build; item files carry the
+    # hash-stripped staged names and exist in the extraction dir.
+    structure = built["structure"]
+    assert structure.title == "MIT OCW: Test Course"
+    (section,) = structure.sections
+    assert section.title == "Lectures"
+    assert [(item.kind, item.file) for item in section.items] == [
+        ("pdf", "lec1.pdf"),
+        ("pdf", "lec2.pdf"),
+    ]
+    for item in section.items:
+        assert (built["files_dir"] / item.file).is_file()
+    assert built["title"] == "MIT OCW: Test Course"
+    assert built["lang"] == "en"
+    assert built["kwargs"]["creator"] == "MIT OpenCourseWare"
+    assert "ocw-test-course" in built["kwargs"]["attribution"]
+    assert built["out_path"].name == "ocw_test_course_en_2026-12.zim"
+
+    # The record shape is identical to the flat lane's (schema v3).
+    catalog = json.loads((content / "zims" / "zims.json").read_text())
+    by_name = {entry["name"]: entry for entry in catalog}
+    assert by_name["ocw_test_course_en_2026-12"] == {
+        "name": "ocw_test_course_en_2026-12",
+        "title": "MIT OCW: Test Course",
+        "lang": "en",
+        "tiers": [2, 3],
+        "source": "ocw-test-course",
+        "license_name": "CC BY-NC-SA 4.0",
+        "type": "course",
+        "kind": "zim",
+    }
+
+    bundle = json.loads((content / "bundle-manifest.json").read_text())
+    entries = [a for a in bundle["artifacts"] if "ocw_test_course" in a["path"]]
+    assert len(entries) == 1
+    assert "ocw-test-course" in entries[0]["provenance"]
+
+
+# --- Content-quality Task 4: Borden book lane (zimit ZIM -> per-book ZIMs) ---
+
+BORDEN_ZIM_NAME = "medcoe.army.mil_en_borden_2026-12c.zim"
+
+BORDEN_SOURCE_YAML = """\
+
+  - name: borden-military-medicine
+    content_type: textbook
+    title: "Borden Institute: Textbooks of Military Medicine"
+    payload: borden-books
+    license: public-domain-us-gov
+    url: https://download.kiwix.org/zim/zimit/medcoe.army.mil_en_borden_2026-12c.zim
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: zim-download
+    expected_sha256: null
+    redistributable: true
+    update_policy: pinned
+"""
+
+
+@pytest.fixture
+def borden_content_dir(content_dir):
+    from test_borden import make_borden_fixture_zim
+
+    content, manifest_path = content_dir
+    manifest_path.write_text(manifest_path.read_text() + BORDEN_SOURCE_YAML)
+    # The zimit ZIM is already staged (a previous run downloaded it), so
+    # the borden lane works from cache under --skip-fetch.
+    staged = content / "staging" / "borden-military-medicine"
+    staged.mkdir(parents=True)
+    make_borden_fixture_zim(staged / BORDEN_ZIM_NAME)
+    return content, manifest_path
+
+
+def _capture_structured_builds(monkeypatch):
+    built = []
+
+    def fake_build(structure, files_dir, title, lang, out_path, **kwargs):
+        out_path = Path(out_path)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(f"fake built {title}".encode())
+        built.append(
+            {
+                "structure": structure,
+                "files_dir": Path(files_dir),
+                "title": title,
+                "lang": lang,
+                "out_path": out_path,
+                "kwargs": kwargs,
+            }
+        )
+        return out_path
+
+    monkeypatch.setattr("compendium.zim.build_structured_zim", fake_build)
+    return built
+
+
+def _borden_source(**overrides):
+    from compendium.manifest import Source
+
+    fields = {
+        "name": "borden-military-medicine",
+        "license": "public-domain-us-gov",
+        "url": f"https://download.kiwix.org/zim/zimit/{BORDEN_ZIM_NAME}",
+        "languages": ["en"],
+        "tiers": [2, 3],
+        "fetch_method": "zim-download",
+        "expected_sha256": None,
+        "redistributable": True,
+        "payload": "borden-books",
+        "content_type": "textbook",
+    }
+    fields.update(overrides)
+    return Source(**fields)
+
+
+def test_zims_stage_builds_borden_book_zims(borden_content_dir, monkeypatch, capsys):
+    from test_borden import LASER_CH1
+
+    content, manifest_path = borden_content_dir
+    built = _capture_structured_builds(monkeypatch)
+
+    assert run_without_skip_zim(content, manifest_path) == 0
+    out = capsys.readouterr().out
+
+    by_out = {record["out_path"].name: record for record in built}
+    # One ZIM per book with extractable files; the ghost book (its only
+    # chapter entry is missing from the zimit ZIM) is skipped with a
+    # warning (Review Focus 2).
+    assert sorted(by_out) == [
+        "borden_borden_ems_en_2026-12.zim",
+        "borden_borden_laser_en_2026-12.zim",
+    ]
+    assert "borden-ghost" in out
+
+    laser = by_out["borden_borden_laser_en_2026-12.zim"]
+    assert laser["title"] == "Textbook of Military Medicine: Laser"
+    assert laser["lang"] == "en"
+    (section,) = laser["structure"].sections
+    assert section.title == "Chapters"
+    # The whole-book EPUB leads, then chapters in page order — every
+    # item kind "pdf" (a staged file link).
+    assert [(item.title, item.kind, item.file) for item in section.items] == [
+        ("Whole book (EPUB)", "pdf", "Laser Book.epub"),
+        ("Laser Ch 1", "pdf", "Laser Ch 1.pdf"),
+        ("Laser Ch 2", "pdf", "Laser Ch 2.pdf"),
+    ]
+    # Chapter bytes were extracted from the zimit ZIM into the lane's
+    # staging area, which is what the builder staged from.
+    assert laser["files_dir"] == (
+        content / "staging" / "borden-military-medicine" / "files" / "borden-laser"
+    )
+    assert (laser["files_dir"] / "Laser Ch 1.pdf").read_bytes() == LASER_CH1
+    assert laser["kwargs"]["creator"] == (
+        "Borden Institute (U.S. Army Medical Center of Excellence)"
+    )
+    assert "borden-military-medicine" in laser["kwargs"]["attribution"]
+
+    ems = by_out["borden_borden_ems_en_2026-12.zim"]
+    (ems_section,) = ems["structure"].sections
+    # The chapter whose entry is missing was skipped; the book builds.
+    assert [item.file for item in ems_section.items] == ["EMS Ch 1.pdf"]
+
+    # Schema v3 catalog records, one per book ZIM.
+    catalog = json.loads((content / "zims" / "zims.json").read_text())
+    by_name = {entry["name"]: entry for entry in catalog}
+    assert by_name["borden_borden_laser_en_2026-12"] == {
+        "name": "borden_borden_laser_en_2026-12",
+        "title": "Textbook of Military Medicine: Laser",
+        "lang": "en",
+        "tiers": [2, 3],
+        "source": "borden-military-medicine",
+        "license_name": "Public domain (US government work)",
+        "type": "textbook",
+        "kind": "zim",
+    }
+    assert "borden_borden_ems_en_2026-12" in by_name
+    # The zimit ZIM is a build input: never cataloged, never shipped.
+    assert BORDEN_ZIM_NAME.removesuffix(".zim") not in by_name
+    assert not (content / "zims" / BORDEN_ZIM_NAME).exists()
+
+    bundle = json.loads((content / "bundle-manifest.json").read_text())
+    artifact_paths = [entry["path"] for entry in bundle["artifacts"]]
+    assert any("borden_borden_laser" in path for path in artifact_paths)
+    assert not any(BORDEN_ZIM_NAME in path for path in artifact_paths)
+
+
+def test_borden_skip_fetch_with_missing_zim_input_fails(borden_content_dir, capsys):
+    # Offline mode is strict for the borden lane too: a missing staged
+    # zimit ZIM is a loud stage failure, never a download.
+    content, manifest_path = borden_content_dir
+    shutil.rmtree(content / "staging" / "borden-military-medicine")
+
+    assert run_without_skip_zim(content, manifest_path) == 1
+    err = capsys.readouterr().err
+    assert "zims" in err
+    assert "borden-military-medicine" in err
+
+
+def test_download_zims_stages_borden_input_without_shipping(tmp_path):
+    # payload "borden-books" makes the zim-download a build input: staged
+    # under staging/<source>/, excluded from the shipped/cataloged
+    # results; payload "zim" sources are unaffected.
+    import httpx
+    from test_borden import make_borden_fixture_zim
+
+    from compendium.pipeline import _download_zims
+
+    zim_bytes = make_borden_fixture_zim(tmp_path / "fixture.zim").read_bytes()
+    borden = _borden_source(sha256={BORDEN_ZIM_NAME: hashlib.sha256(zim_bytes).hexdigest()})
+    catalog_source = _borden_source(
+        name="wikipedia-en-medicine",
+        url=(
+            "https://download.kiwix.org/zim/wikipedia/"
+            "wikipedia_en_medicine_maxi_2026-10.zim"
+        ),
+        payload="zim",
+    )
+
+    def handler(request):
+        name = request.url.path.rsplit("/", 1)[-1]
+        if name == BORDEN_ZIM_NAME:
+            return httpx.Response(200, content=zim_bytes)
+        return httpx.Response(200, content=ZIM_BYTES)
+
+    results = _download_zims(
+        [borden, catalog_source],
+        tmp_path / "zims",
+        skip=False,
+        staging_root=tmp_path / "staging",
+        transport=httpx.MockTransport(handler),
+    )
+
+    assert [source.name for source, _ in results] == ["wikipedia-en-medicine"]
+    staged_input = tmp_path / "staging" / "borden-military-medicine" / BORDEN_ZIM_NAME
+    assert staged_input.read_bytes() == zim_bytes
+    assert not (tmp_path / "zims" / BORDEN_ZIM_NAME).exists()
+    assert (tmp_path / "zims" / "wikipedia_en_medicine_maxi_2026-10.zim").is_file()
+
+
+def test_borden_lane_downloads_zimit_through_fetcher(tmp_path, monkeypatch):
+    # A live (mock-transport) run fetches the zimit ZIM through
+    # fetch_source — sha256-pin verified, provenance recorded — then
+    # enumerates, extracts, and builds one record per book.
+    import httpx
+    from test_borden import make_borden_fixture_zim
+
+    from compendium.manifest import load_licenses
+    from compendium.pipeline import _build_borden_source_zims
+
+    zim_bytes = make_borden_fixture_zim(tmp_path / "fixture.zim").read_bytes()
+    source = _borden_source(
+        sha256={BORDEN_ZIM_NAME: hashlib.sha256(zim_bytes).hexdigest()}
+    )
+    _capture_structured_builds(monkeypatch)
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200, content=zim_bytes)
+    )
+
+    records = _build_borden_source_zims(
+        source,
+        staging_root=tmp_path / "staging",
+        zims_dir=tmp_path / "zims",
+        license_map=load_licenses(LICENSES),
+        skip_fetch=False,
+        transport=transport,
+    )
+
+    assert (tmp_path / "staging" / "borden-military-medicine" / BORDEN_ZIM_NAME).is_file()
+    assert sorted(record["path"].name for record in records) == [
+        "borden_borden_ems_en_2026-12.zim",
+        "borden_borden_laser_en_2026-12.zim",
+    ]
+    record = records[0]
+    assert record["source"] == "borden-military-medicine"
+    assert record["type"] == "textbook"
+    assert record["tiers"] == [2, 3]
+    assert record["lang"] == "en"
+    assert record["license_name"] == "Public domain (US government work)"
+    assert len(record["sha256"]) == 64
+    (input_result,) = record["inputs"]
+    assert input_result.served_url == source.url
+    assert input_result.sha256 == hashlib.sha256(zim_bytes).hexdigest()
+
+
+def test_borden_lane_budget_cap_raises(tmp_path, monkeypatch):
+    # Ruling CQ-R2: the per-lane byte cap is enforced in the pipeline
+    # wiring as a loud StageError (borden.py stays pipeline-agnostic).
+    from test_borden import make_borden_fixture_zim
+
+    from compendium.manifest import load_licenses
+    from compendium.pipeline import StageError, _build_borden_source_zims
+
+    staged = tmp_path / "staging" / "borden-military-medicine"
+    staged.mkdir(parents=True)
+    make_borden_fixture_zim(staged / BORDEN_ZIM_NAME)
+    monkeypatch.setattr("compendium.pipeline.BORDEN_BUDGET_BYTES", 10)
+
+    with pytest.raises(StageError, match="budget"):
+        _build_borden_source_zims(
+            _borden_source(),
+            staging_root=tmp_path / "staging",
+            zims_dir=tmp_path / "zims",
+            license_map=load_licenses(LICENSES),
+            skip_fetch=True,
+        )
+
+
 # --- Wave 3, Task 4: Khan Academy channel lane (ruling W3-R4) ----------------
 
 KHAN_DB_NAME = "c9d7f950ab6b5a1199e3d6c10d7f0103.sqlite3"

@@ -11,6 +11,7 @@ import base64
 import hashlib
 import json
 import os
+import shutil
 from pathlib import Path
 
 import httpx
@@ -27,11 +28,14 @@ from compendium.updates import (
     apply_updates,
     catalog_location,
     check_updates,
+    gc_removed_zims,
     load_state,
     main,
     parse_listing,
     parse_meta4,
     resolve_latest,
+    save_state,
+    seed_managed,
     verify_signature,
 )
 
@@ -817,3 +821,321 @@ def test_if_online_offline_exits_zero(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("compendium.updates._probe_online", lambda: False)
     assert main(argv) == 0
     assert "offline, nothing to do" in capsys.readouterr().out
+
+
+# --- Content-quality Task 6: ZIM garbage collection ---
+
+BORDEN_ZIM_URL = (
+    "https://download.kiwix.org/zim/zimit/medcoe.army.mil_en_borden_2026-12c.zim"
+)
+BORDEN_NAME = "medcoe.army.mil_en_borden_2026-12c.zim"
+
+
+def make_borden_books_source():
+    # Content-quality Task 4: the zimit ZIM is now a pinned build INPUT
+    # (payload borden-books, never shipped) — its stem must NOT protect
+    # the retired on-disk ZIM from GC.
+    return make_source(
+        name="borden-military-medicine",
+        url=BORDEN_ZIM_URL,
+        payload="borden-books",
+        update_policy="pinned",
+    )
+
+
+def no_newer_client():
+    return make_client(
+        {
+            LISTING_URL: fixture_bytes("listing_no_newer.html"),
+            f"{LISTING_URL}{OLD_NAME}.meta4": fixture_bytes("meta4_sample.xml"),
+        }
+    )
+
+
+def test_apply_gc_collects_zim_retired_from_manifest(tmp_path):
+    zims_dir = make_zims_dir(tmp_path)
+    (zims_dir / BORDEN_NAME).write_bytes(b"retired-zimit-bytes")
+    state_path = tmp_path / "updates-state.json"
+    state_path.write_text(
+        json.dumps({"installed": {}, "managed": [OLD_NAME, BORDEN_NAME]})
+    )
+    # zims.json still carries the retired source's entry from when the
+    # zimit ZIM shipped, next to an entry owned by another lane.
+    retired_entry = {
+        "name": Path(BORDEN_NAME).stem,
+        "title": "Borden Institute: Textbooks of Military Medicine",
+        "lang": "en",
+        "tiers": [2, 3],
+        "source": "borden-military-medicine",
+        "license_name": "public domain (US gov)",
+    }
+    other = {
+        "name": "statpearls_en_all_2026-12",
+        "title": "StatPearls",
+        "lang": "en",
+        "tiers": [0, 1],
+        "source": "statpearls",
+        "license_name": "CC BY-NC-ND 4.0",
+    }
+    (zims_dir / "zims.json").write_text(json.dumps([retired_entry, other]))
+    catalog_snapshots = []
+
+    def catalog_updater(zdir, entry, superseded):
+        catalog_snapshots.append(sorted(p.name for p in zdir.glob("*.zim")))
+
+    applied = apply_updates(
+        [make_source(), make_borden_books_source()],
+        zims_dir,
+        state_path,
+        make_apply_client(),
+        budget_gb=64.0,
+        smoke=ok_smoke(),
+        catalog_updater=catalog_updater,
+    )
+    assert applied == [NEW_NAME]
+    # The retired zimit ZIM is collected: gone from the serving dir, and
+    # the .gc/ staging dir is removed once the apply finalizes.
+    assert not (zims_dir / BORDEN_NAME).exists()
+    assert not (zims_dir / ".gc").exists()
+    # The post-GC catalog regen ran without the retired file.
+    assert catalog_snapshots[-1] == [NEW_NAME]
+    # zims.json dropped the retired entry; other lanes' entries survive.
+    catalog = json.loads((zims_dir / "zims.json").read_text())
+    names = {entry["name"] for entry in catalog}
+    assert Path(BORDEN_NAME).stem not in names
+    assert "statpearls_en_all_2026-12" in names
+    assert "wikipedia_en_medicine_maxi_2027-01" in names
+    # managed is rewritten to the surviving set: the superseded file is
+    # out, the newly installed one is in, the collected one is out.
+    assert load_state(state_path)["managed"] == [NEW_NAME]
+
+
+def test_apply_gc_never_touches_unmanaged_files(tmp_path):
+    # Review Focus 4: a file NOT in state["managed"] is never touched,
+    # whatever its name — operator-added content is not the updater's.
+    zims_dir = make_zims_dir(tmp_path)
+    operator = zims_dir / "operator_custom_2020-01.zim"
+    operator.write_bytes(b"operator-bytes")
+    state_path = tmp_path / "updates-state.json"
+    state_path.write_text(json.dumps({"installed": {}, "managed": [OLD_NAME]}))
+    apply_updates(
+        [make_source()],
+        zims_dir,
+        state_path,
+        make_apply_client(),
+        budget_gb=64.0,
+        smoke=ok_smoke(),
+        catalog_updater=noop_catalog,
+    )
+    assert operator.read_bytes() == b"operator-bytes"
+    assert not (zims_dir / ".gc").exists()
+    assert load_state(state_path)["managed"] == [NEW_NAME]
+
+
+def test_apply_gc_rollback_restores_collected_files(tmp_path):
+    # No newer catalog entries: the GC pass runs on its own — this is how
+    # a retired source is shed when nothing else updates.
+    zims_dir = make_zims_dir(tmp_path)
+    (zims_dir / BORDEN_NAME).write_bytes(b"retired-zimit-bytes")
+    library_path = tmp_path / "library.xml"  # zims_dir.parent
+    library_path.write_bytes(b"<library>pre-apply</library>")
+    state_path = tmp_path / "updates-state.json"
+    state_path.write_text(
+        json.dumps({"installed": {}, "managed": [OLD_NAME, BORDEN_NAME]})
+    )
+
+    def torn_catalog(zdir, entry, superseded):
+        (zdir.parent / "library.xml").write_bytes(b"<library>torn</library>")
+
+    def bad_smoke(zdir):
+        raise RuntimeError("kiwix-serve did not come back")
+
+    with pytest.raises(UpdateError, match="rolled back"):
+        apply_updates(
+            [make_source()],
+            zims_dir,
+            state_path,
+            no_newer_client(),
+            budget_gb=64.0,
+            smoke=bad_smoke,
+            catalog_updater=torn_catalog,
+        )
+    # Rolled back: the collected file is restored byte-identical, the
+    # .gc/ staging dir is gone, the previous catalog is back, and the
+    # state file was never rewritten.
+    assert (zims_dir / BORDEN_NAME).read_bytes() == b"retired-zimit-bytes"
+    assert not (zims_dir / ".gc").exists()
+    assert library_path.read_bytes() == b"<library>pre-apply</library>"
+    assert load_state(state_path)["managed"] == [OLD_NAME, BORDEN_NAME]
+
+
+def test_apply_without_managed_key_gc_is_noop(tmp_path):
+    # Absent "managed" key (every pre-Task-6 state file): GC is a no-op —
+    # ownership is never guessed (Review Focus 4).
+    zims_dir = make_zims_dir(tmp_path)
+    retired = zims_dir / BORDEN_NAME
+    retired.write_bytes(b"retired-zimit-bytes")
+    applied = apply_updates(
+        [make_source()],
+        zims_dir,
+        tmp_path / "updates-state.json",  # does not exist
+        no_newer_client(),
+        budget_gb=64.0,
+        smoke=ok_smoke(),
+        catalog_updater=noop_catalog,
+    )
+    assert applied == []
+    assert retired.read_bytes() == b"retired-zimit-bytes"
+    assert not (zims_dir / ".gc").exists()
+
+
+def test_gc_removed_zims_moves_only_retired_managed_files(tmp_path):
+    zims_dir = tmp_path / "zims"
+    zims_dir.mkdir()
+    retired = BORDEN_NAME
+    kept = "nhs.uk_en_medicines_2026-09b.zim"  # edition-letter suffix
+    undated = "bordens_backup.zim"  # no _YYYY-MM suffix: never attributable
+    operator = "operator_2020-01.zim"  # on disk but NOT in managed
+    for name in (retired, kept, undated, operator):
+        (zims_dir / name).write_bytes(b"x")
+    state = {"managed": [retired, kept, undated, "gone_2020-01.zim"]}
+    moved = gc_removed_zims(zims_dir, state, {"nhs.uk_en_medicines"})
+    assert [p.name for p in moved] == [retired]
+    assert (zims_dir / ".gc" / retired).read_bytes() == b"x"
+    assert not (zims_dir / retired).exists()
+    for name in (kept, undated, operator):
+        assert (zims_dir / name).is_file()
+
+
+def test_gc_removed_zims_without_managed_is_noop(tmp_path):
+    zims_dir = tmp_path / "zims"
+    zims_dir.mkdir()
+    (zims_dir / BORDEN_NAME).write_bytes(b"x")
+    assert gc_removed_zims(zims_dir, {"managed": []}, set()) == []
+    assert not (zims_dir / ".gc").exists()
+    assert (zims_dir / BORDEN_NAME).is_file()
+
+
+def test_seed_managed_claims_only_manifest_shipped_zims(tmp_path):
+    zims_dir = tmp_path / "zims"
+    zims_dir.mkdir()
+    (zims_dir / OLD_NAME).touch()
+    # A staged build input (payload borden-books) is never claimed...
+    (zims_dir / BORDEN_NAME).touch()
+    # ...and neither is a pipeline-built lane ZIM (no manifest stem).
+    (zims_dir / "ocw_intro_biology_en_2026-12.zim").touch()
+    state_path = tmp_path / "updates-state.json"
+    state_path.write_text(
+        json.dumps(
+            {
+                "installed": {
+                    "wikipedia-en-medicine": {
+                        "filename": OLD_NAME,
+                        "sha256": NEW_SHA256,
+                        "updated": "2026-12-01",
+                    }
+                },
+                "managed": ["previously_seeded_2020-01.zim"],
+            }
+        )
+    )
+    managed = seed_managed(
+        [make_source(), make_borden_books_source()], zims_dir, state_path
+    )
+    # Only the payload-zim source's ZIM is claimed; prior managed entries
+    # and the installed records are preserved (seeding never shrinks
+    # ownership — only GC, after actually collecting, does).
+    assert managed == sorted([OLD_NAME, "previously_seeded_2020-01.zim"])
+    state = load_state(state_path)
+    assert state["installed"]["wikipedia-en-medicine"]["filename"] == OLD_NAME
+
+
+def test_main_seed_managed_seeds_state_offline(tmp_path, monkeypatch):
+    zims_dir = tmp_path / "zims"
+    zims_dir.mkdir()
+    (zims_dir / OLD_NAME).touch()
+    (zims_dir / "ocw_intro_biology_en_2026-12.zim").touch()
+    state_path = tmp_path / "updates-state.json"
+    argv = write_manifest(
+        tmp_path,
+        zims_dir,
+        command="seed-managed",
+        extra=["--state", str(state_path)],
+    )
+
+    def no_client():
+        raise AssertionError("seed-managed must never open a network client")
+
+    monkeypatch.setattr("compendium.updates._open_client", no_client)
+    assert main(argv) == 0
+    assert load_state(state_path)["managed"] == [OLD_NAME]
+
+
+# --- Task 6 fix round 1: finalize crash window + recovery clobber guard ---
+
+
+def test_apply_gc_finalize_removes_gc_dir_before_saving_state(tmp_path, monkeypatch):
+    # Review finding (Important): the finalize order must delete .gc/
+    # BEFORE the final save_state. A crash between the two then leaves
+    # stale managed names pointing at absent files (harmless — GC skips
+    # not-on-disk entries); the old order left staged files whose managed
+    # names were already forgotten, so entry recovery resurrected them as
+    # unmanaged, never re-collectible.
+    zims_dir = make_zims_dir(tmp_path)
+    (zims_dir / BORDEN_NAME).write_bytes(b"retired-zimit-bytes")
+    state_path = tmp_path / "updates-state.json"
+    state_path.write_text(
+        json.dumps({"installed": {}, "managed": [OLD_NAME, BORDEN_NAME]})
+    )
+    events = []
+    real_rmtree = shutil.rmtree
+    real_save_state = save_state
+
+    def spy_rmtree(path, *args, **kwargs):
+        events.append(("rmtree", Path(path).name))
+        return real_rmtree(path, *args, **kwargs)
+
+    def spy_save_state(state, path):
+        events.append(("save_state",))
+        return real_save_state(state, path)
+
+    monkeypatch.setattr("compendium.updates.shutil.rmtree", spy_rmtree)
+    monkeypatch.setattr("compendium.updates.save_state", spy_save_state)
+    # No pending updates: the only state write is the GC finalize.
+    applied = apply_updates(
+        [make_source()],
+        zims_dir,
+        state_path,
+        no_newer_client(),
+        budget_gb=64.0,
+        smoke=ok_smoke(),
+        catalog_updater=noop_catalog,
+    )
+    assert applied == []
+    assert events == [("rmtree", ".gc"), ("save_state",)]
+    # Post-conditions unchanged: collected file gone, managed rewritten.
+    assert not (zims_dir / BORDEN_NAME).exists()
+    assert not (zims_dir / ".gc").exists()
+    assert load_state(state_path)["managed"] == [OLD_NAME]
+
+
+def test_apply_gc_entry_recovery_never_clobbers_serving_file(tmp_path, capsys):
+    # Minor guard: a staged .gc/ file left by a crashed run must not
+    # overwrite a serving file of the same name — warn and leave it.
+    zims_dir = make_zims_dir(tmp_path)
+    gc_dir = zims_dir / ".gc"
+    gc_dir.mkdir()
+    (gc_dir / OLD_NAME).write_bytes(b"stale-staged-bytes")
+    applied = apply_updates(
+        [make_source()],
+        zims_dir,
+        tmp_path / "updates-state.json",
+        no_newer_client(),
+        budget_gb=64.0,
+        smoke=ok_smoke(),
+        catalog_updater=noop_catalog,
+    )
+    assert applied == []
+    assert (zims_dir / OLD_NAME).read_bytes() == b"previous-zim-bytes"
+    assert (gc_dir / OLD_NAME).read_bytes() == b"stale-staged-bytes"
+    assert OLD_NAME in capsys.readouterr().err

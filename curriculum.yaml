@@ -731,14 +731,33 @@ schools:
               en: In English — the full WHO guidelines collection.
               es: En inglés — la colección completa de guías de la OMS.
           - kind: zim
-            ref: medcoe.army.mil_en_borden_2026-12c
+            ref: borden_borden_evolution_of_forward_surgery_en_2026-12
             note:
-              en: Borden Institute textbooks of military medicine. English
-                only — the trauma and surgery volumes for austere
-                environments.
-              es: Libros de texto de medicina militar del Borden Institute.
-                Solo en inglés — los volúmenes de trauma y cirugía para
-                entornos con recursos limitados.
+              en: Borden Institute — The Evolution of Forward Surgery in
+                the US Army. English only.
+              es: Borden Institute — The Evolution of Forward Surgery in
+                the US Army. Solo en inglés.
+          - kind: zim
+            ref: borden_borden_tb_tbi_en_2026-12
+            note:
+              en: Borden Institute — Mild Traumatic Brain Injury
+                Rehabilitation Toolkit. English only.
+              es: Borden Institute — Mild Traumatic Brain Injury
+                Rehabilitation Toolkit. Solo en inglés.
+          - kind: zim
+            ref: borden_borden_combat_medic_field_craft_en_2026-12
+            note:
+              en: Borden Institute — Combat Medic Specialist Fieldcraft,
+                for austere environments. English only.
+              es: Borden Institute — Combat Medic Specialist Fieldcraft,
+                para entornos con recursos limitados. Solo en inglés.
+          - kind: zim
+            ref: borden_borden_prolonged_care_en_2026-12
+            note:
+              en: Borden Institute — prolonged casualty care. English
+                only.
+              es: Borden Institute — atención prolongada del herido en
+                combate. Solo en inglés.
           - kind: zim
             ref: ocw_global_medicine_en_2026-12
             note:

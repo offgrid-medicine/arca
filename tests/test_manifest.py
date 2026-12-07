@@ -726,7 +726,12 @@ def test_wave2_zim_sources_present_titled_and_gated():
     by_name = {source.name: source for source in sources}
     for name, (license_key, languages, tiers) in WAVE2_ZIM_SOURCES.items():
         source = by_name[name]
-        assert source.payload == "zim", name
+        # Content-quality Task 4: the Borden zimit ZIM is a build INPUT
+        # for the per-book lane, not a shipped payload: zim.
+        expected_payload = (
+            "borden-books" if name == "borden-military-medicine" else "zim"
+        )
+        assert source.payload == expected_payload, name
         assert source.fetch_method == "zim-download", name
         assert source.license == license_key, name
         assert source.languages == languages, name
@@ -750,6 +755,42 @@ def test_wave2_nd_sources_declare_verbatim_shipping():
     for name in WAVE2_ND_SOURCES:
         note = (by_name[name].license_note or "").lower()
         assert "verbatim" in note, name
+
+
+def test_borden_entry_is_a_pinned_build_input():
+    # Content-quality Task 4: the zimit ZIM feeds the per-book Borden
+    # lane — it is pinned (never OPDS-tracked) and its license_note
+    # records the re-packaging posture.
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    source = {s.name: s for s in sources}["borden-military-medicine"]
+    assert source.payload == "borden-books"
+    assert source.fetch_method == "zim-download"
+    assert source.update_policy == "pinned"
+    note = source.license_note or ""
+    assert "re-packaged from the pinned Kiwix zimit scrape" in note
+    # Ruling CQ-R3: attribution is source-level; the note must describe
+    # the behavior that actually occurs (per-book build logging).
+    assert "source-level" in note
+    assert "page title and file count" in note
+
+
+def test_borden_books_payload_requires_zim_download(tmp_path):
+    manifest_path, licenses_path = write_files(
+        tmp_path,
+        """\
+sources:
+  - name: borden-military-medicine
+    license: cc-by-sa-4.0
+    url: https://download.kiwix.org/zim/zimit/medcoe.army.mil_en_borden_2026-12c.zim
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    payload: borden-books
+    redistributable: true
+""",
+    )
+    with pytest.raises(ManifestError, match="borden-books.*zim-download"):
+        load_manifest(manifest_path, licenses_path)
 
 
 def test_wikem_pinned_catalog_entry():
@@ -781,7 +822,8 @@ def test_repo_manifest_payloads_set_on_every_entry():
     sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
     by_name = {source.name: source for source in sources}
     assert all(
-        source.payload in {"pdf", "zim", "api", "xml", "html", "ocw-zip", "video"}
+        source.payload
+        in {"pdf", "zim", "api", "xml", "html", "ocw-zip", "video", "borden-books"}
         for source in sources
     )
     assert by_name["wikipedia-en-medicine"].payload == "zim"

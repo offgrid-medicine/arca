@@ -594,10 +594,13 @@ sources:
   # Highest-value single wave-2 addition: trauma/surgery/disaster
   # medicine. Borden Institute textbooks are works of the US Army Medical
   # Center of Excellence (federal government works).
+  # Content-quality Task 4: payload borden-books — the zimit ZIM is a
+  # pinned build INPUT (staged, never shipped, never in zims.json); the
+  # lane re-packages each book page into its own fully-offline book ZIM.
   - name: borden-military-medicine
     content_type: textbook
     title: "Borden Institute: Textbooks of Military Medicine"
-    payload: zim
+    payload: borden-books
     license: public-domain-us-gov
     url: https://download.kiwix.org/zim/zimit/medcoe.army.mil_en_borden_2026-12c.zim
     languages: [en]
@@ -605,6 +608,7 @@ sources:
     fetch_method: zim-download
     expected_sha256: null
     redistributable: true
+    update_policy: pinned
     sha256:
       medcoe.army.mil_en_borden_2026-12c.zim: 1ef26f34bc177f35cffe634e8552d0ef53327cad91beb4a8116b37f023e029cf
     license_note: >-
@@ -613,7 +617,11 @@ sources:
       government works — public domain under 17 U.S.C. 105
       (https://www.usa.gov/government-copyright, verified 2026-12-05). URL
       verified live 2026-12-05: 301 -> load balancer -> mirror redirect
-      chain, final 200, 6124912298 bytes.
+      chain, final 200, 6124912298 bytes. Book pages and chapter files are
+      re-packaged from the pinned Kiwix zimit scrape; attribution is
+      source-level (US federal government work, public domain under 17
+      U.S.C. 105) and each book's build is logged with its page title and
+      file count.
 
   - name: fas-military-medicine
     content_type: reference

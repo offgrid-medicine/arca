@@ -242,6 +242,24 @@ run_installer() {
     guest_ssh "sudo bash '${GUEST_STAGE}/install-in-guest.sh' '${GUEST_STAGE}'"
 }
 
+seed_update_state() {
+    # Bare appliances ship no content: their managed set starts empty and
+    # the updater grows it as updates land.
+    if ((BARE)); then
+        return
+    fi
+    # Content-quality Task 6: seed the updater state's managed set — the
+    # ZIMs this bundle shipped are owned by the bundle/updater, so when a
+    # source later leaves the manifest, `compendium.updates apply`
+    # garbage-collects its ZIM (Review Focus 4: files never seeded are
+    # never touched). The guest's own updater derives which installed
+    # ZIMs the manifest ships (payload-zim sources only), so the seed rule
+    # can never drift from the GC rule; runs as the compendium user so the
+    # state file stays writable by the unprivileged update timer.
+    log "seeding updater managed set from the installed ZIMs"
+    guest_ssh "sudo -u compendium /opt/compendium/venv/bin/python -m compendium.updates seed-managed --manifest /opt/compendium/manifest.yaml --licenses /opt/compendium/licenses.yaml --zims-dir /opt/compendium/zims --state /opt/compendium/updates-state.json"
+}
+
 verify_services() {
     # The guest installer marks bare appliances; the health check branches
     # on that marker — content smoke is meaningless with no baked content.
@@ -314,6 +332,7 @@ main() {
     wait_for_cloud_init
     copy_payload
     run_installer
+    seed_update_state
     verify_services
 
     if ((BARE)); then
