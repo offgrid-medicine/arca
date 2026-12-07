@@ -74,6 +74,106 @@ else
     failures=$((failures + 1))
 fi
 
+# --- Content-quality Task 5: offline link-audit crawl checks --------------
+# Resolve one ocw_* and one borden_* ZIM name (plus the scraped-ZIM report
+# pair) from the bundle's zims.json; the hub serves them at
+# /content/<zim-name>/... . Older bundles without our generated ZIMs skip
+# the crawl checks with a note instead of failing.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ZIMS_JSON="${ZIMS_JSON:-${SCRIPT_DIR}/../data/zims/zims.json}"
+
+HUB_BASE="http://${HOST}"
+if [[ "${HUB_PORT}" != "80" ]]; then
+    HUB_BASE="${HUB_BASE}:${HUB_PORT}"
+fi
+
+# zim_name <prefix>: first "name" value in zims.json starting with it.
+zim_name() {
+    grep -oE "\"name\": *\"$1[^\"]*\"" "${ZIMS_JSON}" 2>/dev/null \
+        | head -1 | sed -E 's/^"name": *"([^"]+)"$/\1/'
+}
+
+# crawl_check <label> <zim-name>: fetch the ZIM's index THROUGH the hub,
+# assert it answers and carries zero absolute external href/src, then
+# follow one relative chapter link and assert it answers too.
+crawl_check() {
+    local label="$1" zim="$2"
+    local base="${HUB_BASE}/content/${zim}"
+    local index_html
+    if ! index_html="$(curl -fsS --max-time 20 "${base}/")"; then
+        echo "FAIL  ${label} index via /content/ proxy  (${base}/)" >&2
+        failures=$((failures + 1))
+        return
+    fi
+    echo "ok    ${label} index via /content/ proxy (${zim})"
+    local external
+    external="$(grep -oE '(href|src)="http' <<<"${index_html}" | wc -l)"
+    if [[ "${external}" == "0" ]]; then
+        echo "ok    ${label} index has no external links"
+    else
+        echo "FAIL  ${label} index links the live internet (${external} external href/src)  (${base}/)" >&2
+        failures=$((failures + 1))
+    fi
+    local chapter
+    chapter="$(grep -oE 'href="[^"]+"' <<<"${index_html}" \
+        | sed -e 's/^href="//' -e 's/"$//' \
+        | grep -vE '^(https?:|//|#|mailto:)' | head -1)"
+    if [[ -z "${chapter}" ]]; then
+        echo "FAIL  ${label} index offers no chapter link to follow  (${base}/)" >&2
+        failures=$((failures + 1))
+    elif curl -fsS -o /dev/null --max-time 20 "${base}/${chapter}"; then
+        echo "ok    ${label} chapter link reachable (${chapter})"
+    else
+        echo "FAIL  ${label} chapter link reachable (${chapter})  (${base}/${chapter})" >&2
+        failures=$((failures + 1))
+    fi
+}
+
+# report_external_links <label> <url>: scraped third-party ZIMs are
+# report-only this wave — print the external-link count, never fail.
+# Findings get their own triage.
+report_external_links() {
+    local label="$1" url="$2"
+    local html
+    if ! html="$(curl -fsS --max-time 20 "${url}")"; then
+        echo "note  ${label} unreachable, external-link count skipped  (${url})"
+        return
+    fi
+    local count
+    count="$(grep -oE '(href|src)="http' <<<"${html}" | wc -l)"
+    echo "note  ${label} external href/src count: ${count} (report-only)  (${url})"
+}
+
+if [[ ! -f "${ZIMS_JSON}" ]]; then
+    echo "skip  link-audit crawl checks — zims.json not found at ${ZIMS_JSON}"
+else
+    # Generated ZIMs are named ocw_* / borden_*; a bundle without them
+    # (older edition, or the pre-rebuild catalog whose only "borden" entry
+    # is the scraped zimit source ZIM) skips with a note, never fails.
+    OCW_ZIM="$(zim_name 'ocw_')"
+    BORDEN_ZIM="$(zim_name 'borden_')"
+    if [[ -n "${OCW_ZIM}" ]]; then
+        crawl_check "OCW course" "${OCW_ZIM}"
+    else
+        echo "skip  OCW crawl check — no ocw_* ZIM in zims.json (older bundle)"
+    fi
+    if [[ -n "${BORDEN_ZIM}" ]]; then
+        crawl_check "Borden book" "${BORDEN_ZIM}"
+    else
+        echo "skip  Borden crawl check — no borden_* ZIM in zims.json (older bundle)"
+    fi
+    WIKIPEDIA_ZIM="$(zim_name 'wikipedia_en_medicine')"
+    WIKEM_ZIM="$(zim_name 'wikem_')"
+    if [[ -n "${WIKIPEDIA_ZIM}" ]]; then
+        report_external_links "scraped ZIM ${WIKIPEDIA_ZIM}" \
+            "${HUB_BASE}/content/${WIKIPEDIA_ZIM}/Paracetamol"
+    fi
+    if [[ -n "${WIKEM_ZIM}" ]]; then
+        report_external_links "scraped ZIM ${WIKEM_ZIM}" \
+            "${HUB_BASE}/content/${WIKEM_ZIM}/"
+    fi
+fi
+
 if ((failures > 0)); then
     echo "${failures} smoke check(s) FAILED" >&2
     exit 1

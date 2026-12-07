@@ -596,3 +596,90 @@ def test_build_structured_zim_missing_item_file_raises(monkeypatch, tmp_path):
             creator="MIT OpenCourseWare",
             attribution="Source: MIT OpenCourseWare, CC BY-NC-SA.",
         )
+
+
+# --- Content-quality Task 5: link-audit guard on generated pages ------------
+
+
+def test_build_pdf_zim_audits_generated_index(monkeypatch, tmp_path):
+    # The title is interpolated into index.html unescaped; an external link
+    # in any generated page must hard-fail the build before zimwriterfs runs.
+    from compendium.audit import ExternalLinkError
+
+    monkeypatch.setattr(
+        "compendium.zim.shutil.which", lambda name: "/usr/bin/zimwriterfs"
+    )
+    monkeypatch.setattr("compendium.zim.DEFAULT_TOOLS_DIR", tmp_path / "no-tools")
+    monkeypatch.setattr(
+        "compendium.zim.subprocess.run",
+        lambda cmd, check: pytest.fail("zimwriterfs must not run"),
+    )
+    pdfs = make_pdfs(tmp_path, ["doc.pdf"])
+
+    with pytest.raises(ExternalLinkError, match="index.html"):
+        build_pdf_zim(
+            pdfs,
+            'Doc <a href="https://evil.example">x</a>',
+            "en",
+            tmp_path / "doc.zim",
+        )
+
+
+def test_attribution_footer_link_is_not_flagged(monkeypatch, tmp_path):
+    # CQ-R4: the license-mandated attribution link in the footer (the
+    # Hesperian policy page by default) is a deliberate, reviewed exception;
+    # the audit scans generated pages with the footer stripped.
+    pdfs = make_pdfs(tmp_path, ["doc.pdf"])
+    _, captured = run_build_with_fake_tool(
+        monkeypatch, tmp_path, pdfs, "Doc", "en", tmp_path / "doc.zim"
+    )
+    assert "https://hesperian.org/open-copyright-policy/" in captured["index_html"]
+
+
+def test_build_html_zim_audits_generated_index(tmp_path):
+    # An absolute URL sneaking into the generated index's hrefs (here via a
+    # page path) fails the build before any ZIM file is written.
+    from compendium.audit import ExternalLinkError
+    from compendium.medlineplus import HtmlPage
+
+    pages = [
+        HtmlPage(
+            path="https://evil.example/a1c.html",
+            title="A1C",
+            html="<html><body><h1>A1C</h1></body></html>",
+        )
+    ]
+    with pytest.raises(ExternalLinkError, match="index.html"):
+        build_html_zim(
+            name="bad_en_2026-12",
+            title="Bad",
+            lang="en",
+            pages=pages,
+            attribution="Attribution.",
+            license_name="License",
+            out_dir=tmp_path,
+        )
+    assert not (tmp_path / "bad_en_2026-12.zim").exists()
+
+
+def test_build_structured_zim_audits_every_generated_page(monkeypatch, tmp_path):
+    # index.html, every transcripts/<n>.html and every pages/<n>.html the
+    # builder generates is audited before it is written into the ZIM.
+    audited = []
+    monkeypatch.setattr(
+        "compendium.zim.assert_no_external_links",
+        lambda html, context: audited.append(context),
+    )
+    run_structured_build_with_fake_tool(
+        monkeypatch, tmp_path, make_structure(), make_files_dir(tmp_path)
+    )
+    assert sorted(audited) == sorted(
+        f"Emergency Care Basics — {page}"
+        for page in [
+            "index.html",
+            "transcripts/1.html",
+            "transcripts/2.html",
+            "pages/1.html",
+            "pages/2.html",
+        ]
+    )

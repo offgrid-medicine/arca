@@ -22,6 +22,12 @@ The creator/attribution footer defaults to Hesperian (the original use
 case); other sources (WHO, OpenStax, FDA/CDC, MedlinePlus) pass their own
 ``creator`` and ``attribution`` so no ZIM ships with another source's
 license text.
+
+Every page a builder *generates* (index pages, transcripts, info pages)
+is audited by :mod:`compendium.audit` before it is written: an absolute
+external link in generated content hard-fails the build (content-quality
+Task 5). Per ruling CQ-R4 the attribution footer is excluded from the
+audit — see :func:`_audit_generated_page`.
 """
 
 import os
@@ -37,6 +43,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from zimscraperlib.zim import Creator, StaticItem
+
+from compendium.audit import assert_no_external_links
 
 if TYPE_CHECKING:
     from compendium.ocw_structure import CourseStructure
@@ -85,6 +93,22 @@ class ZimToolError(Exception):
     """zimwriterfs is missing or failed while building a ZIM."""
 
 
+# CQ-R4: generated pages are audited with the attribution footer stripped.
+# The license gate mandates attribution strings that may link the source's
+# policy page (e.g. Hesperian's open-copyright page) — a deliberate,
+# reviewed exception to the offline rule, which targets navigation/content
+# links. Stripping the footer block here (rather than auditing inside every
+# renderer before it appends the footer) keeps the guard in one place.
+_FOOTER_RE = re.compile(r"<footer>.*</footer>", re.DOTALL | re.IGNORECASE)
+
+
+def _audit_generated_page(html: str, title: str, page_path: str) -> None:
+    """Hard-fail the build if a page we generated links the live internet."""
+    assert_no_external_links(
+        _FOOTER_RE.sub("", html), f"{title} — {page_path}"
+    )
+
+
 def find_zimwriterfs(tools_dir: Path | None = None) -> str | None:
     """Locate zimwriterfs: pinned binary in ``tools_dir`` first, then PATH."""
     tools_dir = DEFAULT_TOOLS_DIR if tools_dir is None else Path(tools_dir)
@@ -120,9 +144,9 @@ def build_pdf_zim(
             if dest.exists():
                 raise ValueError(f"duplicate PDF basename in ZIM: {pdf.name}")
             shutil.copyfile(pdf, dest)
-        (staging_dir / "index.html").write_text(
-            _render_index(pdf_paths, title, creator, attribution), encoding="utf-8"
-        )
+        index_html = _render_index(pdf_paths, title, creator, attribution)
+        _audit_generated_page(index_html, title, "index.html")
+        (staging_dir / "index.html").write_text(index_html, encoding="utf-8")
         # zimwriterfs requires a 48x48 PNG favicon.
         (staging_dir / "favicon.png").write_bytes(_favicon_png())
 
@@ -238,6 +262,9 @@ def build_html_zim(
     if len(description) > 80:
         description = f"{title} — offline HTML bundle"
 
+    index_html = _render_pages_index(pages, title, attribution, license_name)
+    _audit_generated_page(index_html, title, "index.html")
+
     with Creator(out_path, main_path="index.html").config_metadata(
         StandardMetadataList(
             Name=NameMetadata(name),
@@ -253,7 +280,7 @@ def build_html_zim(
     ) as zim:
         zim.add_item(
             StaticItem(
-                content=_render_pages_index(pages, title, attribution, license_name),
+                content=index_html,
                 path="index.html",
                 title=title,
                 mimetype="text/html",
@@ -362,19 +389,26 @@ def build_structured_zim(
                         if item.kind == "transcript"
                         else f"{item.title} — Transcript"
                     )
+                    transcript_html = _render_transcript_page(
+                        page_title, item.text or ""
+                    )
+                    _audit_generated_page(
+                        transcript_html, title, f"transcripts/{transcript}.html"
+                    )
                     _write_generated_page(
                         staging_dir / "transcripts" / f"{transcript}.html",
-                        _render_transcript_page(page_title, item.text or ""),
+                        transcript_html,
                     )
                 if page is not None:
+                    page_html = _render_info_page(item.title, item.text or "")
+                    _audit_generated_page(page_html, title, f"pages/{page}.html")
                     _write_generated_page(
                         staging_dir / "pages" / f"{page}.html",
-                        _render_info_page(item.title, item.text or ""),
+                        page_html,
                     )
-        (staging_dir / "index.html").write_text(
-            render_structured_index(structure, title, attribution),
-            encoding="utf-8",
-        )
+        index_html = render_structured_index(structure, title, attribution)
+        _audit_generated_page(index_html, title, "index.html")
+        (staging_dir / "index.html").write_text(index_html, encoding="utf-8")
         # zimwriterfs requires a 48x48 PNG favicon.
         (staging_dir / "favicon.png").write_bytes(_favicon_png())
 
