@@ -423,3 +423,28 @@ def test_structured_build_succeeds_with_colliding_basenames(monkeypatch, tmp_pat
     assert captured["files"][f"{STUDY_HASH}_2005_midterm.pdf"] == MIDTERM_STUDY
     index = captured["files"]["index.html"].decode()
     assert '<a href="' in index and "2005_midterm.pdf" in index
+
+
+def test_outside_static_resources_files_do_not_shift_staged_names(tmp_path):
+    # CQ-R5 review fix: the extractor's name universe is static_resources/
+    # only — the same set the parser sees. A same-basename course-suffix
+    # file elsewhere in the zip must be ignored entirely, not flip the
+    # inside file to its hash-prefixed name.
+    decoy = b"%PDF-1.7\ndecoy outside static_resources\n%%EOF\n"
+    zip_path = make_course_zip(
+        tmp_path / "course.zip",
+        {"course_title": "T", "course_description": ""},
+        {"foo": resource("Foo Handout", "Handouts", f"/courses/t/{HASH1}_foo.pdf")},
+        {f"{HASH1}_foo.pdf": PDF},
+    )
+    with zipfile.ZipFile(zip_path, "a") as zf:
+        zf.writestr("foo.pdf", decoy)  # outside static_resources/: ignored
+
+    structure = parse_course_structure(zip_path)
+    staged = extract_course_files(zip_path, tmp_path / "files")
+
+    # The inside file stages stripped (no phantom collision), the outside
+    # decoy is never extracted, and parser and extractor agree exactly.
+    assert [path.name for path in staged] == ["foo.pdf"]
+    assert (tmp_path / "files" / "foo.pdf").read_bytes() == PDF
+    assert structure_files(structure) == {"foo.pdf"}

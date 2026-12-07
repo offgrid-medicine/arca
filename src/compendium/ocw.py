@@ -16,9 +16,12 @@ course's files under ``static_resources/``, prefixed with a 32-hex
 content-hash (``<md5>_lecture1.pdf``). Videos are never in the zips
 (upstream policy), so a course ZIM never carries video.
 
-Extraction is defensive (Review Focus 4, binding): absolute and ``..``
-entry names are rejected, only entries with an allowed suffix are kept,
-and a per-course byte cap guards against oversized/hostile archives.
+Extraction is defensive (Review Focus 4, binding): only top-level
+``static_resources/`` entries with an allowed suffix are kept (the exact
+universe the structure parser sees — course-suffix files elsewhere in the
+zip are ignored, so they can never shift the staged names), absolute and
+``..`` entry names are rejected, and a per-course byte cap guards against
+oversized/hostile archives.
 Files are flattened into the destination directory with the content-hash
 prefix stripped so staged names match the ``CourseItem.file`` names the
 structure parser emits. Collisions follow controller ruling CQ-R5 via
@@ -45,6 +48,10 @@ _CHUNK_SIZE = 1024 * 1024
 
 # OCW prefixes static_resources filenames with a 32-hex content hash.
 _HASH_PREFIX = re.compile(r"^[0-9a-f]{32}_")
+
+# Course files live under static_resources/ in OCW zips; only top-level
+# entries there are extraction candidates (the structure parser's universe).
+_STATIC_PREFIX = "static_resources/"
 
 _PDF_SUFFIXES = (".pdf",)
 COURSE_SUFFIXES = (".pdf", ".webvtt", ".vtt", ".txt")
@@ -80,8 +87,9 @@ def extract_course_pdfs(
 ) -> list[Path]:
     """Extract a course zip's PDFs into ``dest_dir``; return their paths.
 
-    Only ``*.pdf`` entries with safe names are extracted (absolute and
-    ``..`` entry names are rejected, never written). The extracted total
+    Only top-level ``static_resources/`` ``*.pdf`` entries with safe names
+    are extracted (absolute and ``..`` entry names are rejected, never
+    written). The extracted total
     is capped at ``cap_bytes`` — exceeding it raises :class:`OcwError`,
     as does a zip containing no PDFs (never a silent empty ZIM).
     """
@@ -119,6 +127,13 @@ def _extract_files(
             parts = PurePosixPath(name)
             if parts.is_absolute() or ".." in parts.parts:
                 continue  # zip-slip guard: rejected, never written
+            if not name.startswith(_STATIC_PREFIX) or "/" in name[len(_STATIC_PREFIX) :]:
+                # Top-level static_resources/ files only — the exact set
+                # the structure parser sees, so both sides compute
+                # assign_staged_names over the same universe and a
+                # same-basename file elsewhere in the zip can never flip
+                # the staged names.
+                continue
             candidates.append((info, parts.name))
         staged = assign_staged_names([basename for _, basename in candidates])
         for info, basename in candidates:
