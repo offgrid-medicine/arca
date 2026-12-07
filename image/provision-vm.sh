@@ -91,7 +91,19 @@ preflight() {
         echo "preflight: no ssh key at ${SSH_KEY} — run image/build-vm.sh first" >&2
         missing=1
     fi
-    if ! compgen -G "${REPO_ROOT}/dist/compendium-*-py3-none-any.whl" >/dev/null; then
+    if compgen -G "${REPO_ROOT}/dist/compendium-*-py3-none-any.whl" >/dev/null; then
+        # Freshness: dist/ accumulates builds, so the newest wheel can still
+        # predate the current src/ — and the guest would install a build
+        # older than the code it must run (then reject new payloads deep
+        # into the provision). Same newest-by-mtime selection as
+        # copy_payload's `ls -t | head -n1`.
+        local wheel
+        wheel="$(ls -t "${REPO_ROOT}"/dist/compendium-*-py3-none-any.whl | head -n1)"
+        if find "${REPO_ROOT}/src" -type f -newer "${wheel}" -print -quit | grep -q .; then
+            echo "preflight: stale dist wheel: $(basename "${wheel}") is older than the newest src/ file — run: uv build" >&2
+            missing=1
+        fi
+    else
         echo "preflight: no wheel in dist/ — run: uv build" >&2
         missing=1
     fi

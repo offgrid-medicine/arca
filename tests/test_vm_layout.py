@@ -802,19 +802,56 @@ def test_build_vm_preflight_checks_numfmt_and_validates_the_appliance():
     assert "refusing to build" in preflight
 
 
+def test_build_vm_overlay_size_parse_takes_first_virtual_size():
+    text = BUILD_VM.read_text(encoding="utf-8")
+
+    # qemu-img info --output=json can carry more than one "virtual-size"
+    # value (nested image objects); taking them all makes the size
+    # arithmetic fail. The parse must take the FIRST value only.
+    overlay = text.split("create_overlay()", 1)[1].split("\n}\n", 1)[0]
+    assert (
+        "sed -n 's/.*\"virtual-size\": \\([0-9]\\+\\).*/\\1/p' | head -n1"
+        in overlay
+    ), "overlay size parse must take the first virtual-size value only"
+
+
 def test_build_vm_warns_loudly_when_overlay_size_is_unparseable():
     text = BUILD_VM.read_text(encoding="utf-8")
 
-    # An empty qemu-img size parse must NOT silently reuse the overlay:
-    # fail-open (refusing would break existing workflows) but loud on
-    # stderr so an undersized disk is never reused quietly.
+    # An empty OR non-numeric qemu-img size parse must NOT silently reuse
+    # the overlay: fail-open (refusing would break existing workflows) but
+    # loud on stderr so an undersized disk is never reused quietly.
     overlay = text.split("create_overlay()", 1)[1].split("\n}\n", 1)[0]
     empty_branch = re.search(
-        r'if \[\[ -z "\$\{current\}" \]\]; then(.*?)\n\s*elif ', overlay, re.DOTALL
+        r'if \[\[ -z "\$\{current\}" \|\| ! "\$\{current\}" =~ \^\[0-9\]\+\$ \]\]; then(.*?)\n\s*elif ',
+        overlay,
+        re.DOTALL,
     )
-    assert empty_branch, "no explicit empty-size branch in create_overlay()"
+    assert empty_branch, "no explicit empty/non-numeric-size branch in create_overlay()"
     assert "WARNING" in empty_branch.group(1)
     assert ">&2" in empty_branch.group(1)
+    assert "reusing" in empty_branch.group(1), (
+        "the warning must say the existing overlay is being reused as-is"
+    )
+
+
+def test_provision_vm_preflight_rejects_stale_dist_wheel():
+    text = PROVISION_VM.read_text(encoding="utf-8")
+
+    # dist/ accumulates builds; provisioning pushes the newest wheel by
+    # mtime. If that wheel predates the newest file under src/, the guest
+    # would install a build older than the current code (and reject new
+    # payloads like `fema-is` deep into the provision). The preflight must
+    # fail loudly, in the preflight style, before anything is pushed.
+    preflight = text.split("preflight()", 1)[1].split("\n}\n", 1)[0]
+    assert "stale dist wheel" in preflight
+    assert "uv build" in preflight
+    assert 'ls -t "${REPO_ROOT}"/dist/compendium-*-py3-none-any.whl | head -n1' in preflight, (
+        "the freshness check must select the wheel the same way copy_payload does"
+    )
+    assert 'find "${REPO_ROOT}/src"' in preflight, (
+        "the freshness check must compare the wheel against src/ mtimes"
+    )
 
 
 def test_smoke_test_skips_kolibri_checks_when_the_port_is_unreachable():
