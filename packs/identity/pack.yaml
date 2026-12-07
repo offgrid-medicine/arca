@@ -1,0 +1,16 @@
+name: identity
+class: system
+version: 1
+services: [kanidm, arca-people]
+ports:
+  kanidm-https: 8443
+  kanidm-ldaps: 3636
+  arca-people: 8084
+hardware_floor:
+  ram_gb: 1
+  storage_gb: 2
+state: [credentials, identity-config]
+depends: [hub]
+requires_site_domain: true
+guarantees: [encryption-at-rest, backup]
+content: {}

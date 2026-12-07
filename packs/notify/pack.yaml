@@ -1,0 +1,15 @@
+name: notify
+class: system
+version: 1
+services: [arca-notify, arca-notify-mda, opensmtpd]
+ports:
+  arca-notify: 8085
+  smtp: 25
+  submission: 587
+hardware_floor:
+  ram_gb: 1
+  storage_gb: 5
+state: [dispatch-queue]
+depends: [hub]
+guarantees: [encryption-at-rest, backup]
+content: {}
