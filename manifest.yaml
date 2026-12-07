@@ -1656,8 +1656,9 @@ sources:
   # (courseMaterials.aspx?code=<course>, the per-entry provenance);
   # byte sizes below re-verified live 2026-12-07 (HTTP 200 after a 301 to
   # the lowercase coursematerials.aspx path, PK zip magic on inspection).
-  # sha256 pins are backfilled at first live fetch (zips not yet fetched —
-  # expected_sha256 null, same discipline as other lanes). Official
+  # sha256 pins are backfilled from the staged complete-course zips
+  # (same discipline as other lanes: per-staged-file `sha256` map,
+  # expected_sha256 null). Official
   # Español editions exist only where an ES entry says so (checked on each
   # course's materials page 2026-12-07).
   # Curation probe (2026-12-07, six extra codes): IS-240.b and IS-242.b
@@ -1680,6 +1681,8 @@ sources:
     fetch_method: http
     expected_sha256: null
     redistributable: true
+    sha256:
+      IS-0100c_complete-course.zip: df649dd2859900dd555d50428479f490aa575d7b4103b8c62d1858ad39502eab
     license_note: >-
       EMI Independent Study FAQ (training.fema.gov/programs/independent-study/isfaq.aspx,
       fetched 2026-12-07): "Unless otherwise indicated in the course
@@ -1708,6 +1711,8 @@ sources:
     fetch_method: http
     expected_sha256: null
     redistributable: true
+    sha256:
+      IS-0100c_curso-completo.zip: 70583a2d797436fec1bab78134b9d39c119776547910af155e6f96d2aae31bda
     license_note: >-
       Official Español edition of IS-100.c from the same FEMA materials
       page. EMI Independent Study FAQ (training.fema.gov/programs/independent-study/isfaq.aspx,
@@ -1736,6 +1741,8 @@ sources:
     fetch_method: http
     expected_sha256: null
     redistributable: true
+    sha256:
+      IS-200c-complete-course.zip: 2b295d991f67795773f5755469888e293378bafc38576a68325ba1f7cb125459
     license_note: >-
       EMI Independent Study FAQ (training.fema.gov/programs/independent-study/isfaq.aspx,
       fetched 2026-12-07): "Unless otherwise indicated in the course
@@ -1763,6 +1770,8 @@ sources:
     fetch_method: http
     expected_sha256: null
     redistributable: true
+    sha256:
+      IS0200c_curso-completo.zip: 0ebb72886c6c2a3c0b56ac8d494c20fbf7656cde34580183ca2a1ad0be942183
     license_note: >-
       Official Español edition of IS-200.c from the same FEMA materials
       page (upstream filename carries no dot: IS0200c_curso-completo.zip).
@@ -1792,6 +1801,8 @@ sources:
     fetch_method: http
     expected_sha256: null
     redistributable: true
+    sha256:
+      IS-700b_Complete.zip: 5fee45b3e15a5ddd9555a55d0fd1f7e30fe845501d402c4d3d3cf864ae02f366
     license_note: >-
       EMI Independent Study FAQ (training.fema.gov/programs/independent-study/isfaq.aspx,
       fetched 2026-12-07): "Unless otherwise indicated in the course
@@ -1819,6 +1830,8 @@ sources:
     fetch_method: http
     expected_sha256: null
     redistributable: true
+    sha256:
+      IS-907-Complete.zip: 60fcb9645f8223f886f16c7d8a20a861bd5227c40baaff52ee67bae2ab717330
     license_note: >-
       EMI Independent Study FAQ (training.fema.gov/programs/independent-study/isfaq.aspx,
       fetched 2026-12-07): "Unless otherwise indicated in the course
@@ -1847,6 +1860,8 @@ sources:
     fetch_method: http
     expected_sha256: null
     redistributable: true
+    sha256:
+      IS-0240_Complete.zip: 038880c36c6d1f0b99110a76088487f02ea8106d4ca3e3a8727f93d25c6b27a4
     license_note: >-
       EMI Independent Study FAQ (training.fema.gov/programs/independent-study/isfaq.aspx,
       fetched 2026-12-07): "Unless otherwise indicated in the course
@@ -1874,6 +1889,8 @@ sources:
     fetch_method: http
     expected_sha256: null
     redistributable: true
+    sha256:
+      IS-242.b_Complete.zip: 03bd27a1c36abf693de28727384d2e8ba8689fd91a5d737ea29f2edc02895209
     license_note: >-
       EMI Independent Study FAQ (training.fema.gov/programs/independent-study/isfaq.aspx,
       fetched 2026-12-07): "Unless otherwise indicated in the course

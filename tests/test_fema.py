@@ -11,6 +11,7 @@ their basename. The fixture zips are built in-test with :mod:`zipfile`
 (deterministic, reviewable).
 """
 
+import re
 import zipfile
 from pathlib import Path
 
@@ -153,6 +154,9 @@ def test_repo_manifest_has_the_vetted_fema_courses():
         assert source.url.endswith(f"/{zip_name}"), name
         assert source.languages in (["en"], ["es"]), name
         assert source.tiers, name
+        pins = source.sha256 or {}
+        assert pins.get(zip_name), name
+        assert re.fullmatch(r"[0-9a-f]{64}", pins[zip_name]), name
 
 
 def test_fema_manifest_languages_match_editions():
