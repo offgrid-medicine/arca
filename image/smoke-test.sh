@@ -93,38 +93,92 @@ zim_name() {
         | head -1 | sed -E 's/^"name": *"([^"]+)"$/\1/'
 }
 
-# crawl_check <label> <zim-name>: fetch the ZIM's index THROUGH the hub,
-# assert it answers and carries zero absolute external href/src, then
-# follow one relative chapter link and assert it answers too.
+# resolve_href <effective-url> <href>: resolve a document-relative href
+# against the URL the page was actually served from (redirects change it —
+# the hub 302s /content/<zim>/ to that ZIM's index article path, and the
+# pages' hrefs like ../I/chapter.pdf are relative to THAT). Pure bash:
+# merge per RFC 3986 (drop the effective path's last segment, append the
+# href), then collapse ./ and ../ segments. Spaces are percent-encoded
+# (chapter filenames contain them; raw spaces make curl reject the URL).
+resolve_href() {
+    local effective="$1" href="$2"
+    local proto="${effective%%://*}://"
+    local after="${effective#*://}"
+    local hostport="${after%%/*}"
+    local path="/${after#*/}"
+    path="${path%%[?#]*}"
+    local merged
+    if [[ "${href}" == /* ]]; then
+        merged="${href}"
+    else
+        merged="${path%/*}/${href}"
+    fi
+    local -a out=()
+    local seg
+    set -f
+    local IFS='/'
+    for seg in ${merged}; do
+        case "${seg}" in
+            ''|'.') ;;
+            '..') ((${#out[@]} > 0)) && out=("${out[@]:0:${#out[@]}-1}") ;;
+            *) out+=("${seg}") ;;
+        esac
+    done
+    set +f
+    local joined
+    joined="$(IFS=/; echo "${out[*]}")"
+    echo "${proto}${hostport}/${joined}" | sed 's/ /%20/g'
+}
+
+# crawl_check <label> <zim-name>: fetch the ZIM's index THROUGH the hub
+# (following redirects — the hub 302s the bare /content/<zim>/ path),
+# assert it answers with a non-empty HTML body and zero absolute external
+# href/src, then follow one document-relative chapter link (resolved
+# against the post-redirect effective URL) and assert it answers too.
 crawl_check() {
     local label="$1" zim="$2"
     local base="${HUB_BASE}/content/${zim}"
-    local index_html
-    if ! index_html="$(curl -fsS --max-time 20 "${base}/")"; then
+    local fetched index_html effective
+    if ! fetched="$(curl -fsSL --max-time 20 -w $'\n%{url_effective}' "${base}/")"; then
         echo "FAIL  ${label} index via /content/ proxy  (${base}/)" >&2
         failures=$((failures + 1))
         return
     fi
+    effective="${fetched##*$'\n'}"
+    index_html="${fetched%$'\n'*}"
     echo "ok    ${label} index via /content/ proxy (${zim})"
+    # Non-vacuous guard: a redirect or proxy bug must not let the link
+    # checks below pass on an empty or non-HTML body.
+    if [[ "${index_html}" != *"<"* ]]; then
+        echo "FAIL  ${label} index body empty or non-HTML — link checks would be vacuous  (${effective})" >&2
+        failures=$((failures + 1))
+        return
+    fi
     local external
     external="$(grep -oE '(href|src)="http' <<<"${index_html}" | wc -l)"
     if [[ "${external}" == "0" ]]; then
         echo "ok    ${label} index has no external links"
     else
-        echo "FAIL  ${label} index links the live internet (${external} external href/src)  (${base}/)" >&2
+        echo "FAIL  ${label} index links the live internet (${external} external href/src)  (${effective})" >&2
         failures=$((failures + 1))
     fi
-    local chapter
+    # The chapter link is the first DOCUMENT-relative href (not http, //,
+    # fragment, mailto — and not root-relative: those are hub chrome like
+    # the top bar's /search, not ZIM content).
+    local chapter chapter_url
     chapter="$(grep -oE 'href="[^"]+"' <<<"${index_html}" \
         | sed -e 's/^href="//' -e 's/"$//' \
-        | grep -vE '^(https?:|//|#|mailto:)' | head -1)"
+        | grep -vE '^(https?:|//|#|mailto:|/)' | head -1)"
     if [[ -z "${chapter}" ]]; then
-        echo "FAIL  ${label} index offers no chapter link to follow  (${base}/)" >&2
+        echo "FAIL  ${label} index offers no chapter link to follow  (${effective})" >&2
         failures=$((failures + 1))
-    elif curl -fsS -o /dev/null --max-time 20 "${base}/${chapter}"; then
+        return
+    fi
+    chapter_url="$(resolve_href "${effective}" "${chapter}")"
+    if curl -fsSL -o /dev/null --max-time 20 "${chapter_url}"; then
         echo "ok    ${label} chapter link reachable (${chapter})"
     else
-        echo "FAIL  ${label} chapter link reachable (${chapter})  (${base}/${chapter})" >&2
+        echo "FAIL  ${label} chapter link reachable (${chapter})  (${chapter_url})" >&2
         failures=$((failures + 1))
     fi
 }
@@ -135,7 +189,7 @@ crawl_check() {
 report_external_links() {
     local label="$1" url="$2"
     local html
-    if ! html="$(curl -fsS --max-time 20 "${url}")"; then
+    if ! html="$(curl -fsSL --max-time 20 "${url}")" || [[ "${html}" != *"<"* ]]; then
         echo "note  ${label} unreachable, external-link count skipped  (${url})"
         return
     fi
