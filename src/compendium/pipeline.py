@@ -11,7 +11,10 @@ runs the whole content build in stage order:
     through the MedlinePlus lane — one source, one ZIM per language,
     ``payload: html`` sources go through the CDC HTML scrape lane — one
     manual index, one ZIM, ``payload: ocw-zip`` sources go through the MIT
-    OCW course-zip lane — one course zip, one ZIM;
+    OCW course-zip lane — one course zip, one ZIM; ``payload:
+    borden-books`` sources go through the Borden book lane — the pinned
+    zimit ZIM is staged as a build input (never shipped, never
+    cataloged) and one ZIM is built per enumerated book;
     placeholder sources are logged-skipped, ruling R7) -> statpearls
     stage (wave 3: the manifest's ``statpearls`` entry, payload ``api``,
     is enumerated via E-utilities and fetched as Bookshelf chapter pages
@@ -48,6 +51,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 from datetime import UTC, datetime
@@ -74,6 +78,11 @@ ZIM_EDITION = "2026-12"
 # budget, enforced in manifest topic priority order (Biology first) —
 # the download stops cleanly at the cap and never exceeds it.
 KHAN_BUDGET_BYTES = 8 * 1024**3
+
+# Borden book lane (content-quality wave, Task 4, ruling CQ-R2): total
+# extracted book-bytes budget, enforced HERE in the pipeline wiring —
+# borden.py stays pipeline-agnostic.
+BORDEN_BUDGET_BYTES = 8_000_000_000
 
 # The official Kolibri Studio channel ("Khan Academy (English - US
 # curriculum)", v5, published 2026-01-23 — access spike 2026-12-06).
@@ -116,6 +125,7 @@ ZIM_TITLES = {
 _ZIM_CREATORS = (
     ("openstax-", "OpenStax (Rice University)"),
     ("ocw-", "MIT OpenCourseWare"),
+    ("borden-", "Borden Institute (U.S. Army Medical Center of Excellence)"),
     ("who-", "World Health Organization"),
     ("fda-", "U.S. Food and Drug Administration"),
     ("cdc-", "U.S. Centers for Disease Control and Prevention"),
@@ -251,7 +261,11 @@ def _fetch_eml_page(gate: Source, sources_dir: Path, skip_fetch: bool) -> Path:
 
 
 def _download_zims(
-    sources, zims_dir: Path, skip: bool
+    sources,
+    zims_dir: Path,
+    skip: bool,
+    staging_root: Path,
+    transport=None,
 ) -> list[tuple[Source, FetchResult]]:
     zim_sources = [
         s for s in sources if s.fetch_method == "zim-download" and not s.placeholder
@@ -259,7 +273,13 @@ def _download_zims(
     results = []
     for source in zim_sources:
         filename = source.url.rsplit("/", 1)[-1]
-        target = zims_dir / filename
+        # A zim-download whose payload is not "zim" (today: borden-books)
+        # is a build INPUT, not a shipped artifact: it stages under
+        # staging/<source>/ for its bespoke lane and never enters
+        # data/zims/, the results list, or the zims.json catalog.
+        build_input = source.payload != "zim"
+        target_dir = staging_root / source.name if build_input else zims_dir
+        target = target_dir / filename
         # Fetch under the ZIM's own filename so the cache check in
         # fetch_source finds it on reruns.
         fetch_src = dataclasses.replace(source, name=filename)
@@ -270,28 +290,31 @@ def _download_zims(
             else "UNPINNED (digest recorded; backfill into the manifest's "
             "'sha256:' map)"
         )
+        suffix = " — build input, not shipped" if build_input else ""
         if skip:
             if target.is_file():
                 # fetch_source's cache path only hashes the existing file;
                 # no network happens under --skip-fetch/--skip-zim.
-                result = fetch_source(fetch_src, zims_dir)
+                result = fetch_source(fetch_src, target_dir, transport=transport)
                 _log(
                     "fetch-zim",
                     f"{source.name}: using existing {result.path} "
                     f"(sha256:{result.sha256[:12]}, {pin_status}, "
-                    f"{_human(result.bytes)})",
+                    f"{_human(result.bytes)}){suffix}",
                 )
-                results.append((source, result))
+                if not build_input:
+                    results.append((source, result))
             else:
                 _log("fetch-zim", f"{source.name}: skipped (--skip-fetch/--skip-zim)")
             continue
-        result = fetch_source(fetch_src, zims_dir)
+        result = fetch_source(fetch_src, target_dir, transport=transport)
         _log(
             "fetch-zim",
             f"{source.name} sha256:{result.sha256[:12]} {pin_status} "
-            f"-> {result.path} ({_human(result.bytes)})",
+            f"-> {result.path} ({_human(result.bytes)}){suffix}",
         )
-        results.append((source, result))
+        if not build_input:
+            results.append((source, result))
     return results
 
 
@@ -409,7 +432,9 @@ def _build_source_zims(
     the MedlinePlus lane (one source -> one ZIM per language); html-payload
     sources go through the CDC HTML scrape lane (one manual -> one ZIM);
     ocw-zip-payload sources go through the MIT OCW course-zip lane (one
-    course zip -> one ZIM).
+    course zip -> one ZIM); borden-books-payload sources go through the
+    Borden book lane (the pinned zimit ZIM is a build input -> one ZIM
+    per enumerated book).
 
     Each staged source gets its OWN subdirectory of ``staging_root`` (the
     fetch cache keys on filename within a directory, so a shared dir would
@@ -421,6 +446,31 @@ def _build_source_zims(
     built = []
     license_map = load_licenses(licenses_path)
     for source in sources:
+        if source.payload == "borden-books":
+            # Borden book lane (content-quality Task 4): the pinned zimit
+            # ZIM is a build input (staged by the fetch-zim stage, never
+            # shipped); one ZIM is built per enumerated book.
+            if source.placeholder:
+                _log(
+                    "zims",
+                    f"{source.name}: skipped (placeholder — license pending, "
+                    "ruling R7)",
+                )
+                continue
+            if skip_zim:
+                _log("zims", f"{source.name}: ZIM build skipped (--skip-zim)")
+                continue
+            built.extend(
+                _build_borden_source_zims(
+                    source,
+                    staging_root=staging_root,
+                    zims_dir=zims_dir,
+                    license_map=license_map,
+                    skip_fetch=skip_fetch,
+                    transport=transport,
+                )
+            )
+            continue
         if source.fetch_method != "http" or source.payload not in (
             "pdf",
             "xml",
@@ -1182,6 +1232,153 @@ def _build_ocw_source_zims(
     }
 
 
+# The zimit filename's date suffix (e.g. medcoe.army.mil_en_borden_
+# 2026-12c.zim -> "2026-12") is the per-book ZIMs' edition stamp.
+_BORDEN_EDITION_RE = re.compile(r"_(\d{4}-\d{2})[a-z]?\.zim$")
+
+
+def _borden_edition(zim_name: str) -> str:
+    match = _BORDEN_EDITION_RE.search(zim_name)
+    return match.group(1) if match else ZIM_EDITION
+
+
+def _build_borden_source_zims(
+    source: Source,
+    *,
+    staging_root: Path,
+    zims_dir: Path,
+    license_map: dict[str, dict],
+    skip_fetch: bool,
+    transport=None,
+) -> list[dict]:
+    """Borden book lane (content-quality wave, Task 4): one book -> one ZIM.
+
+    The pinned zimit ZIM is a build-host INPUT: fetched under its own
+    filename into ``staging/<source>/`` (never ``data/zims/``, never in
+    zims.json), its book pages enumerated and each book's chapter PDFs +
+    whole-book EPUB extracted from its entries (:mod:`compendium.borden`),
+    then built into ``borden_<slug>_<lang>_<edition>.zim`` via
+    ``build_structured_zim`` — a single "Chapters" section with the EPUB
+    first (kind "pdf" means "staged file link"; the builder is
+    kind-agnostic about extensions). A book with zero extracted files is
+    skipped with a warning (Review Focus 2). The lane's extracted-bytes
+    total is capped at :data:`BORDEN_BUDGET_BYTES` (ruling CQ-R2 —
+    enforced here; borden.py stays pipeline-agnostic).
+    ``--skip-fetch`` rebuilds from the staged ZIM and fails loudly when
+    it is missing. Returns one record per built book ZIM (same shape as
+    the other lanes'), so the zims.json catalog and the bundle manifest
+    pick them up unchanged.
+    """
+    from compendium.borden import enumerate_books, extract_book_files
+    from compendium.ocw_structure import CourseItem, CourseSection, CourseStructure
+    from compendium.zim import build_structured_zim
+
+    staged_dir = staging_root / source.name
+    zim_name = PurePosixPath(urlsplit(source.url).path).name
+    zim_path = staged_dir / zim_name
+    if skip_fetch and not zim_path.is_file():
+        raise StageError(
+            "zims",
+            f"{source.name}: --skip-fetch but staged zimit ZIM missing: "
+            f"{zim_path}; run once without --skip-fetch",
+        )
+    result = fetch_source(
+        dataclasses.replace(source, name=zim_name), staged_dir, transport=transport
+    )
+    provenance = "cached" if result.from_cache else result.served_url
+    pin_status = (
+        "pin verified"
+        if source.sha256 and zim_name in source.sha256
+        else "UNPINNED (digest recorded; backfill into the manifest's "
+        "'sha256:' map)"
+    )
+    _log(
+        "zims",
+        f"{source.name}: {zim_name} sha256:{result.sha256} {pin_status} "
+        f"provenance:{provenance} ({_human(result.bytes)}) — build input, "
+        "not shipped",
+    )
+    edition = _borden_edition(zim_name)
+    books = enumerate_books(result.path)
+    _log(
+        "zims",
+        f"{source.name}: {len(books)} book pages enumerated in {zim_name}",
+    )
+    license_name = _license_name(source, license_map)
+    attribution = _zim_attribution(source, license_map)
+    creator = _zim_creator(source.name)
+    lang = source.languages[0]
+    files_root = staged_dir / "files"
+    if files_root.exists():
+        shutil.rmtree(files_root)  # rebuild from the ZIM, never stale files
+    records = []
+    extracted_total = 0
+    for book in books:
+        dest_dir = files_root / book.slug
+        extracted = extract_book_files(result.path, book, dest_dir)
+        extracted_total += sum(path.stat().st_size for path in extracted)
+        if extracted_total > BORDEN_BUDGET_BYTES:
+            raise StageError(
+                "zims",
+                f"{source.name}: extracted book bytes exceed the "
+                f"{_human(BORDEN_BUDGET_BYTES)} lane budget "
+                f"(BORDEN_BUDGET_BYTES) at book {book.slug!r}",
+            )
+        if not extracted:
+            _log(
+                "zims",
+                f"{source.name}: WARNING {book.slug}: no extractable files "
+                "in the zimit ZIM; book skipped",
+            )
+            continue
+        items = []
+        if book.epub is not None and (dest_dir / book.epub.name).is_file():
+            items.append(
+                CourseItem(title="Whole book (EPUB)", kind="pdf", file=book.epub.name)
+            )
+        items.extend(
+            CourseItem(title=Path(chapter.name).stem, kind="pdf", file=chapter.name)
+            for chapter in book.chapters
+            if (dest_dir / chapter.name).is_file()
+        )
+        structure = CourseStructure(
+            title=book.title,
+            description="",
+            sections=[CourseSection(title="Chapters", items=items)],
+        )
+        out_path = (
+            zims_dir / f"borden_{book.slug.replace('-', '_')}_{lang}_{edition}.zim"
+        )
+        build_structured_zim(
+            structure,
+            dest_dir,
+            book.title,
+            lang,
+            out_path,
+            creator=creator,
+            attribution=attribution,
+        )
+        _log(
+            "zims",
+            f"{source.name}: built {out_path.name} "
+            f"({len(items)} files, {_human(out_path.stat().st_size)})",
+        )
+        records.append(
+            {
+                "path": out_path,
+                "source": source.name,
+                "title": book.title,
+                "tiers": source.tiers,
+                "license_name": license_name,
+                "type": source.content_type,
+                "sha256": _sha256_file(out_path),
+                "lang": lang,
+                "inputs": [result],
+            }
+        )
+    return records
+
+
 def _sha256_file(path: Path) -> str:
     hasher = hashlib.sha256()
     with open(path, "rb") as f:
@@ -1460,7 +1657,13 @@ def run_pipeline(args) -> int:
     # --- fetch-zim (Wikipedia ZIMs) ---
     zim_results = _stage(
         "fetch-zim",
-        lambda: _download_zims(active, zims_dir, skip=args.skip_fetch or args.skip_zim),
+        lambda: _download_zims(
+            active,
+            zims_dir,
+            skip=args.skip_fetch or args.skip_zim,
+            staging_root=content_dir / "staging",
+            transport=transport,
+        ),
     )
 
     # --- eml-parse ---
