@@ -1347,3 +1347,70 @@ the channel db's `file_size` doesn't always match the staged bytes, and
 the ES media budget cut left some referenced files unstaged; affected
 lessons simply render without that file. Bundle: 33.5 GiB total against
 the 64 GB budget (Khan ES media 4.7 GiB of its 8 GiB cap).
+
+
+## 17. Content tranche 1 (2026-12-07): FEMA, WHO iris, CDC, OCW immunology
+
+### What's new in the library
+
+Thirteen new sources ship as 18 ZIMs, all sha256-pinned at first live
+fetch and license-gated (`public-domain-us-gov`, `cc-by-nc-sa-3.0-igo`,
+`cc-by-nc-sa-4.0`):
+
+| ZIM | Source | Size |
+| --- | --- | --- |
+| `fema_is_100c_en_2026-12` | FEMA IS-100.c Incident Command System (EN) | 4.8 MiB |
+| `fema_is_100c_es_2026-12` | FEMA IS-100.c Sistema de Comando de Incidentes (ES) | 4.5 MiB |
+| `fema_is_200c_en_2026-12` | FEMA IS-200.c Basic ICS for Initial Response (EN) | 10.0 MiB |
+| `fema_is_200c_es_2026-12` | FEMA IS-200.c SCI Básico para la Respuesta Inicial (ES) | 7.1 MiB |
+| `fema_is_700b_en_2026-12` | FEMA IS-700.b National Incident Management System (EN) | 9.8 MiB |
+| `fema_is_907_en_2026-12` | FEMA IS-907 Active Shooter: What You Can Do (EN) | 9.2 MiB |
+| `fema_is_240b_en_2026-12` | FEMA IS-240.b Leadership and Influence (EN) | 29.6 MiB |
+| `fema_is_242b_en_2026-12` | FEMA IS-242.b Effective Communication (EN) | 36.2 MiB |
+| `who_managing_epidemics_en_2026-12` | WHO Managing Epidemics: Key Facts about Major Deadly Diseases (2018) | 15.7 MiB |
+| `who_emt_blue_book_en_2026-12` | WHO EMT Blue Book, 2nd ed (2021) | 3.6 MiB |
+| `who_quality_health_services_en_2026-12` | WHO Quality Health Services: A Planning Guide (2020) | 2.3 MiB |
+| `who_quality_health_services_es_2026-12` | OPS Servicios de Salud de Calidad (PAHO ES edition) | 2.7 MiB |
+| `who_chw_curriculum_en_2026-12` | WHO Global Curriculum Guide for Community Health Workers (2025) | 1.0 MiB |
+| `who_chw_curriculum_es_2026-12` | OMS Guía Curricular Mundial para Agentes de Salud Comunitarios (2025) | 2.3 MiB |
+| `publichealth_cdc_emergency_response_guide_en_2026-12` | CDC Public Health Emergency Response Guide v2.0 (2011) | 2.5 MiB |
+| `publichealth_cdc_emergency_response_guide_es_2026-12` | CDC Guía de Respuesta a Emergencias de Salud Pública v2.0 (ES, 2011) | 357 KiB |
+| `publichealth_cdc_bmbl_6e_en_2026-12` | CDC/NIH Biosafety in Microbiological and Biomedical Laboratories (BMBL), 6th ed (2020) | 4.8 MiB |
+| `ocw_immunology_en_2026-12` | MIT OCW Cellular and Molecular Immunology (HST.176, Fall 2005) | 5.6 MiB |
+
+The FEMA lane (`payload: fema-is`) downloads each course's
+complete-course zip (~330 MiB total across the eight courses) and keeps
+the PDFs only — the zips carry non-PDF media that never ships; extraction
+kept 2–16 PDFs per course. The WHO iris batch fetches per-PDF with
+`#name.pdf` staging fragments; the EMT Blue Book ships from
+`extranet.who.int` because the iris item for it mis-serves a different
+document (documented in the manifest note). The OCW immunology course
+joined the existing `ocw-zip` lane (52 files extracted from the course
+zip).
+
+### Considered and dropped (with reasons)
+
+- **OpenStax Anatomy & Physiology / Microbiology ES editions** — dropped:
+  the research citation claiming live Spanish editions was confabulated;
+  no live source exists. The research file carries the correction and a
+  verification-status section (`docs/research/2026-12-07-source-expansion.md`).
+- **NIH Biosafety manual** — dropped at probe time: no live official PDF
+  (`www.ors.od.nih.gov` is dead). A 2015 NIH Biosafety Monograph
+  substitution (94 MB) is an open owner question; until it is answered
+  the BMBL 6th edition is the biosafety reference on the appliance.
+
+### Validated rebuild (2026-12-07)
+
+Full live `just pipeline` run: every new fetch sha256-verified against
+the manifest pins (a mismatch fails the build loudly), all 18 ZIMs
+built, bundle manifest at **33.6 GiB total (17,342 artifacts)** against
+the 64 GB budget — the tranche added 152 MiB shipped. (The pre-wave
+estimate of ≈34.7 GiB counted zip download bytes; shipped artifacts are
+the extracted-PDF ZIMs.) VM validation: `just vm-stop && just vm-up` +
+`image/provision-vm.sh`, then `HUB_PORT=8081 image/smoke-test.sh
+127.0.0.1` all green. Tranche spot-checks through the hub's `/content/`
+proxy: the FEMA IS-100.c EN index lists its lesson PDFs (ICS variants +
+IS0100c instructor/student materials), the ES IS-200.c index renders in
+Spanish, the WHO Managing Epidemics ZIM opens with its 15.7 MiB PDF
+fetching 200, and the CDC ES emergency-response guide renders under its
+Spanish title.

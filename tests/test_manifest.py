@@ -1066,9 +1066,6 @@ def test_tranche1_who_license_notes_carry_verbatim_evidence():
         assert len(source.sha256 or {}) == len(source.urls), (
             f"{name}: sha256 pins recorded at first live fetch"
         )
-        assert len(source.sha256 or {}) == len(source.urls), (
-            f"{name}: sha256 pins recorded at first live fetch"
-        )
 
 
 # --- Content tranche 1, Task 3: CDC + biosafety batch (EN + ES) --------------
@@ -1136,7 +1133,6 @@ def test_tranche1_cdc_urls_are_live_probed_hosts():
 TRANCHE1_CDC_HOSTS = (
     "www.cdc.gov",
     "stacks.cdc.gov",
-    "www.ors.od.nih.gov",
     "web.archive.org",
 )
 
