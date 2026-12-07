@@ -109,6 +109,59 @@ a {
   border: 1px solid rgba(255, 255, 255, 0.6);
 }
 
+/* Mobile menu toggle (hub chrome Task 2): a CSS-only <details> disclosure.
+   Wide screens show the inline nav and hide the widget entirely; below
+   --arca-bp-nav the nav collapses under the <summary> button and drops to
+   a full-width column while open. The <summary> is natively focusable and
+   operable, so no JavaScript rides along — proxied ZIM pages must not
+   depend on injected scripts. The breakpoint is cited literally because
+   @media preludes cannot read custom properties; tests cross-reference it
+   against the --arca-bp-nav token. */
+#arca-topbar .nav-toggle {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  #arca-topbar .nav-toggle {
+    display: block;
+    margin-left: auto;
+  }
+
+  #arca-topbar .arca-lang-toggle {
+    margin-left: 0;
+  }
+
+  #arca-topbar .nav-toggle summary {
+    display: flex;
+    align-items: center;
+    min-height: var(--arca-touch);
+    padding: 0 var(--arca-space-2);
+    border: 1px solid rgba(255, 255, 255, 0.6);
+    border-radius: var(--arca-radius-sm);
+    cursor: pointer;
+    list-style: none;
+  }
+
+  #arca-topbar .nav-toggle summary::-webkit-details-marker {
+    display: none;
+  }
+
+  #arca-topbar .nav-toggle:not([open]) + nav {
+    display: none;
+  }
+
+  #arca-topbar nav {
+    flex-basis: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+
+  #arca-topbar nav a {
+    border-top: 1px solid rgba(255, 255, 255, 0.2);
+  }
+}
+
 /* Reading pages never load style.css, so their print rule lives here:
    the injected hub bar must not appear on a printed article. */
 @media print {

@@ -379,6 +379,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "nav_library": {"en": "Library", "es": "Biblioteca"},
     "nav_formulary": {"en": "Formulary", "es": "Formulario"},
     "nav_university": {"en": "University", "es": "Universidad"},
+    "nav_menu": {"en": "Menu", "es": "Menú"},
     "university_card_title": {"en": "Khan Academy", "es": "Khan Academy"},
     "university_card_desc": {
         "en": "Video lessons and exercises in English and Spanish — "

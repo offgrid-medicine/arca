@@ -15,7 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import compendium.web.app as web_app_module
-from compendium.web.app import create_app
+from compendium.web.app import STRINGS, create_app
 
 ZIMS = [
     "wikipedia_en_medicine_maxi_2026-10",
@@ -162,3 +162,60 @@ def test_hub_pages_serve_the_included_content_css(chrome_clients):
     # style.css's @import resolves on the hub's own static mount.
     assert chrome_clients.get("/static/content.css").status_code == 200
     assert chrome_clients.get("/static/style.css").status_code == 200
+
+
+# --- Mobile-responsive nav (plan 2026-12-07-hub-chrome, Task 2) -----------
+#
+# Below the breakpoint the menu collapses under a CSS-only <details>
+# disclosure: native keyboard access, no form semantics, no JavaScript —
+# proxied ZIM pages must not depend on injected scripts. The toggle ships in
+# the ONE header component, so both renderers emit it identically.
+
+
+def test_nav_toggle_renders_in_both_surfaces(chrome_clients):
+    for page in (chrome_clients.get("/"), chrome_clients.get(ARTICLE_PATH)):
+        assert page.status_code == 200
+        header = header_of(page.text)
+        assert '<details class="nav-toggle">' in header
+        assert "<summary>" in header
+        assert ">Menu</summary>" in header
+    es_hub = chrome_clients.get("/", params={"lang": "es"})
+    assert ">Menú</summary>" in header_of(es_hub.text)
+    es_article = chrome_clients.get(ARTICLE_PATH, params={"lang": "es"})
+    assert ">Menú</summary>" in header_of(es_article.text)
+
+
+def test_nav_menu_string_is_bilingual():
+    # The en/es parity of every STRINGS entry is guarded in test_web.py;
+    # pin the labels themselves so the toggle never ships unilingual.
+    assert STRINGS["nav_menu"] == {"en": "Menu", "es": "Menú"}
+
+
+def test_mobile_collapse_rules_live_in_the_shared_content_css():
+    # The collapse is pure CSS inside the single-sourced header block: below
+    # the breakpoint the closed nav hides, the toggle becomes a real touch
+    # target, and the open nav drops to a full-width column. Custom
+    # properties cannot ride in @media preludes, so the media query cites
+    # the breakpoint literally and this guard cross-references it against
+    # the --arca-bp-nav token — one value, two sources, kept in lockstep.
+    content = (STATIC_DIR / "content.css").read_text()
+    tokens = (STATIC_DIR / "tokens.css").read_text()
+    token_bp = re.search(r"(?<![-\w])--arca-bp-nav:\s*(\d+)px", tokens)
+    assert token_bp, "tokens.css must define --arca-bp-nav"
+    media_bp = re.search(r"@media[^{]*max-width:\s*(\d+)px", content)
+    assert media_bp, "content.css must collapse the nav below a breakpoint"
+    assert media_bp.group(1) == token_bp.group(1)
+    assert re.search(
+        r"#arca-topbar \.nav-toggle:not\(\[open\]\) \+ nav\s*\{[^}]*"
+        r"display:\s*none",
+        content,
+    )
+    assert re.search(
+        r"#arca-topbar \.nav-toggle summary\s*\{[^}]*"
+        r"min-height:\s*var\(--arca-touch\)",
+        content,
+    )
+    assert re.search(
+        r"#arca-topbar nav\s*\{[^}]*flex-basis:\s*100%",
+        content,
+    )

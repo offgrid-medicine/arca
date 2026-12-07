@@ -9,9 +9,20 @@
     live in the single #arca-topbar rule block in content.css — style.css
     @imports that file on hub pages, and app.py concatenates content.css
     after tokens.css into the inline <style> block appended to this markup
-    for reading pages. One rule set, both surfaces. -#}
+    for reading pages. One rule set, both surfaces.
+
+    Mobile (hub chrome Task 2): below --arca-bp-nav the menu collapses under
+    the <details class="nav-toggle"> disclosure before the nav — pure CSS,
+    native <summary> keyboard access, no JavaScript, so proxied ZIM pages
+    never depend on injected scripts. The <nav> stays a following sibling of
+    the toggle: collapsed it is hidden via .nav-toggle:not([open]) + nav,
+    opened it drops to a full-width column; the ZIM body content below the
+    bar is never wrapped or restructured. -#}
 <header id="arca-topbar" class="site-chrome">
 <a class="arca-site-title" href="/?lang={{ lang }}">{{ t('site_title') }}</a>
+<details class="nav-toggle">
+  <summary>{{ t('nav_menu') }}</summary>
+</details>
 <nav>
   <a href="/search?lang={{ lang }}"{% if active == 'search' %} class="active" aria-current="page"{% endif %}>{{ t('nav_search') }}</a>
   <a href="/schools?lang={{ lang }}"{% if active == 'schools' %} class="active" aria-current="page"{% endif %}>{{ t('schools_nav') }}</a>
