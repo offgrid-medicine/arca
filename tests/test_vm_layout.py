@@ -610,9 +610,16 @@ def test_appliance_hub_unit_enables_the_university_destination():
         "compendium-hub.service must not hardcode the university flag"
     )
     assert "EnvironmentFile=-/etc/arca/university-enabled" in unit
-    assert "${ARCA_UNIVERSITY_ARGS}" in execstart, (
-        "ExecStart must append ${ARCA_UNIVERSITY_ARGS} so the marker can "
-        "supply --university-url (default loopback upstream, :8082)"
+    # Review Critical C1 (fix round 1): UNBRACED expansion — systemd
+    # word-splits a standalone unbraced $VAR, so a bare appliance (marker
+    # absent) gets ZERO extra argv entries and an installed pack gets TWO
+    # (--university-url <url>). A braced ${VAR} yields exactly one argv
+    # entry either way: an empty string (argparse exit 2, hub down) or one
+    # space-containing token (argparse rejects it).
+    assert "${ARCA_UNIVERSITY_ARGS}" not in execstart
+    assert "$ARCA_UNIVERSITY_ARGS" in execstart, (
+        "ExecStart must append the unbraced $ARCA_UNIVERSITY_ARGS so the "
+        "marker can supply --university-url (default loopback upstream, :8082)"
     )
 
 

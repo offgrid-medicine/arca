@@ -16,10 +16,14 @@ Group=compendium
 # whose ARCA_UNIVERSITY_ARGS carries --university-url (the loopback Kolibri
 # runs at — /learn/ redirects clients to that port on the appliance's LAN
 # address, where Kolibri binds, kolibri.service). A bare appliance has no
-# marker file: the expansion below is empty, so no University card/nav
-# renders and /learn/ 404s (image/university/install-university.sh).
+# marker file, so the expansion below must yield ZERO words: the unbraced
+# $ARCA_UNIVERSITY_ARGS below is word-split by systemd and dropped entirely
+# when unset. Do NOT "tidy" it to ${ARCA_UNIVERSITY_ARGS}: braced expands to exactly ONE argv
+# entry (an empty string when the marker is absent -> argparse exit 2, the
+# hub never starts; one space-containing token when present -> argparse
+# rejects it). Verified against systemd.exec(5) and the hub's argparse.
 EnvironmentFile=-/etc/arca/university-enabled
-ExecStart=/opt/compendium/venv/bin/python -m compendium.web --db /opt/compendium/formulary.db --port 80 --host 0.0.0.0 --kiwix-base-url http://127.0.0.1:8080 --zims-dir /opt/compendium/zims --curriculum /opt/compendium/curriculum.yaml ${ARCA_UNIVERSITY_ARGS}
+ExecStart=/opt/compendium/venv/bin/python -m compendium.web --db /opt/compendium/formulary.db --port 80 --host 0.0.0.0 --kiwix-base-url http://127.0.0.1:8080 --zims-dir /opt/compendium/zims --curriculum /opt/compendium/curriculum.yaml $ARCA_UNIVERSITY_ARGS
 Restart=on-failure
 # Bind port 80 without running as root.
 AmbientCapabilities=CAP_NET_BIND_SERVICE

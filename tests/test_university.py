@@ -468,7 +468,10 @@ def test_install_university_writes_hub_enablement_marker():
         "(:8082, pack.yaml's port)"
     )
 
-    # Marker lands before the units step, and the hub is restarted there.
+    # Marker lands before the units step, and the hub is restarted there
+    # — but ONLY when the marker content changed (review Important I2):
+    # a re-run of this installer on a live appliance must not bounce the
+    # hub if the marker is already identical.
     main_body = text.split("main() {", 1)[1]
     assert main_body.index("write_enablement_marker") < main_body.index(
         "install_units"
@@ -478,6 +481,12 @@ def test_install_university_writes_hub_enablement_marker():
         "re-running the installer on a live appliance must flip the card "
         "on without a manual hub restart"
     )
+    marker_fn = text.split("write_enablement_marker()", 1)[1].split("\n}", 1)[0]
+    assert "cmp " in marker_fn and "mktemp" in marker_fn, (
+        "the marker must be written to a temp and cmp'd against the "
+        "existing file so an unchanged marker skips the hub restart"
+    )
+    assert "hub restart skipped (marker unchanged)" in marker_fn
 
 
 def test_install_university_verifies_pex_digest():
