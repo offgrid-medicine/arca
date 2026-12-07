@@ -169,8 +169,13 @@ def test_strings_have_full_en_es_parity():
 
 
 def nav_of(page_text: str) -> str:
-    start = page_text.index('<nav class="site-nav">')
-    return page_text[start : page_text.index("</nav>", start)]
+    # The nav lives inside the unified site-chrome header (hub chrome
+    # Task 1); extract the header block first so later <nav> elements on
+    # the page can't confuse the match.
+    header_start = page_text.index('<header id="arca-topbar" class="site-chrome">')
+    header = page_text[header_start : page_text.index("</header>", header_start)]
+    start = header.index("<nav>")
+    return header[start : header.index("</nav>", start)]
 
 
 def test_persistent_nav_on_all_hub_pages_with_active_state(schools_client):
@@ -194,8 +199,10 @@ def test_persistent_nav_on_all_hub_pages_with_active_state(schools_client):
             "/formulary?lang=en",
         ):
             assert f'href="{href}"' in nav, (path, href)
-        # The language toggle preserves the current page.
-        assert f'href="{path}?lang=es"' in nav, path
+        # The language toggle sits next to the nav in the unified header
+        # (hub chrome Task 1) and preserves the current page.
+        header = topbar_of(page.text)
+        assert f'href="{path}?lang=es"' in header, path
         # Exactly the current section's link carries the active state.
         actives = re.findall(r'class="active" aria-current="page"', nav)
         if section is None:
@@ -1525,8 +1532,8 @@ def proxy_client(db_path):
 
 
 def topbar_of(page_text: str) -> str:
-    start = page_text.index('<div id="arca-topbar">')
-    return page_text[start : page_text.index("</div>", start)]
+    start = page_text.index('<header id="arca-topbar" class="site-chrome">')
+    return page_text[start : page_text.index("</header>", start)]
 
 
 def test_proxy_injects_topbar_once_right_after_body(proxy_client):
@@ -1535,7 +1542,7 @@ def test_proxy_injects_topbar_once_right_after_body(proxy_client):
     assert page.headers["content-type"].startswith("text/html")
     assert page.text.count('id="arca-topbar"') == 1
     body_end = page.text.index(ARTICLE_BODY_TAG) + len(ARTICLE_BODY_TAG)
-    assert page.text[body_end:].startswith('<div id="arca-topbar">')
+    assert page.text[body_end:].startswith('<header id="arca-topbar" class="site-chrome">')
     # Article content survives the injection.
     assert "<h1>Paracetamol</h1>" in page.text
 
@@ -2285,7 +2292,7 @@ def test_proxy_injects_content_styles_exactly_once(proxy_client):
     assert "var(--arca-font-family)" in payload
     # Payload placement: right after <body>, bar first, then the style.
     body_end = page.text.index(ARTICLE_BODY_TAG) + len(ARTICLE_BODY_TAG)
-    assert page.text[body_end:].startswith('<div id="arca-topbar">')
+    assert page.text[body_end:].startswith('<header id="arca-topbar" class="site-chrome">')
     assert page.text.index("<style", body_end) < page.text.index("</style>", body_end)
 
 

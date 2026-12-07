@@ -4,7 +4,13 @@
    from var(--arca-…). Local only, no external fonts or CDNs (offline LAN).
    Reading pages get their share of the same system through content.css,
    injected by the /content/ proxy.
+
+   The site-chrome header rule set lives ONCE, in content.css (ruling
+   HC-R2): this file includes it below, so hub pages and injected reading
+   pages render the identical chrome. @import must stay the first rule.
    ========================================================================== */
+
+@import url("/static/content.css");
 
 * {
   box-sizing: border-box;
@@ -39,57 +45,6 @@ h1 {
 
 h2 {
   font-size: var(--arca-text-lg);
-}
-
-/* --- header + persistent nav (44px touch targets) --- */
-
-.site-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--arca-space-1) var(--arca-space-3);
-  padding: var(--arca-space-1) var(--arca-space-3);
-  border-bottom: 3px solid var(--arca-color-primary);
-}
-
-.site-header h1 {
-  margin: 0;
-  font-size: var(--arca-text-lg);
-}
-
-.site-header h1 a {
-  text-decoration: none;
-}
-
-.site-nav {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--arca-space-1);
-}
-
-.site-nav a {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--arca-touch);
-  padding: 0 var(--arca-space-2);
-  border-radius: var(--arca-radius-sm);
-  text-decoration: none;
-}
-
-.site-nav a:hover {
-  background: var(--arca-color-surface);
-}
-
-.site-nav a.active {
-  font-weight: 700;
-  text-decoration: underline;
-  text-underline-offset: 0.3em;
-}
-
-.site-nav a.lang-toggle {
-  border: 1px solid var(--arca-color-primary);
 }
 
 /* --- forms --- */
@@ -485,11 +440,6 @@ h2 {
 }
 
 @media (max-width: 480px) {
-  .site-header {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
   .search-form {
     flex-direction: column;
   }
@@ -517,7 +467,6 @@ h2 {
     padding: 0;
   }
 
-  .site-nav,
   .search-form,
   .tools-row,
   .continue-strip,

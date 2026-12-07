@@ -379,6 +379,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "nav_library": {"en": "Library", "es": "Biblioteca"},
     "nav_formulary": {"en": "Formulary", "es": "Formulario"},
     "nav_university": {"en": "University", "es": "Universidad"},
+    "nav_menu": {"en": "Menu", "es": "Menú"},
     "university_card_title": {"en": "Khan Academy", "es": "Khan Academy"},
     "university_card_desc": {
         "en": "Video lessons and exercises in English and Spanish — "
@@ -973,7 +974,7 @@ def create_app(
             "lang": lang,
             "t": lambda key: STRINGS[key][lang],
             "toggle_url": topbar_toggle_url(request, lang),
-            "active_section": active_section,
+            "active": active_section,
             "university_enabled": university_url is not None,
             "sources": sources,
             "built_at": meta.get("built_at", "unknown"),
@@ -1314,10 +1315,15 @@ def create_app(
         # Everything the proxy inserts after <body>: the top bar, then the
         # shared style payload (built once above) — one injection point, so
         # reading pages need no <link> back to the hub and stay offline.
+        # The bar renders the SAME _topbar.html as base.html with the same
+        # context keys (hub chrome Task 1): a content page has no active
+        # nav section, so `active` is None here.
         return (
             templates.get_template("_topbar.html").render(
                 lang=lang,
                 t=lambda key: STRINGS[key][lang],
+                active=None,
+                university_enabled=university_url is not None,
                 toggle_url=topbar_toggle_url(request, lang),
             )
             + injected_styles

@@ -224,6 +224,37 @@ def test_units_reference_existing_scripts_and_paths():
     assert "kiwix-serve.service" in build
 
 
+def test_hub_unit_university_enablement_follows_the_pack_marker():
+    # Pack-driven enablement (hub-chrome wave): a BARE appliance is a
+    # supported shape, so the base unit must NOT hardcode --university-url
+    # (it would render a dead card and /learn/ would 302 to nothing).
+    # Instead the unit reads an OPTIONAL EnvironmentFile the university
+    # installer drops (/etc/arca/university-enabled); the file's
+    # ARCA_UNIVERSITY_ARGS lands at the end of ExecStart. Marker absent ->
+    # the expansion is empty -> no card/nav and /learn/ 404s (the web side
+    # already handles university_url=None; tests/test_web.py pins it).
+    hub = HUB_UNIT.read_text(encoding="utf-8")
+    hub_exec = unit_exec_start(hub)
+    assert "--university-url" not in hub_exec, (
+        "the base hub unit must not hardcode --university-url; enablement "
+        "follows the marker the university installer writes"
+    )
+    assert "EnvironmentFile=-/etc/arca/university-enabled" in hub, (
+        "the hub unit must read the optional university enablement marker"
+    )
+    # Review Critical C1 (fix round 1): the expansion must be UNBRACED.
+    # systemd word-splits a standalone unbraced $VAR (0 args when the
+    # marker is absent, 2 args when present); a braced ${VAR} would pass
+    # exactly ONE argument — an empty string (argparse exit 2, the hub
+    # never starts on bare appliances) or one space-containing token.
+    assert "${ARCA_UNIVERSITY_ARGS}" not in hub_exec
+    assert "$ARCA_UNIVERSITY_ARGS" in hub_exec
+    assert re.search(r"#.*\$ARCA_UNIVERSITY_ARGS.*word.?split", hub, re.IGNORECASE), (
+        "a comment must document why the expansion is unbraced, so a "
+        "braced 'tidy-up' fails this test"
+    )
+
+
 # --- Update timer (sources-wave3 Task 8) ------------------------------------
 
 

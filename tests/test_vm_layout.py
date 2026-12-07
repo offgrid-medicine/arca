@@ -597,14 +597,29 @@ def test_appliance_ships_and_serves_the_schools_curriculum():
 
 
 def test_appliance_hub_unit_enables_the_university_destination():
-    # University pack Task 5: the appliance's hub unit opts into the
-    # University card/nav (bare --university-url = the default loopback
-    # upstream; /learn/ 302s clients to Kolibri on the appliance's LAN
-    # address per the spike's port fallback).
+    # Pack-driven enablement (hub-chrome wave): the hub unit never carries
+    # a hardcoded --university-url (a bare appliance would render a dead
+    # card and /learn/ would 302 to nothing). The university installer
+    # drops /etc/arca/university-enabled, an optional EnvironmentFile
+    # whose ARCA_UNIVERSITY_ARGS expands at the end of ExecStart — with
+    # the marker absent the expansion is empty and the destination is off
+    # (no card/nav; /learn/ 404s, the pre-university behavior).
     unit = HUB_UNIT.read_text(encoding="utf-8")
     execstart = re.search(r"^ExecStart=(.*)$", unit, re.MULTILINE).group(1)
-    assert "--university-url http://127.0.0.1:8082" in execstart, (
-        "compendium-hub.service must enable the hub's University destination"
+    assert "--university-url" not in execstart, (
+        "compendium-hub.service must not hardcode the university flag"
+    )
+    assert "EnvironmentFile=-/etc/arca/university-enabled" in unit
+    # Review Critical C1 (fix round 1): UNBRACED expansion — systemd
+    # word-splits a standalone unbraced $VAR, so a bare appliance (marker
+    # absent) gets ZERO extra argv entries and an installed pack gets TWO
+    # (--university-url <url>). A braced ${VAR} yields exactly one argv
+    # entry either way: an empty string (argparse exit 2, hub down) or one
+    # space-containing token (argparse rejects it).
+    assert "${ARCA_UNIVERSITY_ARGS}" not in execstart
+    assert "$ARCA_UNIVERSITY_ARGS" in execstart, (
+        "ExecStart must append the unbraced $ARCA_UNIVERSITY_ARGS so the "
+        "marker can supply --university-url (default loopback upstream, :8082)"
     )
 
 

@@ -54,4 +54,9 @@
 
   /* minimum touch target */
   --arca-touch: 44px;
+
+  /* breakpoints — single source of truth, consumed by @media preludes,
+     which cannot read custom properties: stylesheets cite these values
+     literally, and the guard tests cross-reference both sources. */
+  --arca-bp-nav: 720px;
 }
