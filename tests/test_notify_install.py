@@ -114,16 +114,21 @@ def test_installer_renders_notify_config_with_local_domains():
     assert "wan_relay" in script
 
 
-def test_installer_seeds_local_domains_beyond_the_site_domain():
-    """Important 2: local_domains seeds with the appliance hostname and
-    the loopback names plus the site domain — a site-domain-only list
-    dead-letters LAN mail into rejected rows. The rendered config's
-    header tells the deployer where to add their LAN mail domains."""
+def test_installer_seeds_local_domains_with_the_site_domain_only():
+    """Important B: local_domains is seeded with the site domain ONLY —
+    the appliance hostname/localhost are deliberately excluded (they
+    resolve to the appliance itself and the MTA would self-deliver into
+    its own port 25 forever). The rendered config warns deployers to
+    add ONLY domains served by other LAN hosts, and to remove the site
+    domain itself if it resolves to the appliance on their LAN."""
     script = read(INSTALL_SCRIPT)
-    assert "hostname" in script
-    assert '"localhost"' in script
-    assert '"local"' in script
-    assert "ADD YOUR LAN MAIL DOMAINS HERE" in script
+    assert "SITE_DOMAIN" in script
+    assert "hostname -s" not in script
+    assert '"localhost"' not in script
+    assert '"local"' not in script
+    assert "hosts NO mailboxes" in script
+    assert "ONLY domains served by OTHER" in script
+    assert "REMOVE it from this" in script
 
 
 # --- systemd units ------------------------------------------------------------
@@ -206,17 +211,36 @@ def test_smtpd_conf_dispatch_path_consistency():
                        if re.match(r"^match\b", ln)
                        and 'action "deliver"' in ln]
     assert deliver_matches, "587 submissions need a delivery match"
-    # (c) the relay block is reachable: its match line sits ABOVE the
-    #     catch-all delivery match (first match wins), and both relay
-    #     lines are commented until the deployer enables them
-    relay_matches = [i for i, ln in enumerate(conf.splitlines())
+    # (c) ordering, first match wins: the relay block sits ABOVE the
+    #     `from local` deliver rule (all 587 traffic is `from local`, so
+    #     a relay below it would be shadowed for every dispatcher
+    #     submission); the loop-breaker sits ABOVE the LAN pipe match
+    #     (self-deliveries arrive ON the tagged port-25 listener, so a
+    #     later pipe match would re-enqueue them forever); the
+    #     catch-all is last. The suggested relay match is `from local`
+    #     scoped so enabled relaying can never bypass the queue for LAN
+    #     ingress. Both relay lines stay commented until enabled.
+    lines = conf.splitlines()
+    relay_matches = [i for i, ln in enumerate(lines)
                      if re.match(r"^\s*#", ln)
                      and re.match(r"^\s*#\s*match\b", ln)
                      and 'action "relay"' in ln]
-    deliver_idx = next(i for i, ln in enumerate(conf.splitlines())
+    assert relay_matches
+    relay_line = lines[relay_matches[0]]
+    assert relay_line.lstrip().startswith("#")
+    assert re.match(r"^#\s*match from local\b", relay_line), (
+        "the relay match must be `from local` scoped: LAN ingress must "
+        "never bypass the queue + WAN gate"
+    )
+    local_idx = next(i for i, ln in enumerate(lines)
+                     if re.match(r"^match from local\b", ln)
+                     and 'action "deliver"' in ln)
+    pipe_idx = next(i for i, ln in enumerate(lines)
+                    if re.match(r"^match tagged LAN\b", ln))
+    deliver_idx = next(i for i, ln in enumerate(lines)
                        if re.match(r"^match from any for any action "
                                    r'"deliver"', ln))
-    assert relay_matches and relay_matches[0] < deliver_idx
+    assert relay_matches[0] < local_idx < pipe_idx < deliver_idx
 
 
 def test_smtpd_conf_documents_the_trusted_lan_posture():

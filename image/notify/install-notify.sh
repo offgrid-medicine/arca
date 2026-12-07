@@ -14,9 +14,11 @@
 # Notify is NOT gated on the identity pack or a site domain (unlike
 # identity's installer): free-form addressing and the MDA ingress work
 # with identity absent, so this installer always fully installs. The
-# WAN gate's local_domains are seeded with the appliance hostname, the
-# loopback names, and the site domain when one is declared (via the
-# optional site.env staged by provision-vm.sh) — anything else is
+# WAN gate's local_domains are seeded with the site domain when one is
+# declared (via the optional site.env staged by provision-vm.sh) — and
+# deliberately NOT the appliance hostname or localhost, which resolve to
+# the appliance itself and would self-deliver forever; see the rendered
+# notify.toml for the deployer-facing warning. Anything else is
 # external and rejected until the deployer enables relay.
 #
 # Idempotent: re-runs keep a deployer-edited notify.toml (cmp), refresh
@@ -69,33 +71,24 @@ preflight() {
 }
 
 load_local_domains() {
-    # Seed the WAN gate's "our own domains": the appliance hostname, the
-    # loopback names, and — when the deployer declared one — the site
-    # domain. Mail to any OTHER domain is external and rejected while
-    # wan_relay is off, so a too-narrow list dead-letters LAN mail; the
-    # notify.toml header tells the deployer where to add the site's
-    # real LAN mail domains.
+    # Seed the WAN gate's "our own domains" with the site domain ONLY.
+    # Deliberately NOT the appliance hostname or localhost: the appliance
+    # hosts NO mailboxes, and a local_domains entry whose MX/A record
+    # resolves to the appliance itself makes smtpd self-deliver into its
+    # own port 25 and spin (no hop detection) — the rendered notify.toml
+    # carries the same warning for deployers adding domains.
     LOCAL_DOMAINS=()
-    local pack host site_domain="" domain
+    local pack site_env site_domain=""
     pack="$1"
-    host="$(hostname -s 2>/dev/null || hostname)"
-    local site_env
     site_env="$(dirname "${pack}")/site.env"
     if [[ -f "${site_env}" ]]; then
         # shellcheck disable=SC1090
         source "${site_env}"
         site_domain="${SITE_DOMAIN:-}"
-    fi
-    for domain in ${site_domain} "${host}" "localhost" "local"; do
-        [[ -n "${domain}" ]] || continue
-        # dedup (site_domain may equal the hostname)
-        [[ " ${LOCAL_DOMAINS[*]:-} " == *" ${domain} "* ]] && continue
-        LOCAL_DOMAINS+=("${domain}")
-    done
-    if [[ -f "${site_env}" ]]; then
-        log "local domains seeded: ${LOCAL_DOMAINS[*]:-(none)}"
+        [[ -n "${site_domain}" ]] && LOCAL_DOMAINS=("${site_domain}")
+        log "local domains: ${site_domain:-(none declared)}"
     else
-        log "site.env absent — local domains seeded: ${LOCAL_DOMAINS[*]}"
+        log "site.env absent — installing without local domains"
     fi
 }
 
@@ -143,12 +136,16 @@ render_notify_config() {
 wan_relay = false
 
 # The appliance's own domains — the only destinations deliverable while
-# the WAN gate is off. Seeded at install time with the site domain (when
-# declared), the appliance hostname, and the loopback names.
-# ADD YOUR LAN MAIL DOMAINS HERE — the domains staff addresses actually
-# use; anything
-# not listed is treated as external and rejected while wan_relay is off,
-# so an incomplete list dead-letters LAN mail into rejected rows.
+# the WAN gate is off, seeded with the site domain (when declared).
+# ADD YOUR LAN MAIL DOMAINS HERE — but ONLY domains served by OTHER
+# hosts on the LAN. This appliance hosts NO mailboxes: a listed domain
+# whose MX/A record resolves to the appliance itself (its hostname,
+# localhost, or a site_domain that points at it) makes the MTA
+# self-deliver into its own port 25 and spin forever. If your site
+# domain resolves to the appliance on your LAN, REMOVE it from this
+# list — its mail is then external (rejected while wan_relay is off,
+# relayed once you enable the gate). Anything not listed is external
+# and rejected while wan_relay is off.
 local_domains = [${quoted}]
 
 # Inert-transport backoff (gsm-sms / meshtastic: interfaces now,

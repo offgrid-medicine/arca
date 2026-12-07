@@ -710,6 +710,33 @@ def test_mda_utf8_body_is_queued_as_text(tmp_path):
         q.close()
 
 
+@pytest.mark.parametrize("content_type,body", [
+    # latin-1 bytes claiming to be utf-8: undecodable -> degrades
+    ("text/plain; charset=utf-8", "mañana".encode("latin-1")),
+    # a charset name that does not exist: degrades the same way
+    ("text/plain; charset=x-bogus-charset", b"ma\xf1ana"),
+])
+def test_mda_lying_charset_degrades_never_crashes(tmp_path, content_type,
+                                                  body):
+    """A part whose charset lies (latin-1 bytes claiming utf-8, or a
+    bogus charset name) must still enqueue — degraded with replacement
+    characters — never crash the pipe nor lose the whole message."""
+    mail = (
+        "From: emr@hospital.lan\r\n"
+        "To: nurse@hospital.lan\r\n"
+        f"Content-Type: {content_type}\r\n"
+        "\r\n"
+    ).encode() + body + b"\r\n"
+    q = make_mda_queue(tmp_path)
+    try:
+        assert mda.process_message(mail, q) == "queued"
+        (row,) = rows(q)
+        assert row["status"] == "pending"
+        assert "ma" in row["message"]  # text survives, degraded
+    finally:
+        q.close()
+
+
 def test_mda_rejected_row_records_sender_and_size_not_body(tmp_path):
     """Minor 5: a rejected row carries the From address and byte size
     where cheaply parseable — audit context, never the body."""
