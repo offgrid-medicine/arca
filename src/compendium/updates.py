@@ -726,7 +726,9 @@ def apply_updates(
     (``.gc/`` files moved back, previous library.xml restored) on
     failure. Only then are the collected files deleted, ``managed``
     rewritten to the surviving set, and zims.json regenerated without
-    the collected entries. Files not in ``managed`` are never touched
+    the collected entries; ``.gc/`` is deleted BEFORE the final state
+    write so a crash in between can never resurrect staged files as
+    unmanaged. Files not in ``managed`` are never touched
     (Review Focus 4).
     """
     zims_dir = Path(zims_dir)
@@ -740,12 +742,26 @@ def apply_updates(
         part_path.unlink()
     # A crashed GC run leaves collected files staged in .gc/: restore them
     # on entry (fail toward keeping content; the GC pass below re-collects
-    # whatever the manifest still does not ship).
+    # whatever the manifest still does not ship). A staged file never
+    # clobbers a serving one — a name collision is warned about and left
+    # for the operator.
     gc_dir = zims_dir / _GC_DIR
     if gc_dir.is_dir():
         for stale in sorted(gc_dir.iterdir()):
-            os.replace(stale, zims_dir / stale.name)
-        gc_dir.rmdir()
+            target = zims_dir / stale.name
+            if target.exists():
+                print(
+                    f"warning: not restoring {stale.name} from .gc/: a "
+                    "file with that name already exists in the ZIM "
+                    "directory",
+                    file=sys.stderr,
+                )
+                continue
+            os.replace(stale, target)
+        try:
+            gc_dir.rmdir()
+        except OSError:
+            pass  # a skipped collision keeps the staging dir non-empty
     state = load_state(state_path)
     # A torn zims.json (power cut during an earlier write) fails loudly
     # here — before any download or state change — rather than being
@@ -854,15 +870,19 @@ def apply_updates(
         )
         # Bookkeeping converges on the surviving set: collected files are
         # forgotten (so a stale installed record can never resurrect the
-        # entry), .gc/ is deleted, and the state hits disk atomically.
+        # entry). .gc/ is deleted BEFORE the final save_state: a crash in
+        # between then leaves stale managed names pointing at absent files
+        # (harmless — GC skips not-on-disk entries), never staged files
+        # that entry recovery would resurrect as unmanaged and GC could
+        # never re-collect.
         for name, record in list(state["installed"].items()):
             if record.get("filename") in collected:
                 del state["installed"][name]
         state["managed"] = [
             name for name in state["managed"] if name not in collected
         ]
-        save_state(state, state_path)
         shutil.rmtree(gc_dir)
+        save_state(state, state_path)
     return applied
 
 

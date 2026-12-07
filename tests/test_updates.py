@@ -11,6 +11,7 @@ import base64
 import hashlib
 import json
 import os
+import shutil
 from pathlib import Path
 
 import httpx
@@ -33,6 +34,7 @@ from compendium.updates import (
     parse_listing,
     parse_meta4,
     resolve_latest,
+    save_state,
     seed_managed,
     verify_signature,
 )
@@ -1067,3 +1069,73 @@ def test_main_seed_managed_seeds_state_offline(tmp_path, monkeypatch):
     monkeypatch.setattr("compendium.updates._open_client", no_client)
     assert main(argv) == 0
     assert load_state(state_path)["managed"] == [OLD_NAME]
+
+
+# --- Task 6 fix round 1: finalize crash window + recovery clobber guard ---
+
+
+def test_apply_gc_finalize_removes_gc_dir_before_saving_state(tmp_path, monkeypatch):
+    # Review finding (Important): the finalize order must delete .gc/
+    # BEFORE the final save_state. A crash between the two then leaves
+    # stale managed names pointing at absent files (harmless — GC skips
+    # not-on-disk entries); the old order left staged files whose managed
+    # names were already forgotten, so entry recovery resurrected them as
+    # unmanaged, never re-collectible.
+    zims_dir = make_zims_dir(tmp_path)
+    (zims_dir / BORDEN_NAME).write_bytes(b"retired-zimit-bytes")
+    state_path = tmp_path / "updates-state.json"
+    state_path.write_text(
+        json.dumps({"installed": {}, "managed": [OLD_NAME, BORDEN_NAME]})
+    )
+    events = []
+    real_rmtree = shutil.rmtree
+    real_save_state = save_state
+
+    def spy_rmtree(path, *args, **kwargs):
+        events.append(("rmtree", Path(path).name))
+        return real_rmtree(path, *args, **kwargs)
+
+    def spy_save_state(state, path):
+        events.append(("save_state",))
+        return real_save_state(state, path)
+
+    monkeypatch.setattr("compendium.updates.shutil.rmtree", spy_rmtree)
+    monkeypatch.setattr("compendium.updates.save_state", spy_save_state)
+    # No pending updates: the only state write is the GC finalize.
+    applied = apply_updates(
+        [make_source()],
+        zims_dir,
+        state_path,
+        no_newer_client(),
+        budget_gb=64.0,
+        smoke=ok_smoke(),
+        catalog_updater=noop_catalog,
+    )
+    assert applied == []
+    assert events == [("rmtree", ".gc"), ("save_state",)]
+    # Post-conditions unchanged: collected file gone, managed rewritten.
+    assert not (zims_dir / BORDEN_NAME).exists()
+    assert not (zims_dir / ".gc").exists()
+    assert load_state(state_path)["managed"] == [OLD_NAME]
+
+
+def test_apply_gc_entry_recovery_never_clobbers_serving_file(tmp_path, capsys):
+    # Minor guard: a staged .gc/ file left by a crashed run must not
+    # overwrite a serving file of the same name — warn and leave it.
+    zims_dir = make_zims_dir(tmp_path)
+    gc_dir = zims_dir / ".gc"
+    gc_dir.mkdir()
+    (gc_dir / OLD_NAME).write_bytes(b"stale-staged-bytes")
+    applied = apply_updates(
+        [make_source()],
+        zims_dir,
+        tmp_path / "updates-state.json",
+        no_newer_client(),
+        budget_gb=64.0,
+        smoke=ok_smoke(),
+        catalog_updater=noop_catalog,
+    )
+    assert applied == []
+    assert (zims_dir / OLD_NAME).read_bytes() == b"previous-zim-bytes"
+    assert (gc_dir / OLD_NAME).read_bytes() == b"stale-staged-bytes"
+    assert OLD_NAME in capsys.readouterr().err
