@@ -145,8 +145,11 @@ create_overlay() {
         # expand the guest rootfs on the next boot). For a clean rebuild
         # (fresh first-boot import), stop the VM and delete data/vm/.
         local current
-        current="$(qemu-img info --output=json "${VM_DISK}" | sed -n 's/.*"virtual-size": \([0-9]*\).*/\1/p')"
-        if [[ -z "${current}" ]]; then
+        # --output=json can carry more than one "virtual-size" (nested image
+        # objects): take the FIRST value only, or the size arithmetic below
+        # errors out and the overlay is silently reused as-is.
+        current="$(qemu-img info --output=json "${VM_DISK}" | sed -n 's/.*"virtual-size": \([0-9]\+\).*/\1/p' | head -n1)"
+        if [[ -z "${current}" || ! "${current}" =~ ^[0-9]+$ ]]; then
             # Fail open (refusing would break existing workflows) but LOUD:
             # an undersized overlay reused silently would bite at import.
             echo "WARNING: could not determine the existing overlay's virtual size — reusing ${VM_DISK} as-is; it may be smaller than ${VM_DISK_SIZE}. Delete data/vm/ for a clean rebuild if unsure." >&2
