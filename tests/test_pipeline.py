@@ -2016,3 +2016,455 @@ def test_khan_skip_fetch_without_cached_channel_db_fails(khan_content_dir, capsy
     assert run_without_skip_zim(content, manifest_path) == 1
     err = capsys.readouterr().err
     assert "khan" in err
+
+
+# --- University pack, Task 3: Khan Academy (Español) lane ---------------------
+
+KHAN_ES_DB_NAME = "c1f2b7e6ac9f56a2bb44fa7a48b66dce.sqlite3"
+
+KHAN_ES_SOURCES_YAML = """\
+
+  - name: khan-es-biology
+    title: Khan Academy (ES) — Biología
+    content_type: course
+    license: cc-by-nc-sa-4.0
+    url: https://es.khanacademy.org/science/biology-lessons
+    languages: [es]
+    tiers: [1, 2]
+    fetch_method: http
+    payload: api
+    expected_sha256: null
+    redistributable: true
+    update_policy: pinned
+
+  - name: khan-es-arithmetic
+    title: Khan Academy (ES) — Aritmética
+    content_type: course
+    license: cc-by-nc-sa-4.0
+    url: https://es.khanacademy.org/math/arithmetic
+    languages: [es]
+    tiers: [1, 2]
+    fetch_method: http
+    payload: api
+    expected_sha256: null
+    redistributable: true
+    update_policy: pinned
+
+  - name: khan-es-pre-algebra
+    title: Khan Academy (ES) — Preálgebra
+    content_type: course
+    license: cc-by-nc-sa-4.0
+    url: https://es.khanacademy.org/math/pre-algebra
+    languages: [es]
+    tiers: [1, 2]
+    fetch_method: http
+    payload: api
+    expected_sha256: null
+    redistributable: true
+    update_policy: pinned
+
+  - name: khan-es-algebra-1
+    title: Khan Academy (ES) — Álgebra I
+    content_type: course
+    license: cc-by-nc-sa-4.0
+    url: https://es.khanacademy.org/math/algebra
+    languages: [es]
+    tiers: [1, 2]
+    fetch_method: http
+    payload: api
+    expected_sha256: null
+    redistributable: true
+    update_policy: pinned
+"""
+
+KHAN_ES_MP4_A = b"\x00\x00\x00\x18ftypmp42 la c\xc3\xa9lula lecci\xc3\xb3n"
+KHAN_ES_MP4_C = b"\x00\x00\x00\x18ftypmp42 sumar lecci\xc3\xb3n"
+KHAN_ES_MP4_D = b"\x00\x00\x00\x18ftypmp42 video de socio"
+KHAN_ES_MP4_E = b"\x00\x00\x00\x18ftypmp42 n\xc3\xbameros negativos"
+KHAN_ES_MP4_F = b"\x00\x00\x00\x18ftypmp42 variables"
+KHAN_ES_PERSEUS = b'{"pregunta": "practica"}'
+
+
+def _build_khan_es_channel_db(path: Path) -> Path:
+    """Tiny synthetic ES Kolibri channel database (mirrors the EN fixture).
+
+    Tree:
+
+    - root (topic, level 0)
+      - "Ciencia" (topic)
+        - "Lecciones de biología" (topic)
+          - vid-es-a "La célula" (video, CC BY-NC-SA) — mp4 + es vtt
+          - vid-es-d "Video de socio" (video, CC BY-NC-ND) — mp4, NEVER shipped
+      - "Matemáticas" (topic)
+        - "Aritmética" (topic)
+          - vid-es-c "Sumar" (video, CC BY-NC-SA) — mp4
+          - ex-es-a "Ejercicio de práctica" (exercise, Special Permissions) — dropped
+        - "Preálgebra" (topic)
+          - vid-es-e "Números negativos" (video, CC BY-NC-SA) — mp4
+        - "Álgebra I" (topic)
+          - vid-es-f "Variables" (video, CC BY-NC-SA) — mp4
+    """
+    import sqlite3 as sqlite
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite.connect(path)
+    conn.executescript(
+        """
+        CREATE TABLE content_contentnode (
+            id char(32) NOT NULL PRIMARY KEY,
+            license_name varchar(50),
+            title varchar(200) NOT NULL,
+            description text,
+            kind varchar(200) NOT NULL,
+            parent_id char(32),
+            tree_id integer NOT NULL,
+            lft integer NOT NULL,
+            rght integer NOT NULL,
+            level integer NOT NULL
+        );
+        CREATE TABLE content_file (
+            id char(32) NOT NULL PRIMARY KEY,
+            checksum varchar(400) NOT NULL,
+            extension varchar(40) NOT NULL,
+            file_size integer,
+            preset varchar(150) NOT NULL,
+            contentnode_id char(32) NOT NULL,
+            lang_id varchar(14)
+        );
+        """
+    )
+    nodes = [
+        ("root", "", "Khan Academy (Español)", None, "topic", None, 1, 20, 0),
+        ("ciencia", "", "Ciencia", None, "topic", "root", 2, 9, 1),
+        ("biologia", "", "Lecciones de biología", None, "topic", "ciencia", 3, 8, 2),
+        (
+            "vid-es-a",
+            "CC BY-NC-SA",
+            "La célula",
+            "La unidad de la vida.",
+            "video",
+            "biologia",
+            4,
+            5,
+            3,
+        ),
+        (
+            "vid-es-d",
+            "CC BY-NC-ND",
+            "Video de socio",
+            "Contenido de socio sin derivados.",
+            "video",
+            "biologia",
+            6,
+            7,
+            3,
+        ),
+        ("matematicas", "", "Matemáticas", None, "topic", "root", 10, 19, 1),
+        ("aritmetica", "", "Aritmética", None, "topic", "matematicas", 11, 14, 2),
+        (
+            "vid-es-c",
+            "CC BY-NC-SA",
+            "Sumar",
+            "Sumar básico.",
+            "video",
+            "aritmetica",
+            12,
+            13,
+            3,
+        ),
+        (
+            "ex-es-a",
+            "Special Permissions",
+            "Ejercicio de práctica",
+            "Práctica de College Board.",
+            "exercise",
+            "aritmetica",
+            14,
+            15,
+            3,
+        ),
+        ("prealgebra", "", "Preálgebra", None, "topic", "matematicas", 15, 17, 2),
+        (
+            "vid-es-e",
+            "CC BY-NC-SA",
+            "Números negativos",
+            "Introducción a los negativos.",
+            "video",
+            "prealgebra",
+            16,
+            17,
+            3,
+        ),
+        ("algebra1", "", "Álgebra I", None, "topic", "matematicas", 18, 19, 2),
+        (
+            "vid-es-f",
+            "CC BY-NC-SA",
+            "Variables",
+            "Qué es una variable.",
+            "video",
+            "algebra1",
+            18,
+            19,
+            3,
+        ),
+    ]
+    conn.executemany(
+        "INSERT INTO content_contentnode (id, license_name, title, description,"
+        " kind, parent_id, tree_id, lft, rght, level)"
+        " VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)",
+        nodes,
+    )
+    files = [
+        (
+            "f1",
+            _khan_md5(KHAN_ES_MP4_A),
+            "mp4",
+            len(KHAN_ES_MP4_A),
+            "low_res_video",
+            "vid-es-a",
+            None,
+        ),
+        (
+            "f2",
+            KHAN_VTT_EN_CHECKSUM,
+            "vtt",
+            len(KHAN_VTT_EN),
+            "video_subtitle",
+            "vid-es-a",
+            "es",
+        ),
+        (
+            "f3",
+            _khan_md5(KHAN_ES_MP4_D),
+            "mp4",
+            len(KHAN_ES_MP4_D),
+            "low_res_video",
+            "vid-es-d",
+            None,
+        ),
+        (
+            "f4",
+            _khan_md5(KHAN_ES_MP4_C),
+            "mp4",
+            len(KHAN_ES_MP4_C),
+            "low_res_video",
+            "vid-es-c",
+            None,
+        ),
+        (
+            "f5",
+            _khan_md5(KHAN_ES_PERSEUS),
+            "perseus",
+            len(KHAN_ES_PERSEUS),
+            "exercise",
+            "ex-es-a",
+            None,
+        ),
+        (
+            "f6",
+            _khan_md5(KHAN_ES_MP4_E),
+            "mp4",
+            len(KHAN_ES_MP4_E),
+            "low_res_video",
+            "vid-es-e",
+            None,
+        ),
+        (
+            "f7",
+            _khan_md5(KHAN_ES_MP4_F),
+            "mp4",
+            len(KHAN_ES_MP4_F),
+            "low_res_video",
+            "vid-es-f",
+            None,
+        ),
+    ]
+    conn.executemany(
+        "INSERT INTO content_file (id, checksum, extension, file_size, preset,"
+        " contentnode_id, lang_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        files,
+    )
+    conn.commit()
+    conn.close()
+    return path
+
+
+def _khan_es_storage_transport():
+    """Mock the Studio storage endpoint; serves ES fixture payloads by name."""
+    import httpx
+
+    payloads = {
+        f"{_khan_md5(KHAN_ES_MP4_A)}.mp4": KHAN_ES_MP4_A,
+        f"{KHAN_VTT_EN_CHECKSUM}.vtt": KHAN_VTT_EN,
+        f"{_khan_md5(KHAN_ES_MP4_D)}.mp4": KHAN_ES_MP4_D,
+        f"{_khan_md5(KHAN_ES_MP4_C)}.mp4": KHAN_ES_MP4_C,
+        f"{_khan_md5(KHAN_ES_PERSEUS)}.perseus": KHAN_ES_PERSEUS,
+        f"{_khan_md5(KHAN_ES_MP4_E)}.mp4": KHAN_ES_MP4_E,
+        f"{_khan_md5(KHAN_ES_MP4_F)}.mp4": KHAN_ES_MP4_F,
+    }
+
+    def handler(request):
+        name = request.url.path.rsplit("/", 1)[-1]
+        if name in payloads:
+            return httpx.Response(200, content=payloads[name])
+        return httpx.Response(404)
+
+    return httpx.MockTransport(handler)
+
+
+@pytest.fixture
+def khan_es_content_dir(content_dir):
+    from compendium.khan import _topic_slug
+
+    content, manifest_path = content_dir
+    manifest_path.write_text(manifest_path.read_text() + KHAN_ES_SOURCES_YAML)
+    # The ES channel database is already in the pipeline cache (a previous
+    # run downloaded it), so the stage works offline under --skip-fetch.
+    _build_khan_es_channel_db(content / "cache" / "khan-es" / KHAN_ES_DB_NAME)
+    # Media already staged by a previous live run (md5-addressed storage
+    # names): the four kept CC BY-NC-SA videos plus vid-es-a's subtitle.
+    bio = content / "media" / "khan-es" / _topic_slug("Ciencia/Lecciones de biología")
+    bio.mkdir(parents=True)
+    (bio / f"{_khan_md5(KHAN_ES_MP4_A)}.mp4").write_bytes(KHAN_ES_MP4_A)
+    (bio / f"{KHAN_VTT_EN_CHECKSUM}.vtt").write_bytes(KHAN_VTT_EN)
+    arith = content / "media" / "khan-es" / _topic_slug("Matemáticas/Aritmética")
+    arith.mkdir(parents=True)
+    (arith / f"{_khan_md5(KHAN_ES_MP4_C)}.mp4").write_bytes(KHAN_ES_MP4_C)
+    pre = content / "media" / "khan-es" / _topic_slug("Matemáticas/Preálgebra")
+    pre.mkdir(parents=True)
+    (pre / f"{_khan_md5(KHAN_ES_MP4_E)}.mp4").write_bytes(KHAN_ES_MP4_E)
+    alg = content / "media" / "khan-es" / _topic_slug("Matemáticas/Álgebra I")
+    alg.mkdir(parents=True)
+    (alg / f"{_khan_md5(KHAN_ES_MP4_F)}.mp4").write_bytes(KHAN_ES_MP4_F)
+    return content, manifest_path
+
+
+def test_khan_es_stage_builds_zims_and_stages_media(khan_es_content_dir, capsys):
+    content, manifest_path = khan_es_content_dir
+    assert run_without_skip_zim(content, manifest_path) == 0
+    out = capsys.readouterr().out
+
+    # One date-stemmed ZIM per khan-es-* source (the EN lane builds a
+    # single _all_ ZIM; the ES lane is per-topic).
+    for slug in ("biology", "arithmetic", "pre_algebra", "algebra_1"):
+        assert (content / "zims" / f"khan_academy_es_{slug}_2026-12.zim").is_file()
+
+    # The license gate runs before render/stage and its kept/dropped counts
+    # are logged; the dropped count includes the Special-Permissions
+    # exercise (ruling W3-R4 applies to the ES lane unchanged).
+    khan_lines = [line for line in out.splitlines() if "[khan-es]" in line]
+    assert any("dropped" in line for line in khan_lines)
+
+    # One zims.json entry per topic ZIM plus the staged media collection.
+    catalog = json.loads((content / "zims" / "zims.json").read_text())
+    by_name = {entry["name"]: entry for entry in catalog}
+    assert by_name["khan_academy_es_biology_2026-12"] == {
+        "name": "khan_academy_es_biology_2026-12",
+        "title": "Khan Academy (ES) — Biología",
+        "lang": "es",
+        "tiers": [1, 2],
+        "source": "khan-es-biology",
+        "license_name": "CC BY-NC-SA 4.0",
+        "type": "course",
+        "kind": "zim",
+    }
+    assert by_name["media/khan-es"] == {
+        "name": "media/khan-es",
+        "title": "Khan Academy (Español)",
+        "lang": "es",
+        "tiers": [1, 2],
+        "source": "khan-academy-es",
+        "license_name": "CC BY-NC-SA 4.0",
+        "type": "course",
+        "kind": "media",
+    }
+
+    # Spot-check: kept lessons render with the mandatory Khan notice
+    # verbatim and the staged transcript; partner (CC BY-NC-ND) and
+    # Special-Permissions nodes are ABSENT from every topic ZIM.
+    from libzim.reader import Archive
+
+    biology = Archive(content / "zims" / "khan_academy_es_biology_2026-12.zim")
+    html = bytes(
+        biology.get_entry_by_path("lessons/vid-es-a.html").get_item().content
+    ).decode()
+    assert "La célula" in html
+    assert KHAN_NOTICE in html
+    assert "count by tens" in html  # staged .vtt transcript rendered
+    assert 'href="http' not in html
+    assert not biology.has_entry_by_path("lessons/vid-es-d.html")
+    arithmetic = Archive(content / "zims" / "khan_academy_es_arithmetic_2026-12.zim")
+    assert arithmetic.has_entry_by_path("lessons/vid-es-c.html")
+    assert not arithmetic.has_entry_by_path("lessons/ex-es-a.html")
+    pre_algebra = Archive(content / "zims" / "khan_academy_es_pre_algebra_2026-12.zim")
+    assert pre_algebra.has_entry_by_path("lessons/vid-es-e.html")
+    algebra_1 = Archive(content / "zims" / "khan_academy_es_algebra_1_2026-12.zim")
+    assert algebra_1.has_entry_by_path("lessons/vid-es-f.html")
+
+    # Media records reach the bundle manifest as kind: media under
+    # media/khan-es/; the partner mp4 and the exercise are never staged.
+    bundle = json.loads((content / "bundle-manifest.json").read_text())
+    media_entries = [a for a in bundle["artifacts"] if a.get("kind") == "media"]
+    khan_es_media = [a for a in media_entries if "/khan-es/" in a["path"]]
+    names = {Path(a["path"]).name for a in khan_es_media}
+    assert f"{_khan_md5(KHAN_ES_MP4_A)}.mp4" in names
+    assert f"{KHAN_VTT_EN_CHECKSUM}.vtt" in names
+    assert f"{_khan_md5(KHAN_ES_MP4_C)}.mp4" in names
+    assert f"{_khan_md5(KHAN_ES_MP4_E)}.mp4" in names
+    assert f"{_khan_md5(KHAN_ES_MP4_F)}.mp4" in names
+    assert f"{_khan_md5(KHAN_ES_MP4_D)}.mp4" not in names
+    assert f"{_khan_md5(KHAN_ES_PERSEUS)}.perseus" not in names
+    for entry in khan_es_media:
+        assert (
+            entry["sha256"]
+            == hashlib.sha256(Path(entry["path"]).read_bytes()).hexdigest()
+        )
+
+    # Each topic ZIM is a bundle artifact with lane provenance.
+    zim_entry = next(
+        a for a in bundle["artifacts"] if "khan_academy_es_biology" in a["path"]
+    )
+    assert "khan-es" in zim_entry["provenance"]
+
+
+def test_khan_es_selector_miss_fails_loudly(tmp_path):
+    # Review Focus 2: a topic selector that matches zero nodes in the
+    # channel database is a loud StageError naming the selector — never a
+    # silently empty ZIM.
+    from compendium import pipeline
+    from compendium.manifest import Source
+    from compendium.pipeline import StageError
+
+    db_path = _build_khan_es_channel_db(
+        tmp_path / "cache" / "khan-es" / KHAN_ES_DB_NAME
+    )
+    conn = sqlite3.connect(db_path)
+    conn.execute("DELETE FROM content_contentnode WHERE id IN ('algebra1', 'vid-es-f')")
+    conn.commit()
+    conn.close()
+
+    sources = [
+        Source(
+            name="khan-es-algebra-1",
+            title="Khan Academy (ES) — Álgebra I",
+            license="cc-by-nc-sa-4.0",
+            url="https://es.khanacademy.org/math/algebra",
+            languages=["es"],
+            tiers=[1, 2],
+            fetch_method="http",
+            expected_sha256=None,
+            redistributable=True,
+            payload="api",
+        )
+    ]
+    with pytest.raises(StageError, match=r"Matemáticas/Álgebra I"):
+        pipeline._stage_khan_es(
+            sources,
+            cache_root=tmp_path / "cache",
+            media_root=tmp_path / "media",
+            zims_dir=tmp_path / "zims",
+            licenses_path=LICENSES,
+            skip_fetch=True,
+            skip_zim=False,
+            transport=_khan_es_storage_transport(),
+        )

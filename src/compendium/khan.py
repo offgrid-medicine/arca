@@ -247,6 +247,7 @@ def render_lessons(
     *,
     fetch_date: str,
     media_dir: Path | None = None,
+    media_subdir: str = "khan",
 ) -> list[HtmlPage]:
     """Render one offline catalog page per node (``lessons/<node_id>.html``).
 
@@ -255,21 +256,27 @@ def render_lessons(
     placeholder block for the video, and the mandatory Khan notice +
     ``CC BY-NC-SA 4.0`` + fetch date verbatim in the footer. When
     ``media_dir`` holds the node's staged English ``video_subtitle``
-    file, its transcript is rendered as plain text; without it the page
-    renders fine with no transcript. Exercises never reach this function
-    (the license filter drops them all, ruling W3-R4).
+    file (under ``media_dir/media_subdir/``), its transcript is rendered
+    as plain text; without it the page renders fine with no transcript.
+    Exercises never reach this function (the license filter drops them
+    all, ruling W3-R4).
     """
     return [
         HtmlPage(
             path=f"lessons/{node.node_id}.html",
             title=node.title,
-            html=_render_lesson(node, fetch_date, media_dir),
+            html=_render_lesson(node, fetch_date, media_dir, media_subdir),
         )
         for node in nodes
     ]
 
 
-def _render_lesson(node: ChannelNode, fetch_date: str, media_dir: Path | None) -> str:
+def _render_lesson(
+    node: ChannelNode,
+    fetch_date: str,
+    media_dir: Path | None,
+    media_subdir: str = "khan",
+) -> str:
     parts = [
         "<!DOCTYPE html>",
         '<html lang="en">',
@@ -288,7 +295,7 @@ def _render_lesson(node: ChannelNode, fetch_date: str, media_dir: Path | None) -
         parts.append(
             f'<div class="video-placeholder"><p>{escape(VIDEO_PLACEHOLDER)}</p></div>'
         )
-    transcript = _load_transcript(node, media_dir)
+    transcript = _load_transcript(node, media_dir, media_subdir)
     if transcript:
         cues = "\n".join(f"<p>{escape(cue)}</p>" for cue in transcript)
         parts.append(
@@ -313,7 +320,9 @@ def _description_paragraphs(description: str) -> list[str]:
     ]
 
 
-def _load_transcript(node: ChannelNode, media_dir: Path | None) -> list[str]:
+def _load_transcript(
+    node: ChannelNode, media_dir: Path | None, media_subdir: str = "khan"
+) -> list[str]:
     """Plain-text transcript cues from the node's staged subtitle, if any."""
     if media_dir is None:
         return []
@@ -322,7 +331,7 @@ def _load_transcript(node: ChannelNode, media_dir: Path | None) -> list[str]:
     for subtitle in subtitles:
         staged = (
             Path(media_dir)
-            / "khan"
+            / media_subdir
             / _topic_slug(node.topic_path)
             / f"{subtitle.checksum}.{subtitle.extension}"
         )
@@ -368,18 +377,19 @@ def download_files(
     media_dir: Path,
     *,
     transport: httpx.BaseTransport | None = None,
+    media_subdir: str = "khan",
 ) -> list[Path]:
-    """Stage every file of ``nodes`` under ``media_dir/khan/<topic-slug>/``.
+    """Stage every file of ``nodes`` under ``media_dir/<media_subdir>/<topic-slug>/``.
 
     Files dedupe by checksum (the checksum IS the Kolibri storage
     filename): each unique checksum is downloaded once, to
-    ``<topic-slug>/<checksum>.<ext>``, via a ``.part`` temp file renamed
-    into place only after its digest verifies against the checksum (md5
-    for the channel's 32-hex checksums; sha256 for 64-hex). A staged file
-    whose digest still verifies is reused on re-run without a fetch.
-    Stale-checksum 404s (~1/30 in the real channel) are logged and
-    skipped, never fatal; a digest mismatch is a :class:`KhanError`
-    naming the file.
+    ``<media_subdir>/<topic-slug>/<checksum>.<ext>``, via a ``.part``
+    temp file renamed into place only after its digest verifies against
+    the checksum (md5 for the channel's 32-hex checksums; sha256 for
+    64-hex). A staged file whose digest still verifies is reused on
+    re-run without a fetch. Stale-checksum 404s (~1/30 in the real
+    channel) are logged and skipped, never fatal; a digest mismatch is a
+    :class:`KhanError` naming the file.
     """
     base_url = base_url.rstrip("/")
     staged = []
@@ -388,7 +398,7 @@ def download_files(
         transport=transport, follow_redirects=True, timeout=_FETCH_TIMEOUT
     ) as client:
         for node in nodes:
-            dest_dir = Path(media_dir) / "khan" / _topic_slug(node.topic_path)
+            dest_dir = Path(media_dir) / media_subdir / _topic_slug(node.topic_path)
             for file in node.files:
                 if file.checksum in seen:
                     continue
@@ -449,8 +459,8 @@ def _require_plain_storage_name(checksum: str, extension: str, *, where: str) ->
     """Reject checksums/extensions that are not plain storage names.
 
     Checksum and extension flow into filesystem paths under
-    ``media_dir/khan/`` (download staging and the render-side transcript
-    read) and into storage URLs; anything but lowercase hex + an
+    ``media_dir/<media_subdir>/`` (download staging and the render-side
+    transcript read) and into storage URLs; anything but lowercase hex + an
     alphanumeric extension would let a malformed channel database read or
     write outside the staging directory.
     """

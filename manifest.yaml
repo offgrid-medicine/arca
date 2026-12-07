@@ -580,6 +580,124 @@ sources:
       Studio channel c9d7f950ab6b5a1199e3d6c10d7f0103 (v5, published
       2026-01-23). Accessed 2026-12-06.
 
+  # --- University pack, Task 3: Khan Academy (Español) channel lane ---
+  # payload: api — the ES twin of the wave-3 khan lane above: the
+  # pipeline's khan-es stage downloads the official Kolibri Studio ES
+  # channel database once through the fetch cache (unpinned at first
+  # fetch — digest logged for backfill, same discipline as the EN lane),
+  # keeps ONLY nodes whose denormalized license_name is exactly
+  # "CC BY-NC-SA" (THE compliance filter — partner "Special Permissions"
+  # content, including ALL exercises, is dropped), renders offline lesson
+  # pages into one khan_academy_es_<topic>_<YYYY-MM>.zim per topic, and
+  # stages verified video/subtitle files under data/media/khan-es/
+  # capped at KHAN_ES_BUDGET_BYTES (8 GiB). Topic selectors (source name
+  # -> channel topic_path prefix) live in pipeline.KHAN_ES_TOPIC_SELECTORS,
+  # verified present in the live ES channel v14 database 2026-12-06, in
+  # priority order: Biología, Aritmética, Preálgebra, Álgebra I.
+  - name: khan-es-biology
+    content_type: course
+    title: Khan Academy (ES) — Biología
+    license: cc-by-nc-sa-4.0
+    url: https://es.khanacademy.org/science/biology-lessons
+    languages: [es]
+    tiers: [1, 2]
+    fetch_method: http
+    payload: api
+    expected_sha256: null
+    redistributable: true
+    update_policy: pinned
+    license_note: >-
+      Khan Academy ToS (2026-01-30), section 8.3.2: items not otherwise
+      identified are "Creative Commons Attribution-NonCommercial-
+      ShareAlike 4.0"; section 8.3 default forbids redistribution, so the
+      lane filters to nodes whose channel license_name is exactly
+      "CC BY-NC-SA" (partner/"Special Permissions" content — including
+      ALL exercises — excluded; ruling W3-R4). Mandatory notice shipped
+      on every page: "All Khan Academy content is available for free at
+      www.khanacademy.org". Content consumed from the official Kolibri
+      Studio channel c1f2b7e6ac9f56a2bb44fa7a48b66dce ("Khan Academy
+      (Español)", v14; license census 2026-12-06: 16,055 CC BY-NC-SA,
+      7,933 Special Permissions, 7 CC BY-NC-ND, 6,074 topic nodes).
+      Accessed 2026-12-06.
+
+  - name: khan-es-arithmetic
+    content_type: course
+    title: Khan Academy (ES) — Aritmética
+    license: cc-by-nc-sa-4.0
+    url: https://es.khanacademy.org/math/arithmetic
+    languages: [es]
+    tiers: [1, 2]
+    fetch_method: http
+    payload: api
+    expected_sha256: null
+    redistributable: true
+    update_policy: pinned
+    license_note: >-
+      Khan Academy ToS (2026-01-30), section 8.3.2: items not otherwise
+      identified are "Creative Commons Attribution-NonCommercial-
+      ShareAlike 4.0"; section 8.3 default forbids redistribution, so the
+      lane filters to nodes whose channel license_name is exactly
+      "CC BY-NC-SA" (partner/"Special Permissions" content — including
+      ALL exercises — excluded; ruling W3-R4). Mandatory notice shipped
+      on every page: "All Khan Academy content is available for free at
+      www.khanacademy.org". Content consumed from the official Kolibri
+      Studio channel c1f2b7e6ac9f56a2bb44fa7a48b66dce ("Khan Academy
+      (Español)", v14; license census 2026-12-06: 16,055 CC BY-NC-SA,
+      7,933 Special Permissions, 7 CC BY-NC-ND, 6,074 topic nodes).
+      Accessed 2026-12-06.
+
+  - name: khan-es-pre-algebra
+    content_type: course
+    title: Khan Academy (ES) — Preálgebra
+    license: cc-by-nc-sa-4.0
+    url: https://es.khanacademy.org/math/pre-algebra
+    languages: [es]
+    tiers: [1, 2]
+    fetch_method: http
+    payload: api
+    expected_sha256: null
+    redistributable: true
+    update_policy: pinned
+    license_note: >-
+      Khan Academy ToS (2026-01-30), section 8.3.2: items not otherwise
+      identified are "Creative Commons Attribution-NonCommercial-
+      ShareAlike 4.0"; section 8.3 default forbids redistribution, so the
+      lane filters to nodes whose channel license_name is exactly
+      "CC BY-NC-SA" (partner/"Special Permissions" content — including
+      ALL exercises — excluded; ruling W3-R4). Mandatory notice shipped
+      on every page: "All Khan Academy content is available for free at
+      www.khanacademy.org". Content consumed from the official Kolibri
+      Studio channel c1f2b7e6ac9f56a2bb44fa7a48b66dce ("Khan Academy
+      (Español)", v14; license census 2026-12-06: 16,055 CC BY-NC-SA,
+      7,933 Special Permissions, 7 CC BY-NC-ND, 6,074 topic nodes).
+      Accessed 2026-12-06.
+
+  - name: khan-es-algebra-1
+    content_type: course
+    title: Khan Academy (ES) — Álgebra I
+    license: cc-by-nc-sa-4.0
+    url: https://es.khanacademy.org/math/algebra
+    languages: [es]
+    tiers: [1, 2]
+    fetch_method: http
+    payload: api
+    expected_sha256: null
+    redistributable: true
+    update_policy: pinned
+    license_note: >-
+      Khan Academy ToS (2026-01-30), section 8.3.2: items not otherwise
+      identified are "Creative Commons Attribution-NonCommercial-
+      ShareAlike 4.0"; section 8.3 default forbids redistribution, so the
+      lane filters to nodes whose channel license_name is exactly
+      "CC BY-NC-SA" (partner/"Special Permissions" content — including
+      ALL exercises — excluded; ruling W3-R4). Mandatory notice shipped
+      on every page: "All Khan Academy content is available for free at
+      www.khanacademy.org". Content consumed from the official Kolibri
+      Studio channel c1f2b7e6ac9f56a2bb44fa7a48b66dce ("Khan Academy
+      (Español)", v14; license census 2026-12-06: 16,055 CC BY-NC-SA,
+      7,933 Special Permissions, 7 CC BY-NC-ND, 6,074 topic nodes).
+      Accessed 2026-12-06.
+
   # --- Wave 2, Task 2: Kiwix catalog wave (ready-made ZIM downloads) ---
   # Every entry here is a ready-made ZIM from download.kiwix.org (the
   # canonical host; it 301-redirects to a load balancer, then to a mirror —
