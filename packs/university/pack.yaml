@@ -1,0 +1,20 @@
+name: university
+class: content
+version: 1
+services: [kolibri]
+ports:
+  kolibri: 8082
+hardware_floor:
+  ram_gb: 2
+  storage_gb: 20
+state: [learner-records]
+depends: [hub, kiwix-serve]
+requires_content_at_first_boot: true
+content:
+  channels:
+    - id: c9d7f950ab6b5a1199e3d6c10d7f0103
+      lang: en
+      topics: [biology, arithmetic, pre-algebra, algebra-1]
+    - id: c1f2b7e6ac9f56a2bb44fa7a48b66dce
+      lang: es
+      topics: [lecciones-de-biologia, aritmetica, prealgebra, algebra-i]
