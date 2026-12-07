@@ -2193,3 +2193,64 @@ sources:
       of the 6th edition). URL verified live 2026-12-07: HTTP 200,
       application/pdf, 4974034 bytes; Wayback pin 20261118001848 id_
       full-byte fetched and byte-identical (same sha256).
+
+  # --- Content tranche 1, Task 4: OCW immunology + OpenStax ES drop ---
+  # The emerging-illness depth course: MIT OCW HST.176 Cellular and
+  # Molecular Immunology (Fall 2005) closes the immunology half of the
+  # pathology/immunology/microbiology triad through the wave-2 ocw-zip lane
+  # (same per-course vetting discipline as the other 8 courses). Zip URL is
+  # the href on the course's live Download Course page (never guessed);
+  # fetched full-byte 2026-12-07 and sha256-pinned.
+  # DROP: the brief's OpenStax ES pair (Anatomía y fisiología, Biología 2e)
+  # was probed 2026-12-07 and DROPPED — no live official source exists:
+  # (1) the host the research file cites (es.openstax.org) does not resolve
+  # in public DNS (8.8.8.8 / 1.1.1.1 / 9.9.9.9 all empty) and has ZERO
+  # Wayback snapshots; (2) OpenStax's current Spanish catalog
+  # (openstax.org/es/, the site's own Wagtail CMS API locale=es — the SPA's
+  # data source) contains exactly 11 books, all math/physics/chemistry/
+  # statistics — NO Anatomía y fisiología, NO Biología 2e; (3) the full
+  # 130-title EN catalog API has no Spanish-language titles; (4) plausible
+  # assets.openstax.org ES filenames all return S3 AccessDenied (nonexistent)
+  # and no Wayback snapshot exists for any ES details page or guessed asset
+  # URL. The only ES A&P text found is LibreTexts Español's hosted
+  # "Libro: Anatomía y Fisiología 1e (OpenStax)" — a LibreTexts derivative
+  # (per-book audit surface; LibreTexts lane deferred per the research
+  # file). ES science coverage stands on who-guidelines-es + wikibooks-es +
+  # khan-es. Findings recorded in the task report; the test file asserts the
+  # drop is deliberate.
+  - name: ocw-immunology
+    content_type: course
+    title: "MIT OCW: Cellular and Molecular Immunology"
+    payload: ocw-zip
+    license: cc-by-nc-sa-4.0
+    url: https://ocw.mit.edu/courses/hst-176-cellular-and-molecular-immunology-fall-2005/hst.176-fall-2005.zip
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      hst.176-fall-2005.zip: 924d20e8e877e7ed65cb84b64e5d10a1420101c6ffe42715fc7f6566cb222915
+    license_note: >-
+      MIT OCW HST.176 Cellular and Molecular Immunology (Fall 2005),
+      graduate course (instructor Dr. Shiv Pillai; MGH/Harvard lecturers
+      incl. Frederick W. Alt and many others — immune-system cells and
+      tissues, lymphocyte development, antigen receptors, antigen
+      processing and presentation). OCW terms
+      (https://ocw.mit.edu/pages/privacy-and-terms-of-use/, vetted
+      2026-12-05): CC BY-NC-SA 4.0 — "Share — copy and redistribute the
+      material in any medium or format ... Adapt — remix, transform, and
+      build upon the material"; NC is use-based ("Determination of
+      commercial vs. non-commercial purpose is based on the use, not the
+      user"); MIT name/logo trademark-restricted (attribution text only).
+      Course page JSON-LD license verified CC BY-NC-SA 4.0
+      (https://creativecommons.org/licenses/by-nc-sa/4.0/, in the served
+      page head, checked 2026-12-07) and the citation/credits block checked
+      2026-12-07: the only third-party credit is the course home page hero
+      image caption ("Image from U.S. National Library of Medicine") — a
+      JPG, not staged by this PDF-only lane. Videos are not in OCW zips
+      (upstream policy) — PDFs only. Zip verified live 2026-12-07: HTTP 200
+      full-byte fetch, PK magic, 15288617 bytes (52 lecture-note/exam PDFs
+      under static_resources/ with the standard 32-hex content-hash name
+      prefixes). Download page checked live 2026-12-07 (HTTP 200):
+      https://ocw.mit.edu/courses/hst-176-cellular-and-molecular-immunology-fall-2005/download/

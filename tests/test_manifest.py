@@ -1161,3 +1161,47 @@ def test_tranche1_cdc_license_notes_carry_verbatim_evidence():
         assert all(len(digest) == 64 for digest in pins.values()), (
             f"{name}: sha256 pins must be full 64-hex digests"
         )
+
+
+# --- Content tranche 1, Task 4: OpenStax ES editions — DROPPED ---------------
+# The brief's OpenStax ES pair (openstax-anatomy-physiology-es,
+# openstax-biology-2e-es) was DROPPED at probe time 2026-12-07 — no live
+# official source exists (probe evidence in the manifest section header
+# comment and the task report):
+#   1. The host the research file cites (es.openstax.org) does not resolve
+#      in public DNS (8.8.8.8 / 1.1.1.1 / 9.9.9.9 all empty) and has ZERO
+#      Wayback snapshots — the citation is not reproducible.
+#   2. OpenStax's current Spanish catalog (openstax.org/es/, the site's own
+#      Wagtail CMS API, locale=es — the data source the SPA renders from)
+#      contains exactly 11 books, all math/physics/chemistry/statistics: NO
+#      Anatomía y fisiología, NO Biología 2e.
+#   3. The full 130-title EN catalog API contains no Spanish-language titles.
+#   4. Plausible assets.openstax.org filenames for the ES editions all
+#      return S3 AccessDenied (nonexistent), and no Wayback snapshot exists
+#      for any ES details page or guessed asset URL.
+# The only ES A&P text in the wild is LibreTexts Español's hosted
+# "Libro: Anatomía y Fisiología 1e (OpenStax)" — a LibreTexts derivative
+# (per-book license audit surface), and the LibreTexts lane is deferred per
+# the research file. ES science-textbook coverage stands on who-guidelines-es
+# + wikibooks-es + khan-es until another ES-native source is vetted.
+# The absence of the two entries below is deliberate.
+
+TRANCHE1_OPENSTAX_ES_DROPPED = {
+    "openstax-anatomy-physiology-es",
+    "openstax-biology-2e-es",
+}
+
+
+def test_tranche1_openstax_es_drop_recorded():
+    # The dropped ES pair must not be in the manifest (as real or
+    # placeholder sources), and the EN counterparts stay untouched EN-only.
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    for name in TRANCHE1_OPENSTAX_ES_DROPPED:
+        assert name not in by_name, f"{name}: dropped entry must stay absent"
+    for name in ("openstax-anatomy-physiology", "openstax-biology-2e"):
+        source = by_name[name]
+        assert source.languages == ["en"], name
+        assert source.payload == "pdf", name
+        assert source.license == "cc-by-nc-sa-4.0", name
+        assert source.sha256, f"{name}: EN pin untouched"
