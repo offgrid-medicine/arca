@@ -32,7 +32,20 @@ DB_IMAGES_PREFIX = "pfw-images/dbimages/"
 
 _HREF_RE = re.compile(r"""href\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
 _H1_RE = re.compile(r"<h1\b[^>]*>(.*?)</h1>", re.IGNORECASE | re.DOTALL)
+_H2_RE = re.compile(r"<h2\b[^>]*>(.*?)</h2>", re.IGNORECASE | re.DOTALL)
+# Real zimit book pages carry the book title in <h2|h3 id="bookTitle">;
+# the backreference keeps a mismatched </h3> from closing an <h2>.
+_BOOK_TITLE_RE = re.compile(
+    r"<(h[23])\b[^>]*\bid\s*=\s*[\"']bookTitle[\"'][^>]*>(.*?)</\1>",
+    re.IGNORECASE | re.DOTALL,
+)
 _TITLE_RE = re.compile(r"<title\b[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
+# The zimit scrape stamps every page with this site-wide <title>; it is
+# never a book title.
+_SITE_TITLE_RE = re.compile(
+    r"^Borden Institute\s*\|\s*U\.S\. Army Medical Center of Excellence\b",
+    re.IGNORECASE,
+)
 _TAG_RE = re.compile(r"<[^>]+>")
 
 
@@ -60,8 +73,9 @@ def enumerate_books(zim_path: Path) -> list[BordenBook]:
     An HTML entry is a book page when it links at least one
     ``pfw-images/dbimages/`` PDF (absolute ``https://medcoe.army.mil/...``
     and relative ``../pfw-images/...`` hrefs both resolve to the same
-    entry paths). The title comes from the page's ``<h1>`` (fallback
-    ``<title>``, then the slug). Chapter names are percent-decoded, in
+    entry paths). The title resolves via :func:`_page_title` (the
+    ``#bookTitle`` heading first; real zimit pages have no <h1> and a
+    site-wide <title>). Chapter names are percent-decoded, in
     order of first appearance, duplicates removed (Review Focus 3); the
     first ``.epub`` link becomes the book's whole-book EPUB. zimit emits
     page paths with and without a trailing slash — both variants resolve
@@ -188,11 +202,43 @@ def _page_slug(page_path: str) -> str:
     return unquote(page_path.rstrip("/").rsplit("/", 1)[-1])
 
 
+def _clean(fragment: str) -> str:
+    """Tags stripped, entities unescaped, whitespace collapsed."""
+    return " ".join(unescape(_TAG_RE.sub(" ", fragment)).split())
+
+
 def _page_title(html: str, slug: str) -> str:
-    for pattern in (_H1_RE, _TITLE_RE):
-        match = pattern.search(html)
-        if match:
-            title = " ".join(unescape(_TAG_RE.sub(" ", match.group(1))).split())
-            if title:
-                return title
-    return slug
+    """Resolve a book page's title.
+
+    Real zimit book pages have NO <h1> and a site-wide <title>; the book
+    title lives in ``<h2|h3 id="bookTitle">`` (sometimes present but
+    empty). Resolution order: #bookTitle text, first non-empty plain
+    <h2>, <h1>, <title> (skipped when it is the site-wide "Borden
+    Institute | U.S. Army Medical Center of Excellence" banner), and
+    finally the humanized slug — a page never yields the generic site
+    title.
+    """
+    match = _BOOK_TITLE_RE.search(html)
+    if match:
+        title = _clean(match.group(2))
+        if title:
+            return title
+    for match in _H2_RE.finditer(html):
+        title = _clean(match.group(1))
+        if title:
+            return title
+    match = _H1_RE.search(html)
+    if match:
+        title = _clean(match.group(1))
+        if title:
+            return title
+    match = _TITLE_RE.search(html)
+    if match:
+        title = _clean(match.group(1))
+        if title and not _SITE_TITLE_RE.match(title):
+            return title
+    return _humanize_slug(slug)
+
+
+def _humanize_slug(slug: str) -> str:
+    return " ".join(part.capitalize() for part in re.split(r"[-_\s]+", slug) if part)

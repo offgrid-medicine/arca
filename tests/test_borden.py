@@ -24,7 +24,7 @@ from zimscraperlib.zim.metadata import (
     TitleMetadata,
 )
 
-from compendium.borden import enumerate_books, extract_book_files
+from compendium.borden import _page_title, enumerate_books, extract_book_files
 from compendium.zim import _favicon_png
 
 ZIM_NAME = "medcoe.army.mil_en_borden_2026-12c.zim"
@@ -211,3 +211,52 @@ def test_extract_book_files_zero_extractable_returns_empty(tmp_path, caplog):
 
     assert written == []
     assert any("Ghost Ch 1.pdf" in record.message for record in caplog.records)
+
+
+# --- Book-page title resolution (real zimit pages have no <h1> and a ---
+# --- site-wide <title>; the title lives in <h2|h3 id="bookTitle">) -----
+
+SITE_TITLE = "Borden Institute | U.S. Army Medical Center of Excellence"
+
+
+def test_page_title_book_title_h2_wins_over_site_title():
+    html = (
+        f"<html><head><title>{SITE_TITLE}</title></head><body>"
+        '<h2 id="bookTitle">Prolonged <b>Care</b></h2>'
+        "<h2>Later Section</h2></body></html>"
+    )
+    assert _page_title(html, "borden-prolonged-care") == "Prolonged Care"
+
+
+def test_page_title_book_title_h3_entities_and_whitespace():
+    html = '<h3 id="bookTitle">Combat &amp; Operational\n   Behavioral   Health</h3>'
+    assert _page_title(html, "borden-tb-cobh") == "Combat & Operational Behavioral Health"
+
+
+def test_page_title_first_nonempty_plain_h2():
+    # The empty #bookTitle heading (and any other empty h2) is skipped;
+    # the first NON-EMPTY plain h2 supplies the title.
+    html = (
+        '<h2 id="bookTitle"></h2><h2>  </h2>'
+        "<h2>Combat Medic Specialist Fieldcraft</h2><h2>Later</h2>"
+    )
+    assert _page_title(html, "borden-combat-medic-field-craft") == (
+        "Combat Medic Specialist Fieldcraft"
+    )
+
+
+def test_page_title_h1_then_non_site_title():
+    assert _page_title("<h1>Real Title</h1>", "borden-x") == "Real Title"
+    assert (
+        _page_title("<title>Some Other Page</title>", "borden-x") == "Some Other Page"
+    )
+
+
+def test_page_title_site_title_and_missing_headings_fall_back_to_slug():
+    html = f"<html><head><title>{SITE_TITLE}</title></head><body><p>x</p></body></html>"
+    assert _page_title(html, "borden-8-information-for-authors") == (
+        "Borden 8 Information For Authors"
+    )
+    assert _page_title("<html><body>no headings</body></html>", "borden-laser") == (
+        "Borden Laser"
+    )
