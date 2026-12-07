@@ -2,8 +2,8 @@
     on hub pages and by the /content/ proxy injection into proxied kiwix
     pages, where it lands as the first child of <body> — a sibling of the
     ZIM content, never a wrapper. Both renderers pass the same context
-    keys: lang, t, active, university_enabled, toggle_url (only `active`
-    and `toggle_url` differ per surface).
+    keys: lang, t, active, university_enabled, people_enabled, toggle_url
+    (only `active` and `toggle_url` differ per surface).
 
     Fully self-contained: no external references (offline rule). Its styles
     live in the single #arca-topbar rule block in content.css — style.css
@@ -28,6 +28,8 @@
   <a href="/schools?lang={{ lang }}"{% if active == 'schools' %} class="active" aria-current="page"{% endif %}>{{ t('schools_nav') }}</a>
   <a href="/library?lang={{ lang }}"{% if active == 'library' %} class="active" aria-current="page"{% endif %}>{{ t('nav_library') }}</a>
   {% if university_enabled %}<a href="/learn/">{{ t('nav_university') }}</a>
+  {% endif %}
+  {% if people_enabled %}<a href="/admin/">{{ t('nav_administration') }}</a>
   {% endif %}
   <a href="/formulary?lang={{ lang }}"{% if active == 'formulary' %} class="active" aria-current="page"{% endif %}>{{ t('nav_formulary') }}</a>
 </nav>

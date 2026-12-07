@@ -20,6 +20,12 @@ card + nav entry (rendered only when enabled) and a ``/learn/`` 302 to
 Kolibri on the host the client is already talking to. The card is static
 markup with no upstream check, so a down Kolibri never breaks the hub.
 
+The optional Administration destination (``people_url``, identity pack)
+mirrors that pattern exactly: the arca-people service is a SEPARATE
+OIDC-fronted app on :8084 — the hub stays login-free forever — linked by
+a card + nav entry (rendered only when enabled) and an ``/admin/`` 302 to
+the people service on the request's host.
+
 kiwix cross-ZIM fulltext search is queried server-side at kiwix's
 ROOT-level ``/search`` endpoint (never proxied through ``/content/``).
 Contract verified live against the shipped kiwix-tools 3.8.2 build on
@@ -391,6 +397,18 @@ STRINGS: dict[str, dict[str, str]] = {
         "en": "Open the university",
         "es": "Abrir la universidad",
     },
+    "people_card_title": {"en": "Administration", "es": "Administración"},
+    "people_card_desc": {
+        "en": "Sign in to manage people, groups, and notifications "
+        "— for site administrators.",
+        "es": "Inicie sesión para administrar personas, grupos y "
+        "notificaciones — para administradores del sitio.",
+    },
+    "people_card_link": {
+        "en": "Open the admin console",
+        "es": "Abrir la consola de administración",
+    },
+    "nav_administration": {"en": "Administration", "es": "Administración"},
     "library_down_heading": {
         "en": "The library server is not responding",
         "es": "El servidor de la biblioteca no responde",
@@ -880,6 +898,7 @@ def create_app(
     curriculum_path: Path | None = None,
     kiwix_transport: httpx.AsyncBaseTransport | httpx.BaseTransport | None = None,
     university_url: str | None = None,
+    people_url: str | None = None,
 ) -> FastAPI:
     app = FastAPI(title="compendium-hub")
     db_path = Path(db_path)
@@ -895,6 +914,13 @@ def create_app(
     # — clients never see the loopback origin.
     university_url = university_url.rstrip("/") if university_url else None
     university_parts = urlsplit(university_url) if university_url else None
+    # people_url enables the Administration destination (the separate
+    # arca-people OIDC service on :8084, identity pack). It is the
+    # server-side upstream the appliance runs (loopback); /admin/
+    # redirects clients to its scheme+port on the REQUEST's host, exactly
+    # like /learn/ — the hub itself never calls it and stays login-free.
+    people_url = people_url.rstrip("/") if people_url else None
+    people_parts = urlsplit(people_url) if people_url else None
     # Library links go only to ZIMs actually present; with no set provided
     # (e.g. --zims-dir not given) no kiwix links are rendered at all.
     zim_names = list(zim_names or [])
@@ -976,6 +1002,7 @@ def create_app(
             "toggle_url": topbar_toggle_url(request, lang),
             "active": active_section,
             "university_enabled": university_url is not None,
+            "people_enabled": people_url is not None,
             "sources": sources,
             "built_at": meta.get("built_at", "unknown"),
             "disclaimer_version": DISCLAIMER_VERSION,
@@ -1184,6 +1211,26 @@ def create_app(
         )
         return RedirectResponse(target, status_code=302)
 
+    @app.get("/admin/")
+    def people_redirect(request: Request):
+        """Send the client to arca-people on the appliance's LAN address.
+
+        The people service binds the appliance LAN (identity pack, port
+        8084), so the redirect reuses the scheme+port of the configured
+        upstream on the HOST the client is already talking to — mirroring
+        /learn/. Disabled (no --people-url) is a plain 404, and the hub
+        itself never proxies or logs in: the library stays open.
+        """
+        if people_parts is None:
+            return Response(status_code=404)
+        host = request.url.hostname or people_parts.hostname or "127.0.0.1"
+        target = "{}://{}:{}/".format(
+            people_parts.scheme or "http",
+            host,
+            people_parts.port or 8084,
+        )
+        return RedirectResponse(target, status_code=302)
+
     @app.get("/formulary", response_class=HTMLResponse)
     def formulary(request: Request, q: str = "", lang: str = "en"):
         lang = _clamp_lang(lang)
@@ -1324,6 +1371,7 @@ def create_app(
                 t=lambda key: STRINGS[key][lang],
                 active=None,
                 university_enabled=university_url is not None,
+                people_enabled=people_url is not None,
                 toggle_url=topbar_toggle_url(request, lang),
             )
             + injected_styles

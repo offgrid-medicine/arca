@@ -1266,6 +1266,7 @@ DEV_ENV_VARS = (
     "ARCA_KIWIX_URL",
     "ARCA_CURRICULUM",
     "ARCA_UNIVERSITY_URL",
+    "ARCA_PEOPLE_URL",
 )
 
 
@@ -2579,3 +2580,154 @@ def test_dev_factory_builds_university_from_env(monkeypatch, db_path):
     page = TestClient(dev.app).get("/", params={"lang": "en"})
     assert page.status_code == 200
     assert 'class="card university-card"' in page.text
+
+
+# --- People administration: card + nav + /admin/ (identity pack, Task 4) --------
+#
+# The arca-people admin service is a SEPARATE OIDC-fronted app on :8084; the
+# hub stays login-free (Global Constraints: the library stays open). The hub
+# only gains a card + nav entry, gated on --people-url exactly like the
+# University card, and a /admin/ redirect that sends clients to the people
+# service on the host they are already talking to — never a loopback origin
+# in client-facing markup. Enablement on the appliance follows the identity
+# installer's /etc/arca/identity-enabled marker via the hub unit's optional
+# EnvironmentFile (tests/test_image_layout.py pins the unit side).
+
+PEOPLE_URL = "http://127.0.0.1:8084"
+
+
+@pytest.fixture
+def people_client(db_path):
+    return TestClient(
+        create_app(
+            db_path,
+            kiwix_base_url="http://localhost:8080",
+            zim_names=WIKIPEDIA_ZIMS,
+            people_url=PEOPLE_URL,
+        )
+    )
+
+
+def test_people_card_renders_bilingual_with_tokens(people_client):
+    en = people_client.get("/", params={"lang": "en"})
+    assert en.status_code == 200
+    # Same card idiom as the university card: token-styled classes, a
+    # same-origin /admin/ link (never the loopback upstream URL).
+    assert 'class="card admin-card"' in en.text
+    assert "Administration" in en.text
+    assert 'href="/admin/"' in en.text
+    assert PEOPLE_URL not in en.text
+
+    es = people_client.get("/", params={"lang": "es"})
+    assert es.status_code == 200
+    assert 'class="card admin-card"' in es.text
+    assert "Administración" in es.text
+    assert 'href="/admin/"' in es.text
+
+
+def test_people_nav_entry_when_enabled(people_client):
+    nav = nav_of(people_client.get("/", params={"lang": "en"}).text)
+    assert 'href="/admin/"' in nav
+    assert "Administration" in nav
+    es_nav = nav_of(people_client.get("/", params={"lang": "es"}).text)
+    assert 'href="/admin/"' in es_nav
+    assert "Administración" in es_nav
+
+
+def test_people_card_absent_when_not_enabled(client):
+    # Default create_app (no --people-url): no card, no nav entry, and
+    # /admin/ is a plain 404 — an appliance without the identity pack is
+    # unchanged.
+    page = client.get("/", params={"lang": "en"})
+    assert page.status_code == 200
+    assert "/admin/" not in page.text
+    assert "Administration" not in page.text
+    assert "/admin/" not in nav_of(page.text)
+    missing = client.get("/admin/", follow_redirects=False)
+    assert missing.status_code == 404
+
+
+def test_admin_redirects_to_people_on_the_request_host(people_client):
+    # arca-people binds the appliance LAN, so the redirect target is the
+    # host the client is already talking to, on the people port — never
+    # the server-side loopback upstream.
+    response = people_client.get(
+        "/admin/",
+        headers={"host": "arca-appliance.local"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 302
+    assert response.headers["location"] == "http://arca-appliance.local:8084/"
+
+
+def test_admin_redirect_uses_the_configured_port(db_path):
+    app = create_app(db_path, people_url="http://127.0.0.1:9999")
+    response = TestClient(app).get(
+        "/admin/",
+        headers={"host": "appliance.lan"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 302
+    assert response.headers["location"] == "http://appliance.lan:9999/"
+
+
+def test_library_stays_open_with_the_people_card_enabled(people_client):
+    # Review Focus (binding): the people destination is an optional add-on —
+    # every library page answers 200 directly, never a redirect to any
+    # login, with the card enabled.
+    for route in ("/", "/library", "/search", "/schools", "/formulary"):
+        for lang in ("en", "es"):
+            response = people_client.get(
+                route, params={"lang": lang}, follow_redirects=False
+            )
+            assert response.status_code == 200, (route, lang)
+
+
+def test_people_url_flag_enables_the_card(monkeypatch, db_path, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    calls = run_main(
+        monkeypatch,
+        ["compendium.web", "--db", str(db_path), "--people-url"],
+    )
+    client = TestClient(calls["app"])
+    page = client.get("/", params={"lang": "en"})
+    assert page.status_code == 200
+    assert 'class="card admin-card"' in page.text
+    redirect = client.get(
+        "/admin/", headers={"host": "appliance.lan"}, follow_redirects=False
+    )
+    assert redirect.headers["location"] == "http://appliance.lan:8084/"
+
+
+def test_people_url_flag_accepts_an_explicit_url(monkeypatch, db_path, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    run_main(
+        monkeypatch,
+        [
+            "compendium.web",
+            "--db",
+            str(db_path),
+            "--people-url",
+            "http://127.0.0.1:9999",
+        ],
+    )
+
+
+def test_reload_flag_exports_people_url(monkeypatch, db_path, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    run_main(
+        monkeypatch,
+        ["compendium.web", "--db", str(db_path), "--reload", "--people-url"],
+    )
+    assert os.environ["ARCA_PEOPLE_URL"] == "http://127.0.0.1:8084"
+
+
+def test_dev_factory_builds_people_from_env(monkeypatch, db_path):
+    dev = load_dev_module(
+        monkeypatch,
+        ARCA_DB=str(db_path),
+        ARCA_PEOPLE_URL="http://127.0.0.1:8084",
+    )
+    page = TestClient(dev.app).get("/", params={"lang": "en"})
+    assert page.status_code == 200
+    assert 'class="card admin-card"' in page.text

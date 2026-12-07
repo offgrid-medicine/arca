@@ -52,6 +52,18 @@ def main() -> None:
         "pack.",
     )
     parser.add_argument(
+        "--people-url",
+        nargs="?",
+        const="http://127.0.0.1:8084",
+        default=None,
+        help="enable the Administration destination (arca-people, identity "
+        "pack): a bare flag uses the default upstream "
+        "http://127.0.0.1:8084, a value overrides it. The hub renders the "
+        "Administration card and nav entry, and /admin/ redirects clients "
+        "to the people service on the appliance host at that URL's port. "
+        "Omit on appliances without the identity pack.",
+    )
+    parser.add_argument(
         "--reload",
         action="store_true",
         help="live-reload dev server: uvicorn watches the web package "
@@ -78,6 +90,8 @@ def main() -> None:
             os.environ["ARCA_CURRICULUM"] = str(curriculum_path)
         if args.university_url:
             os.environ["ARCA_UNIVERSITY_URL"] = args.university_url
+        if args.people_url:
+            os.environ["ARCA_PEOPLE_URL"] = args.people_url
         uvicorn.run(
             "compendium.web.dev:app",
             host=args.host,
@@ -98,6 +112,7 @@ def main() -> None:
         zim_meta=zim_meta,
         curriculum_path=curriculum_path,
         university_url=args.university_url,
+        people_url=args.people_url,
     )
     uvicorn.run(app, host=args.host, port=args.port)
 

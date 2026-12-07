@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>{{ t('people_heading') }}</h2>
+<p>{{ t('people_intro') }}</p>
+<p><a class="button" href="/persons/new?lang={{ lang }}">{{ t('new_person') }}</a></p>
+<section class="person-list">
+  <table>
+    <thead>
+      <tr>
+        <th>{{ t('column_displayname') }}</th>
+        <th>{{ t('column_name') }}</th>
+        <th>{{ t('column_email') }}</th>
+        <th>{{ t('column_groups') }}</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for person in persons %}
+      <tr>
+        <td>{{ person.displayname }}</td>
+        <td>{{ person.name }}</td>
+        <td>{{ person.email }}</td>
+        <td>{{ person.groups | join(', ') }}</td>
+        <td><a href="/persons/{{ person.name }}?lang={{ lang }}">{{ t('edit_person') }}</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

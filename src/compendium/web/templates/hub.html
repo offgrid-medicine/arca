@@ -44,6 +44,20 @@
   </div>
 </section>
 {% endif %}
+{% if people_enabled %}
+<section class="administration">
+  <h2>{{ t('people_card_title') }}</h2>
+  <div class="card-grid">
+    <section class="card admin-card">
+      <h3>{{ t('people_card_title') }}</h3>
+      <p>{{ t('people_card_desc') }}</p>
+      <ul class="card-links">
+        <li><a href="/admin/">{{ t('people_card_link') }}</a></li>
+      </ul>
+    </section>
+  </div>
+</section>
+{% endif %}
 <section class="tools-row">
   <h2>{{ t('tools_heading') }}</h2>
   <ul>
