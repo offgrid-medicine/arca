@@ -1208,6 +1208,10 @@ Deployed appliances shed retired ZIMs through the update applier's GC
   is staged into `zims/.gc/`, the kiwix catalog is regenerated, and the
   smoke check reruns — with the same rollback discipline as an apply:
   any failure restores the `.gc/` files and the previous catalog.
+  GC collects only ZIMs that were seeded into `managed` while they were
+  still shipped: the pre-wave Borden monolith predates seeding on
+  appliances deployed before this wave, so there it is removed manually
+  (as the validated flow below did) or by re-provisioning.
 - Only after smoke passes is `.gc/` deleted and `managed` rewritten to
   the surviving set.
 - **A file NOT in `managed` is never touched**, whatever its name, and
