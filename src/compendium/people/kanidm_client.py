@@ -25,6 +25,7 @@ add/remove v1 calls, and the update-intent response shape.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
@@ -48,6 +49,8 @@ class PeopleDirectory(DirectoryClient, Protocol):
     def set_membership(self, group: str, person: str, member: bool) -> None: ...
 
     def person_in_group(self, person: str, group: str) -> bool: ...
+
+    def person_is_active(self, person: str) -> bool: ...
 
     def reset_credential_link(self, person: str, ttl_seconds: int = 3600) -> str: ...
 
@@ -165,6 +168,35 @@ class KanidmDirectory:
             return False
         attrs = payload.get("attrs", payload)
         return person in {str(value) for value in attrs.get("member", [])}
+
+    def person_is_active(self, person: str) -> bool:
+        """Account validity gate for require_admin. FAILS CLOSED: any
+        directory error, missing record, or unparseable validity window
+        denies (an uncertain account is never allowed).
+
+        T7 LIVE VERIFY: pin the attribute Kanidm exposes for account
+        expiry on the pinned 1.12.2 build (candidate: `account_expire`,
+        an RFC3339 timestamp; absent/null = never expires).
+        """
+        try:
+            payload = self._request("GET", f"/v1/person/{person}")
+        except KanidmError:
+            return False
+        if not isinstance(payload, dict):
+            return False
+        attrs = payload.get("attrs", payload)
+        expire = attrs.get("account_expire")
+        if not expire:
+            return True
+        stamp = expire[0] if isinstance(expire, list) else expire
+        try:
+            # fromisoformat parses a trailing "Z" natively (3.11+).
+            parsed = datetime.fromisoformat(str(stamp))
+        except ValueError:
+            return False
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=UTC)
+        return parsed > datetime.now(UTC)
 
     # --- directory writes -------------------------------------------------
 

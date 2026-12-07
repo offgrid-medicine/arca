@@ -30,6 +30,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import time
 from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode
@@ -52,7 +53,7 @@ from compendium.people.oidc import (
     pkce_pair,
     validate_id_token,
 )
-from compendium.people.qr import qr_svg
+from compendium.people.qr import QrCapacityError, qr_svg
 
 log = logging.getLogger("compendium.people")
 
@@ -65,6 +66,12 @@ ADMIN_GROUP = "admins"
 
 SESSION_COOKIE = "arca_people_session"
 PENDING_COOKIE = "arca_people_oidc"
+
+#: Absolute lifetime of an admin session: the cookie payload carries an
+#: `exp` claim (unix seconds) minted at login; require_admin refuses
+#: expired and exp-less sessions outright — a stolen cookie (the service
+#: speaks http on the LAN) is replayable for hours, never indefinitely.
+SESSION_MAX_AGE_SECONDS = 12 * 60 * 60  # 12 hours
 
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
 
@@ -168,6 +175,17 @@ STRINGS: dict[str, dict[str, str]] = {
         "es": "No se pudo guardar el canal de notificación — consulte el "
         "registro del servidor.",
     },
+    "note_no_channels": {
+        "en": "No notification channels captured — the email and phone "
+        "were both empty.",
+        "es": "No se capturaron canales de notificación: el correo y el "
+        "teléfono estaban vacíos.",
+    },
+    "qr_unavailable": {
+        "en": "This link is too long for a QR code — copy it manually.",
+        "es": "Este enlace es demasiado largo para un código QR — "
+        "cópielo manualmente.",
+    },
     "back_to_people": {"en": "All people", "es": "Todas las personas"},
 }
 
@@ -201,6 +219,8 @@ def create_app(
     templates_dir: Path | str | None = None,
     session_secret: bytes | None = None,
     admin_group: str = ADMIN_GROUP,
+    session_max_age_seconds: int = SESSION_MAX_AGE_SECONDS,
+    check_account_valid: bool = True,
 ) -> FastAPI:
     app = FastAPI(title="arca-people")
     package_dir = Path(__file__).parent
@@ -251,12 +271,28 @@ def create_app(
         )
         return response
 
+    def session_expired(session: dict) -> bool:
+        """Absolute expiry, checked on every request. A session without
+        a well-formed `exp` is treated as expired (fail closed)."""
+        exp = session.get("exp")
+        return not isinstance(exp, (int, float)) or exp <= time.time()
+
     async def require_admin(request: Request) -> str:
         """The gate every admin route sits behind (Review Focus 3)."""
         session = signer.loads(request.cookies.get(SESSION_COOKIE))
+        if session is not None and session_expired(session):
+            session = None
+            expired = True
+        else:
+            expired = False
         if session is None:
             if request.method in ("GET", "HEAD"):
-                raise LoginRequired(login_redirect(request))
+                redirect = login_redirect(request)
+                if expired:
+                    # Explicitly clear the dead cookie so the browser does
+                    # not keep replaying it until its own expiry.
+                    redirect.delete_cookie(SESSION_COOKIE, path="/")
+                raise LoginRequired(redirect)
             raise HTTPException(status_code=401, detail="authentication required")
         user = session.get("user")
         if not user or not kanidm.person_in_group(user, admin_group):
@@ -264,6 +300,19 @@ def create_app(
                 "arca-people: %r is not in the %r group — refusing %s %s",
                 user,
                 admin_group,
+                request.method,
+                request.url.path,
+            )
+            raise Forbidden()
+        if (
+            check_account_valid
+            and hasattr(kanidm, "person_is_active")
+            and not kanidm.person_is_active(user)
+        ):
+            log.warning(
+                "arca-people: %r is no longer an active account — "
+                "refusing %s %s",
+                user,
                 request.method,
                 request.url.path,
             )
@@ -319,9 +368,11 @@ def create_app(
 
     def capture_channel(person_id: str, email: str, phone: str) -> str:
         """Persist notify channels if a writer is wired; the person save
-        NEVER fails because of the channel write."""
+        NEVER fails because of the channel write. States: "saved",
+        "absent" (channels given, no notify pack), "error" (writer raised),
+        "none" (nothing to capture — the writer is NOT called)."""
         if not email and not phone:
-            return "absent" if channel_writer is None else "saved"
+            return "none"
         if channel_writer is None:
             return "absent"
         try:
@@ -332,7 +383,7 @@ def create_app(
         return "saved"
 
     def saved_url(name: str, channel: str) -> str:
-        suffix = "&channel=error" if channel == "error" else ""
+        suffix = "" if channel == "saved" else f"&channel={channel}"
         return f"/persons/{name}?saved=1{suffix}"
 
     # --- OIDC routes (public: they ARE the login) -------------------------
@@ -346,16 +397,16 @@ def create_app(
         lang = _clamp_lang(request.query_params.get("lang", "en"))
         pending = signer.loads(request.cookies.get(PENDING_COOKIE))
         if pending is None or not code or state != pending.get("state"):
-            return _oidc_failure(request, lang)
+            return _oidc_failure(request, lang, "state mismatch or stale login")
         try:
             tokens = await exchange_code(oidc_config, code, pending["verifier"])
             jwks = await fetch_jwks(oidc_config)
             claims = validate_id_token(oidc_config, tokens["id_token"], jwks)
         except (OidcError, KeyError):
-            return _oidc_failure(request, lang)
+            return _oidc_failure(request, lang, "token exchange or verification failed")
         user = claims.get("preferred_username") or claims.get("sub")
         if not user:
-            return _oidc_failure(request, lang)
+            return _oidc_failure(request, lang, "token carried no username")
         if not kanidm.person_in_group(user, admin_group):
             log.warning(
                 "arca-people: %r signed in but is not in the %r group",
@@ -365,7 +416,9 @@ def create_app(
         response = RedirectResponse("/", status_code=302)
         response.set_cookie(
             SESSION_COOKIE,
-            signer.dumps({"user": user}),
+            signer.dumps(
+                {"user": user, "exp": int(time.time()) + session_max_age_seconds}
+            ),
             httponly=True,
             samesite="lax",
             path="/",
@@ -373,8 +426,12 @@ def create_app(
         response.delete_cookie(PENDING_COOKIE, path="/")
         return response
 
-    def _oidc_failure(request: Request, lang: str) -> HTMLResponse:
-        log.warning("arca-people: OIDC callback failed (%s)", request.url)
+    def _oidc_failure(request: Request, lang: str, reason: str) -> HTMLResponse:
+        # Log the path and failure class only: the full callback URL
+        # carries the one-time `code` and `state` — secrets in logs.
+        log.warning(
+            "arca-people: OIDC callback failed: %s (%s)", reason, request.url.path
+        )
         return templates.TemplateResponse(
             request,
             "oidc_error.html",
@@ -476,6 +533,8 @@ def create_app(
         if saved:
             if channel == "error":
                 note = STRINGS["note_channel_error"][lang]
+            elif channel == "none":
+                note = STRINGS["note_no_channels"][lang]
             elif channel_writer is None:
                 note = STRINGS["note_notify_absent"][lang]
             else:
@@ -534,6 +593,16 @@ def create_app(
         if _get_person(name) is None:
             return _person_missing(request, lang)
         link = kanidm.reset_credential_link(name)
+        try:
+            svg = qr_svg(link)
+        except QrCapacityError:
+            # The link exceeds the largest symbol; the flow must not break
+            # — the link renders as text with a plain-language note.
+            log.warning(
+                "arca-people: reset link for %r is too long for a QR code",
+                name,
+            )
+            svg = None
         return templates.TemplateResponse(
             request,
             "reset.html",
@@ -541,7 +610,7 @@ def create_app(
                 **base_context(request, lang),
                 "person_name": name,
                 "reset_link": link,
-                "qr_svg": qr_svg(link),
+                "qr_svg": svg,
             },
         )
 

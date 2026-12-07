@@ -38,7 +38,7 @@ from compendium.identity import PersonState
 from compendium.people import __main__ as people_main
 from compendium.people import qr
 from compendium.people.app import STRINGS, create_app
-from compendium.people.kanidm_client import KanidmDirectory
+from compendium.people.kanidm_client import KanidmDirectory, KanidmError
 from compendium.people.oidc import OidcConfig, SessionSigner
 
 ISSUER = "https://idm.example.com"
@@ -387,6 +387,7 @@ class FakeDirectory:
         self.persons = dict(persons or {})
         self.groups = {name: set(members) for name, members in (groups or {}).items()}
         self.calls = []
+        self.locked = set()
 
     def list_persons(self):
         self.calls.append(("list_persons",))
@@ -432,6 +433,10 @@ class FakeDirectory:
     def person_in_group(self, person, group):
         self.calls.append(("person_in_group", person, group))
         return person in self.groups.get(group, set())
+
+    def person_is_active(self, person):
+        self.calls.append(("person_is_active", person))
+        return person not in self.locked
 
     def reset_credential_link(self, person, ttl_seconds=3600):
         self.calls.append(("reset_credential_link", person, ttl_seconds))
@@ -544,12 +549,13 @@ def oidc_config(oidc_stub):
     return oidc_stub.config
 
 
-def build_app(fake_dir, oidc_config, channel_writer=None):
+def build_app(fake_dir, oidc_config, channel_writer=None, **kwargs):
     return create_app(
         kanidm=fake_dir,
         oidc_config=oidc_config,
         channel_writer=channel_writer,
         session_secret=SESSION_SECRET,
+        **kwargs,
     )
 
 
@@ -699,7 +705,9 @@ def test_successful_callback_sets_a_signed_httponly_session_cookie(
     cookie = admin_client.cookies.get("arca_people_session")
     assert cookie, "callback must set the session cookie"
     signer = SessionSigner(SESSION_SECRET)
-    assert signer.loads(cookie) == {"user": "admin-person"}
+    payload = signer.loads(cookie)
+    assert payload["user"] == "admin-person"
+    assert payload["exp"] > int(time.time()), "a fresh session must carry a future exp"
 
 
 def test_authorize_redirect_uses_pkce_s256(admin_client):
@@ -811,7 +819,8 @@ def test_create_person_calls_the_directory(admin_client, fake_dir):
         follow_redirects=False,
     )
     assert response.status_code == 302
-    assert response.headers["location"] == "/persons/bob?saved=1"
+    # An email was given but no notify pack is installed: the page says so.
+    assert response.headers["location"] == "/persons/bob?saved=1&channel=absent"
     assert ("create_person", "bob", "Bob B", "bob@example.com") in fake_dir.calls
 
 
@@ -1118,3 +1127,175 @@ def test_kanidm_client_apply_person_updates_attrs_and_adds_groups_only():
         "attrs": {"displayname": ["Alice Smith"], "mail": ["alice@hospital.lan"]}
     }
     assert [r.method for r in requests[1:]] == ["GET", "POST"]
+
+
+# --- Fix round 1: session expiry, account validity, fail-closed paths -------
+
+
+def mint_session(user="admin-person", exp=None):
+    signer = SessionSigner(SESSION_SECRET)
+    payload = {"user": user}
+    if exp is not None:
+        payload["exp"] = exp
+    return signer.dumps(payload)
+
+
+def test_expired_session_is_refused_and_the_cookie_cleared(fake_dir, oidc_config):
+    client = TestClient(build_app(fake_dir, oidc_config))
+    client.get(
+        "/", cookies={"arca_people_session": mint_session(exp=int(time.time()) - 10)},
+        follow_redirects=False,
+    )
+    response = client.get("/", follow_redirects=False)
+    assert response.status_code == 302
+    assert response.headers["location"].startswith(AUTHORIZE_PREFIX)
+    assert client.cookies.get("arca_people_session") is None, (
+        "the dead cookie must be explicitly cleared, not replayed"
+    )
+
+
+def test_session_without_exp_is_refused_fail_closed(fake_dir, oidc_config):
+    # A payload minted by an older signer shape (no exp) must not authenticate.
+    client = TestClient(build_app(fake_dir, oidc_config))
+    response = client.get(
+        "/", cookies={"arca_people_session": mint_session()}, follow_redirects=False
+    )
+    assert response.status_code == 302
+    assert response.headers["location"].startswith(AUTHORIZE_PREFIX)
+
+
+def test_session_expiry_uses_the_configured_max_age(fake_dir, oidc_config):
+    client = TestClient(
+        build_app(fake_dir, oidc_config, session_max_age_seconds=-1)
+    )
+    login(client)  # the callback mints a session already past its exp
+    response = client.get("/", follow_redirects=False)
+    assert response.status_code == 302
+    assert client.cookies.get("arca_people_session") is None
+
+
+def test_fresh_session_still_authenticates(admin_client):
+    login(admin_client)
+    page = admin_client.get("/")
+    assert page.status_code == 200
+    assert "Alice A" in page.text
+
+
+def test_locked_account_is_refused_even_with_a_valid_session(
+    fake_dir, oidc_config
+):
+    client = TestClient(build_app(fake_dir, oidc_config))
+    login(client)
+    fake_dir.locked.add("admin-person")  # the account is locked mid-session
+    response = client.get("/", follow_redirects=False)
+    assert response.status_code == 403
+    assert "Not authorized" in response.text
+    assert ("person_is_active", "admin-person") in fake_dir.calls
+
+
+def test_account_validity_check_can_be_disabled(fake_dir, oidc_config):
+    client = TestClient(build_app(fake_dir, oidc_config, check_account_valid=False))
+    login(client)
+    fake_dir.locked.add("admin-person")
+    assert client.get("/").status_code == 200
+
+
+def test_directory_outage_mid_session_is_a_fail_closed_503(
+    fake_dir, oidc_config
+):
+    client = TestClient(build_app(fake_dir, oidc_config))
+    login(client)
+
+    def down():
+        raise KanidmError("kanidm did not answer")
+
+    fake_dir.list_persons = down
+    response = client.get("/")
+    assert response.status_code == 503
+    assert "not answering" in response.text
+
+
+def test_reset_page_survives_a_qr_capacity_overflow(admin_client, fake_dir):
+    login(admin_client)
+    fake_dir.calls.clear()
+    # An over-long reset link (beyond even a v10-L symbol): the page must
+    # still render the link as text with a plain note — never a 500.
+    fake_dir.reset_credential_link = lambda person, ttl_seconds=3600: (
+        "https://idm.example.com/ui/reset?token=" + "z" * 300
+    )
+    page = admin_client.get("/persons/alice/reset")
+    assert page.status_code == 200
+    assert "too long for a QR code" in page.text
+    assert "https://idm.example.com/ui/reset?token=" + "z" * 300 in page.text
+    assert "<svg" not in page.text
+
+
+def test_save_without_channels_says_so_and_skips_the_writer(
+    fake_dir, oidc_config
+):
+    written = []
+    client = TestClient(
+        build_app(
+            fake_dir, oidc_config,
+            channel_writer=lambda *args: written.append(args),
+        )
+    )
+    login(client)
+    response = client.post(
+        "/persons/alice",
+        data={"displayname": "Alice A", "email": "", "phone": ""},
+        follow_redirects=False,
+    )
+    assert response.status_code == 302
+    assert response.headers["location"] == "/persons/alice?saved=1&channel=none"
+    assert written == [], "the writer must not be called with nothing to capture"
+    page = client.get("/persons/alice?saved=1&channel=none")
+    assert "No notification channels captured" in page.text
+    page_es = client.get("/persons/alice?saved=1&channel=none&lang=es")
+    assert "No se capturaron canales de notificación" in page_es.text
+
+
+def test_oidc_failure_log_does_not_leak_the_code_and_state(fake_dir, caplog):
+    import logging as _logging
+
+    stub = OidcStub(token_payload={"error": "invalid_grant"}, token_status=400)
+    client = TestClient(build_app(fake_dir, stub.config))
+    start_login(client)
+    with caplog.at_level(_logging.WARNING, logger="compendium.people"):
+        state = parse_qs(
+            urlsplit(client.get("/auth/login", follow_redirects=False)
+                     .headers["location"]).query
+        )["state"][0]
+        client.get(f"/auth/callback?code=secret-code&state={state}")
+    messages = "\n".join(record.getMessage() for record in caplog.records)
+    assert "secret-code" not in messages
+    assert state not in messages
+    assert "/auth/callback" in messages
+
+
+def test_kanidm_client_person_is_active_past_expiry_is_inactive():
+    transport, _ = kanidm_stub({
+        ("GET", "/v1/person/alice"): (200, {
+            "attrs": {"account_expire": ["2020-01-01T00:00:00Z"]}
+        }),
+    })
+    assert make_kanidm(transport).person_is_active("alice") is False
+
+
+def test_kanidm_client_person_is_active_future_or_absent_expiry_is_active():
+    transport, _ = kanidm_stub({
+        ("GET", "/v1/person/alice"): (200, {
+            "attrs": {"account_expire": ["2999-01-01T00:00:00Z"]}
+        }),
+        ("GET", "/v1/person/bob"): (200, {"attrs": {}}),
+    })
+    client = make_kanidm(transport)
+    assert client.person_is_active("alice") is True
+    assert client.person_is_active("bob") is True
+
+
+def test_kanidm_client_person_is_active_fails_closed_on_directory_errors():
+    # A 404/500 from the directory (undefined stub paths) must deny, never
+    # allow: an uncertain account is refused.
+    transport, _ = kanidm_stub({})
+    assert make_kanidm(transport).person_is_active("alice") is False
