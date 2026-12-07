@@ -260,7 +260,14 @@ else
     # service is active AND that the device is provisioned (an
     # unprovisioned device serves the first-run setup wizard instead —
     # whose page would not carry the auth flow marker).
-    if kolibri_page="$(curl -fsSL --max-time 20 "${KOLIBRI_BASE}/")" &&
+    #
+    # A BARE appliance (a supported shape) enables the university pack flag
+    # but ships no Kolibri service at all — the port refuses connections.
+    # Same posture as the borden/ocw guards above: skip with a note, never
+    # fail. A reachable-but-broken Kolibri still fails the check below.
+    if ! curl -s -o /dev/null --max-time 10 "${KOLIBRI_BASE}/"; then
+        echo "skip  kolibri checks — :${KOLIBRI_PORT} unreachable (bare appliance ships no university service)"
+    elif kolibri_page="$(curl -fsSL --max-time 20 "${KOLIBRI_BASE}/")" &&
         grep -qi 'kolibri' <<<"${kolibri_page}" &&
         grep -q '/auth/' <<<"${kolibri_page}"; then
         echo "ok    kolibri answers on :${KOLIBRI_PORT} (login page, no default credentials)"

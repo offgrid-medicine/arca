@@ -11,6 +11,8 @@ list means the declaration is valid.
 Every schema violation raises :class:`PackError`.
 """
 
+import argparse
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -231,3 +233,43 @@ def _load_yaml(path: Path, kind: str) -> dict:
     if not isinstance(data, dict):
         raise PackError(f"{kind} file {path} must contain a mapping")
     return data
+
+
+def load_packs(packs_dir: Path) -> dict[str, Pack]:
+    """Load every ``packs/<name>/pack.yaml`` under a packs directory."""
+    return {
+        pack.name: pack
+        for pack in (load_pack(p) for p in sorted(Path(packs_dir).glob("*/pack.yaml")))
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI: ``python -m compendium.packs validate <appliance.yaml> <packs-dir>``.
+
+    Prints every refusal to stderr and returns 1 when the appliance does
+    not validate (0 = valid). image/build-vm.sh's preflight refuses to
+    build on a non-zero exit.
+    """
+    parser = argparse.ArgumentParser(prog="compendium.packs")
+    subcommands = parser.add_subparsers(dest="command", required=True)
+    validate_cmd = subcommands.add_parser(
+        "validate", help="validate an appliance declaration against a packs directory"
+    )
+    validate_cmd.add_argument("appliance", type=Path)
+    validate_cmd.add_argument("packs_dir", type=Path)
+    args = parser.parse_args(argv)
+
+    try:
+        appliance = load_appliance(args.appliance)
+        packs = load_packs(args.packs_dir)
+    except PackError as exc:
+        print(f"validation failed: {exc}", file=sys.stderr)
+        return 1
+    refusals = validate_appliance(appliance, packs)
+    for refusal in refusals:
+        print(f"refusal: {refusal}", file=sys.stderr)
+    return 1 if refusals else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

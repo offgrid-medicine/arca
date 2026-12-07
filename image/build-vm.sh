@@ -88,7 +88,7 @@ VM_DISK_SIZE="60G"
 
 preflight() {
     local missing=0
-    for tool in qemu-system-x86_64 qemu-img genisoimage ssh-keygen curl sha256sum sed; do
+    for tool in qemu-system-x86_64 qemu-img genisoimage ssh-keygen curl sha256sum sed numfmt uv; do
         if ! command -v "${tool}" >/dev/null 2>&1; then
             echo "preflight: missing required tool: ${tool}" >&2
             missing=1
@@ -100,6 +100,14 @@ preflight() {
         missing=1
     fi
     if ((missing > 0)); then
+        exit 1
+    fi
+    # Refuse to build an appliance whose pack declarations do not validate
+    # (unknown pack, port conflict, hardware floor overrun, bare shape vs a
+    # content pack) — the same validator the tests run, against the repo's
+    # appliance.yaml + packs/.
+    if ! (cd "${REPO_ROOT}" && uv run python -m compendium.packs validate appliance.yaml packs/); then
+        echo "preflight: appliance.yaml / packs validation failed — refusing to build" >&2
         exit 1
     fi
     mkdir -p "${VM_DIR}" "${SEED_DIR}"
@@ -138,7 +146,11 @@ create_overlay() {
         # (fresh first-boot import), stop the VM and delete data/vm/.
         local current
         current="$(qemu-img info --output=json "${VM_DISK}" | sed -n 's/.*"virtual-size": \([0-9]*\).*/\1/p')"
-        if [[ -n "${current}" ]] && ((current < $(numfmt --from=iec "${VM_DISK_SIZE}"))); then
+        if [[ -z "${current}" ]]; then
+            # Fail open (refusing would break existing workflows) but LOUD:
+            # an undersized overlay reused silently would bite at import.
+            echo "WARNING: could not determine the existing overlay's virtual size — reusing ${VM_DISK} as-is; it may be smaller than ${VM_DISK_SIZE}. Delete data/vm/ for a clean rebuild if unsure." >&2
+        elif ((current < $(numfmt --from=iec "${VM_DISK_SIZE}"))); then
             qemu-img resize "${VM_DISK}" "${VM_DISK_SIZE}" >/dev/null
             echo "grew existing VM disk: ${VM_DISK} -> ${VM_DISK_SIZE} (guest rootfs grows on next boot)"
         else

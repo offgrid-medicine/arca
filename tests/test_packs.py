@@ -7,6 +7,7 @@ from compendium.packs import (
     PackError,
     load_appliance,
     load_pack,
+    main,
     validate_appliance,
 )
 
@@ -164,3 +165,26 @@ def test_invalid_appliance_shape_raises_pack_error(tmp_path):
     path.write_text("packs: []\nram_gb: 4\nstorage_gb: 40\nshape: slim\n")
     with pytest.raises(PackError):
         load_appliance(path)
+
+
+def test_validate_cli_accepts_the_real_repo_declaration(capsys):
+    # The same check image/build-vm.sh's preflight runs before building.
+    assert main(["validate", str(APPLIANCE_YAML), str(REPO_ROOT / "packs")]) == 0
+    assert capsys.readouterr().err == ""
+
+
+def test_validate_cli_prints_refusals_and_fails(tmp_path, capsys):
+    appliance = tmp_path / "appliance.yaml"
+    appliance.write_text("packs: [ghost]\nram_gb: 4\nstorage_gb: 40\nshape: full\n")
+    packs_dir = tmp_path / "packs"
+    packs_dir.mkdir()
+    assert main(["validate", str(appliance), str(packs_dir)]) == 1
+    assert "ghost" in capsys.readouterr().err
+
+
+def test_validate_cli_missing_appliance_file_fails_cleanly(tmp_path, capsys):
+    packs_dir = tmp_path / "packs"
+    packs_dir.mkdir()
+    missing = tmp_path / "nope.yaml"
+    assert main(["validate", str(missing), str(packs_dir)]) == 1
+    assert "not found" in capsys.readouterr().err

@@ -770,3 +770,50 @@ def test_runbook_documents_the_two_distribution_shapes():
     # the §3 content smoke need a pre-sourced image (or the future
     # own-lane update wave), not just "the first apply".
     assert "never arrives via apply" in text
+
+
+def test_build_vm_preflight_checks_numfmt_and_validates_the_appliance():
+    text = BUILD_VM.read_text(encoding="utf-8")
+
+    # numfmt is used in create_overlay's size comparison; it must be in the
+    # preflight tool list, not discovered missing mid-build.
+    preflight = text.split("preflight()", 1)[1].split("\n}\n", 1)[0]
+    assert "numfmt" in preflight
+
+    # Preflight runs the pack validator against the repo's appliance.yaml +
+    # packs/ and refuses to build on refusals (port conflicts, hardware
+    # floor overruns, bare shape vs a content pack).
+    assert "compendium.packs validate appliance.yaml packs/" in preflight
+    assert "refusing to build" in preflight
+
+
+def test_build_vm_warns_loudly_when_overlay_size_is_unparseable():
+    text = BUILD_VM.read_text(encoding="utf-8")
+
+    # An empty qemu-img size parse must NOT silently reuse the overlay:
+    # fail-open (refusing would break existing workflows) but loud on
+    # stderr so an undersized disk is never reused quietly.
+    overlay = text.split("create_overlay()", 1)[1].split("\n}\n", 1)[0]
+    empty_branch = re.search(
+        r'if \[\[ -z "\$\{current\}" \]\]; then(.*?)\n\s*elif ', overlay, re.DOTALL
+    )
+    assert empty_branch, "no explicit empty-size branch in create_overlay()"
+    assert "WARNING" in empty_branch.group(1)
+    assert ">&2" in empty_branch.group(1)
+
+
+def test_smoke_test_skips_kolibri_checks_when_the_port_is_unreachable():
+    text = SMOKE_TEST.read_text(encoding="utf-8")
+
+    # A bare appliance enables the university pack flag but ships no
+    # Kolibri — the kolibri block must skip-with-note on connection
+    # refused, same posture as the borden/ocw guards, never fail.
+    assert "unreachable" in text
+    assert re.search(r"skip +kolibri checks", text)
+    # The skip is gated on a reachability probe of the Kolibri port.
+    university = text.split("University pack: Kolibri checks", 1)[1]
+    probe_at = university.index('curl -s -o /dev/null --max-time 10 "${KOLIBRI_BASE}/"')
+    strict_at = university.index("kolibri_page=")
+    assert probe_at < strict_at, (
+        "the reachability probe must guard the strict kolibri login check"
+    )
