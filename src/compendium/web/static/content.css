@@ -45,7 +45,13 @@ a {
   color: var(--arca-color-primary);
 }
 
-/* --- ARCA top bar (our own element, exempt from the additive rules) --- */
+/* --- ARCA site chrome: THE header rule set, single source (ruling HC-R2).
+   _topbar.html renders this bar on hub pages AND inside proxied reading
+   pages; both surfaces load these rules from this file — hub pages via
+   style.css's @import of content.css, reading pages via the injected
+   payload (tokens.css + content.css). The #arca-topbar scoping keeps the
+   additive-only guards satisfied: these rules touch only our own element,
+   never the ZIM's content. --- */
 
 #arca-topbar {
   position: sticky;
@@ -90,6 +96,12 @@ a {
   display: flex;
   flex-wrap: wrap;
   gap: 0.1rem;
+}
+
+#arca-topbar nav a.active {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
 }
 
 #arca-topbar .arca-lang-toggle {

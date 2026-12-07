@@ -1,14 +1,24 @@
-{#- Injected into proxied kiwix pages right after <body> (hub-ux Task 3).
+{#- The ONE hub header component (hub chrome Task 1). Rendered by base.html
+    on hub pages and by the /content/ proxy injection into proxied kiwix
+    pages, where it lands as the first child of <body> — a sibling of the
+    ZIM content, never a wrapper. Both renderers pass the same context
+    keys: lang, t, active, university_enabled, toggle_url (only `active`
+    and `toggle_url` differ per surface).
+
     Fully self-contained: no external references (offline rule). Its styles
-    live in content.css, which app.py concatenates after tokens.css into one
-    inline <style> block appended to this markup (Task 8). -#}
-<div id="arca-topbar">
+    live in the single #arca-topbar rule block in content.css — style.css
+    @imports that file on hub pages, and app.py concatenates content.css
+    after tokens.css into the inline <style> block appended to this markup
+    for reading pages. One rule set, both surfaces. -#}
+<header id="arca-topbar" class="site-chrome">
 <a class="arca-site-title" href="/?lang={{ lang }}">{{ t('site_title') }}</a>
 <nav>
-  <a href="/search?lang={{ lang }}">{{ t('nav_search') }}</a>
-  <a href="/schools?lang={{ lang }}">{{ t('schools_nav') }}</a>
-  <a href="/library?lang={{ lang }}">{{ t('nav_library') }}</a>
-  <a href="/formulary?lang={{ lang }}">{{ t('nav_formulary') }}</a>
+  <a href="/search?lang={{ lang }}"{% if active == 'search' %} class="active" aria-current="page"{% endif %}>{{ t('nav_search') }}</a>
+  <a href="/schools?lang={{ lang }}"{% if active == 'schools' %} class="active" aria-current="page"{% endif %}>{{ t('schools_nav') }}</a>
+  <a href="/library?lang={{ lang }}"{% if active == 'library' %} class="active" aria-current="page"{% endif %}>{{ t('nav_library') }}</a>
+  {% if university_enabled %}<a href="/learn/">{{ t('nav_university') }}</a>
+  {% endif %}
+  <a href="/formulary?lang={{ lang }}"{% if active == 'formulary' %} class="active" aria-current="page"{% endif %}>{{ t('nav_formulary') }}</a>
 </nav>
 <a class="arca-lang-toggle" href="{{ toggle_url }}" lang="{{ 'es' if lang == 'en' else 'en' }}">{{ 'Español' if lang == 'en' else 'English' }}</a>
-</div>
+</header>
