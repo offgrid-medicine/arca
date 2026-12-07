@@ -6,7 +6,14 @@ import pytest
 from compendium.fetch import FetchError
 from compendium.hesperian import HESPERIAN_TITLES, fetch_hesperian
 from compendium.manifest import ManifestError
-from compendium.zim import ZimToolError, build_html_zim, build_pdf_zim
+from compendium.ocw_structure import CourseItem, CourseSection, CourseStructure
+from compendium.zim import (
+    ZimToolError,
+    build_html_zim,
+    build_pdf_zim,
+    build_structured_zim,
+    render_structured_index,
+)
 
 
 def make_pdfs(tmp_path, names):
@@ -398,3 +405,194 @@ def test_build_html_zim_spanish_language_metadata(tmp_path):
     archive = Archive(out)
     assert zim_metadata(archive, "Language") == "spa"
     assert zim_metadata(archive, "Title") == "MedlinePlus (Español)"
+
+
+# --- Content-quality Task 2: structured ZIMs (OCW courses, Borden book) -----
+
+
+def make_structure():
+    """Two sections exercising every item shape the builder must render.
+
+    Deterministic numbering in section-then-item order gives the folded
+    Lecture 1 transcript ``transcripts/1.html``, the standalone talk
+    ``transcripts/2.html``, and the info pages ``pages/1.html`` /
+    ``pages/2.html``.
+    """
+    return CourseStructure(
+        title="Emergency Care Basics",
+        description="",
+        sections=[
+            CourseSection(
+                title="Lectures",
+                items=[
+                    CourseItem(
+                        title="Lecture 1",
+                        kind="pdf",
+                        file="lec1.pdf",
+                        text="hello transcript",
+                    ),
+                    CourseItem(title="Lecture 2", kind="pdf", file="lec2.pdf"),
+                ],
+            ),
+            CourseSection(
+                title="Extras",
+                items=[
+                    CourseItem(
+                        title="Standalone talk",
+                        kind="transcript",
+                        file="talk.vtt",
+                        text="talk text",
+                    ),
+                    CourseItem(
+                        title="Syllabus",
+                        kind="info",
+                        text="Course policies.",
+                    ),
+                    CourseItem(
+                        title="Dosing & <Safety>",
+                        kind="info",
+                        text="Read the label.",
+                    ),
+                ],
+            ),
+        ],
+    )
+
+
+def make_files_dir(tmp_path):
+    files_dir = tmp_path / "files"
+    files_dir.mkdir()
+    for name in ["lec1.pdf", "lec2.pdf", "talk.vtt"]:
+        (files_dir / name).write_bytes(f"%PDF-1.4 fake {name}".encode())
+    return files_dir
+
+
+def test_render_structured_index_sections_items_and_transcripts():
+    html = render_structured_index(
+        make_structure(), "Emergency Care Basics", "Source: MIT OCW"
+    )
+
+    assert "<h1>Emergency Care Basics</h1>" in html
+    # Sections render in structure order.
+    assert html.index("<h2>Lectures</h2>") < html.index("<h2>Extras</h2>")
+    # PDF items link their staged file with the item title as anchor.
+    assert '<a href="lec1.pdf">Lecture 1</a>' in html
+    assert '<a href="lec2.pdf">Lecture 2</a>' in html
+    # A PDF with a folded transcript gets the transcript suffix.
+    assert (
+        '<a href="lec1.pdf">Lecture 1</a> — '
+        '<a href="transcripts/1.html">transcript</a>' in html
+    )
+    assert "Lecture 2</a> —" not in html
+    # Standalone transcripts and info items link their generated pages.
+    assert '<a href="transcripts/2.html">Standalone talk</a>' in html
+    assert '<a href="pages/1.html">Syllabus</a>' in html
+    assert '<a href="pages/2.html">Dosing &amp; &lt;Safety&gt;</a>' in html
+    # The footer is the caller's attribution paragraph.
+    assert "<footer>" in html
+    assert "Source: MIT OCW" in html
+    # Offline rule: no absolute external links in generated pages.
+    assert 'href="http' not in html
+    assert 'src="http' not in html
+
+
+def run_structured_build_with_fake_tool(monkeypatch, tmp_path, structure, files_dir):
+    monkeypatch.setattr(
+        "compendium.zim.shutil.which", lambda name: "/usr/bin/zimwriterfs"
+    )
+    monkeypatch.setattr("compendium.zim.DEFAULT_TOOLS_DIR", tmp_path / "no-tools")
+    captured = {}
+
+    def fake_run(cmd, check):
+        captured["cmd"] = cmd
+        content_dir = Path(cmd[-2])
+        captured["files"] = {
+            str(p.relative_to(content_dir)): p.read_bytes()
+            for p in content_dir.rglob("*")
+            if p.is_file()
+        }
+
+    monkeypatch.setattr("compendium.zim.subprocess.run", fake_run)
+    out_path = tmp_path / "ocw_emergency_care_en_2026-12.zim"
+    result = build_structured_zim(
+        structure,
+        files_dir,
+        "Emergency Care Basics",
+        "en",
+        out_path,
+        creator="MIT OpenCourseWare",
+        attribution="Source: MIT OpenCourseWare, CC BY-NC-SA.",
+    )
+    return result, captured, out_path
+
+
+def test_build_structured_zim_stages_files_and_generated_pages(
+    monkeypatch, tmp_path
+):
+    structure = make_structure()
+    files_dir = make_files_dir(tmp_path)
+    result, captured, out_path = run_structured_build_with_fake_tool(
+        monkeypatch, tmp_path, structure, files_dir
+    )
+
+    assert result == out_path
+    assert sorted(captured["files"]) == [
+        "favicon.png",
+        "index.html",
+        "lec1.pdf",
+        "lec2.pdf",
+        "pages/1.html",
+        "pages/2.html",
+        "talk.vtt",
+        "transcripts/1.html",
+        "transcripts/2.html",
+    ]
+    index = captured["files"]["index.html"].decode()
+    assert "<h2>Lectures</h2>" in index
+    assert '<a href="transcripts/1.html">transcript</a>' in index
+    # Staged item files are byte-identical copies from files_dir.
+    assert captured["files"]["lec1.pdf"] == (files_dir / "lec1.pdf").read_bytes()
+    # Generated pages carry the item's text and stay on-device.
+    folded = captured["files"]["transcripts/1.html"].decode()
+    assert "Lecture 1" in folded
+    assert "hello transcript" in folded
+    standalone = captured["files"]["transcripts/2.html"].decode()
+    assert "Standalone talk" in standalone
+    assert "talk text" in standalone
+    info = captured["files"]["pages/1.html"].decode()
+    assert "Syllabus" in info
+    assert "Course policies." in info
+    for name, content in captured["files"].items():
+        if name.endswith(".html"):
+            text = content.decode()
+            assert 'href="http' not in text, name
+            assert 'src="http' not in text, name
+
+    cmd = captured["cmd"]
+    assert cmd[0] == "/usr/bin/zimwriterfs"
+    assert cmd[cmd.index("--language") + 1] == "eng"
+    assert cmd[cmd.index("--title") + 1] == "Emergency Care Basics"
+    assert cmd[cmd.index("--welcome") + 1] == "index.html"
+    assert cmd[cmd.index("--creator") + 1] == "MIT OpenCourseWare"
+    assert cmd[-1] == str(out_path)
+
+
+def test_build_structured_zim_missing_item_file_raises(monkeypatch, tmp_path):
+    # A structure item whose file is absent from files_dir fails loudly,
+    # naming the missing file, instead of shipping a ZIM with dead links.
+    monkeypatch.setattr(
+        "compendium.zim.shutil.which", lambda name: "/usr/bin/zimwriterfs"
+    )
+    files_dir = make_files_dir(tmp_path)
+    (files_dir / "lec2.pdf").unlink()
+
+    with pytest.raises(ZimToolError, match="lec2\\.pdf"):
+        build_structured_zim(
+            make_structure(),
+            files_dir,
+            "Emergency Care Basics",
+            "en",
+            tmp_path / "out.zim",
+            creator="MIT OpenCourseWare",
+            attribution="Source: MIT OpenCourseWare, CC BY-NC-SA.",
+        )

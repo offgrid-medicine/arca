@@ -1,6 +1,6 @@
 """Package content into Kiwix-servable ZIM files.
 
-Two lanes:
+Three lanes:
 
 - :func:`build_pdf_zim` stages PDFs next to a generated ``index.html``
   (a linked list of every PDF, with a source/license footer) and shells
@@ -8,6 +8,12 @@ Two lanes:
   location (``data/tools/zimwriterfs``) first, then on ``PATH``; when it
   is missing everywhere, a :class:`ZimToolError` with install
   instructions is raised before any work is done.
+- :func:`build_structured_zim` (content-quality wave) stages a
+  sectioned course/book structure — item files plus generated
+  ``index.html``, ``transcripts/<n>.html`` and ``pages/<n>.html`` —
+  through the same zimwriterfs shell-out. It duck-types the structure
+  records (OCW's ``CourseStructure`` and Borden's compatible records
+  both feed it) so this module never imports the parsers.
 - :func:`build_html_zim` (wave 2, controller ruling) writes pre-rendered
   HTML pages with the ``zimscraperlib`` Python API (openzim's official
   scraper library, built on python-libzim) — no subprocess.
@@ -26,9 +32,14 @@ import subprocess
 import tempfile
 import zlib
 from datetime import UTC, datetime
+from html import escape
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from zimscraperlib.zim import Creator, StaticItem
+
+if TYPE_CHECKING:
+    from compendium.ocw_structure import CourseStructure
 from zimscraperlib.zim.metadata import (
     CreatorMetadata,
     DateMetadata,
@@ -282,6 +293,231 @@ def _render_pages_index(
     <p>{attribution}</p>
     <p>License: {license_name}</p>
   </footer>
+</body>
+</html>
+"""
+
+
+def build_structured_zim(
+    structure: "CourseStructure",
+    files_dir: Path,
+    title: str,
+    lang: str,
+    out_path: Path,
+    *,
+    creator: str,
+    attribution: str,
+    tools_dir: Path | None = None,
+) -> Path:
+    """Build a ZIM from a sectioned course/book structure.
+
+    ``structure`` is duck-typed — ``sections`` of ``items`` carrying
+    ``title``, ``kind``, ``file`` and ``text`` (see
+    ``compendium.ocw_structure``; the Borden book lane builds compatible
+    records). Every ``item.file`` is staged flat from ``files_dir``; a
+    file missing there raises :class:`ZimToolError` naming it, so a ZIM
+    never ships with dead links. Generated pages — ``index.html`` via
+    :func:`render_structured_index`, ``transcripts/<n>.html`` for folded
+    and standalone transcripts, ``pages/<n>.html`` for info items — are
+    numbered in section-then-item iteration order, one shared counter
+    per page type starting at 1. Shells out to zimwriterfs exactly like
+    :func:`build_pdf_zim`.
+    """
+    tool = find_zimwriterfs(tools_dir)
+    if tool is None:
+        raise ZimToolError(INSTALL_INSTRUCTIONS)
+
+    files_dir = Path(files_dir)
+    out_path = Path(out_path)
+    entries = _structured_entries(structure)
+    missing = sorted(
+        {
+            item.file
+            for _, section_entries in entries
+            for item, _, _, _ in section_entries
+            if item.file is not None and not (files_dir / item.file).is_file()
+        }
+    )
+    if missing:
+        raise ZimToolError(
+            f"structured ZIM {title!r}: item file(s) missing from "
+            f"{files_dir}: {', '.join(missing)}"
+        )
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    with tempfile.TemporaryDirectory(prefix="zimroot-") as staging:
+        staging_dir = Path(staging)
+        for _, section_entries in entries:
+            for item, _, transcript, page in section_entries:
+                if item.file is not None:
+                    dest = staging_dir / item.file
+                    if dest.exists():
+                        raise ValueError(
+                            f"duplicate item basename in ZIM: {item.file}"
+                        )
+                    shutil.copyfile(files_dir / item.file, dest)
+                if transcript is not None:
+                    page_title = (
+                        item.title
+                        if item.kind == "transcript"
+                        else f"{item.title} — Transcript"
+                    )
+                    _write_generated_page(
+                        staging_dir / "transcripts" / f"{transcript}.html",
+                        _render_transcript_page(page_title, item.text or ""),
+                    )
+                if page is not None:
+                    _write_generated_page(
+                        staging_dir / "pages" / f"{page}.html",
+                        _render_info_page(item.title, item.text or ""),
+                    )
+        (staging_dir / "index.html").write_text(
+            render_structured_index(structure, title, attribution),
+            encoding="utf-8",
+        )
+        # zimwriterfs requires a 48x48 PNG favicon.
+        (staging_dir / "favicon.png").write_bytes(_favicon_png())
+
+        cmd = [
+            tool,
+            "--welcome",
+            "index.html",
+            "--favicon",
+            "favicon.png",
+            "--language",
+            _LANG_CODES.get(lang, lang),
+            "--title",
+            title,
+            "--name",
+            _zim_name(title),
+            "--description",
+            f"{title} — offline structured bundle from {creator}",
+            "--creator",
+            creator,
+            "--publisher",
+            "compendium",
+            str(staging_dir),
+            str(out_path),
+        ]
+        try:
+            subprocess.run(cmd, check=True)
+        except (subprocess.CalledProcessError, OSError) as exc:
+            raise ZimToolError(f"zimwriterfs failed for {out_path}: {exc}") from exc
+
+    return out_path
+
+
+def render_structured_index(
+    structure: "CourseStructure", title: str, attribution: str
+) -> str:
+    """Render the structured welcome page: one ``<h2>`` + ``<ol>`` per section.
+
+    PDF items link their staged file with the item title as anchor; a
+    PDF carrying folded transcript text gets a
+    `` — <a href="transcripts/N.html">transcript</a>`` suffix; standalone
+    transcript items and info items link their generated pages. Item
+    titles and section titles are HTML-escaped and every href is a
+    relative on-device path. The footer is the caller's ``attribution``
+    paragraph (callers embed the creator in the attribution text).
+    """
+    blocks = []
+    for section, entries in _structured_entries(structure):
+        items = []
+        for item, href, transcript, _ in entries:
+            li = (
+                f'<li><a href="{escape(href, quote=True)}">'
+                f"{escape(item.title)}</a>"
+            )
+            if item.kind == "pdf" and transcript is not None:
+                li += f' — <a href="transcripts/{transcript}.html">transcript</a>'
+            items.append(li + "</li>")
+        listing = "\n".join(f"      {item}" for item in items)
+        blocks.append(
+            f"  <h2>{escape(section.title)}</h2>\n  <ol>\n{listing}\n  </ol>"
+        )
+    sections_html = "\n".join(blocks)
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{escape(title)}</title>
+</head>
+<body>
+  <h1>{escape(title)}</h1>
+{sections_html}
+  <footer>
+    <p>{attribution}</p>
+  </footer>
+</body>
+</html>
+"""
+
+
+def _structured_entries(structure: "CourseStructure") -> list:
+    """Pair every item with its href and generated-page numbers.
+
+    Numbering is deterministic: section-then-item iteration order, one
+    shared counter per page type (``transcripts/``, ``pages/``) starting
+    at 1. A PDF with folded transcript text consumes a transcript number
+    for its suffix page; standalone transcript items link their own
+    transcript page; info items link their info page.
+    """
+    transcript_no = 0
+    page_no = 0
+    sections = []
+    for section in structure.sections:
+        entries = []
+        for item in section.items:
+            transcript = None
+            page = None
+            if item.kind == "transcript":
+                transcript_no += 1
+                transcript = transcript_no
+                href = f"transcripts/{transcript_no}.html"
+            elif item.kind == "info":
+                page_no += 1
+                page = page_no
+                href = f"pages/{page_no}.html"
+            else:
+                href = item.file
+                if item.text is not None:
+                    transcript_no += 1
+                    transcript = transcript_no
+            entries.append((item, href, transcript, page))
+        sections.append((section, entries))
+    return sections
+
+
+def _write_generated_page(path: Path, html: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(html, encoding="utf-8")
+
+
+def _render_transcript_page(title: str, text: str) -> str:
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{escape(title)}</title>
+</head>
+<body>
+  <h1>{escape(title)}</h1>
+  <pre>{escape(text)}</pre>
+</body>
+</html>
+"""
+
+
+def _render_info_page(title: str, text: str) -> str:
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{escape(title)}</title>
+</head>
+<body>
+  <h1>{escape(title)}</h1>
+  <p>{escape(text)}</p>
 </body>
 </html>
 """
