@@ -99,13 +99,30 @@ class ZimToolError(Exception):
 # reviewed exception to the offline rule, which targets navigation/content
 # links. Stripping the footer block here (rather than auditing inside every
 # renderer before it appends the footer) keeps the guard in one place.
-_FOOTER_RE = re.compile(r"<footer>.*</footer>", re.DOTALL | re.IGNORECASE)
+#
+# Only the TRAILING footer is stripped (final-review F1): the renderers
+# append it as the last element before </body></html>, so the strip takes
+# the LAST "<footer>" occurrence and only when everything from there to
+# the end of the document is exactly that footer plus the closing tags.
+# A <footer> injected earlier in the page (e.g. via an upstream title)
+# stays in the audited text and cannot exempt anything after it — a
+# greedy first-to-last strip could.
+_TRAILING_FOOTER_RE = re.compile(
+    r"<footer>.*</footer>\s*</body>\s*</html>\s*$", re.DOTALL | re.IGNORECASE
+)
+
+
+def _strip_trailing_footer(html: str) -> str:
+    start = html.rfind("<footer>")
+    if start != -1 and _TRAILING_FOOTER_RE.fullmatch(html[start:]):
+        return html[:start]
+    return html
 
 
 def _audit_generated_page(html: str, title: str, page_path: str) -> None:
     """Hard-fail the build if a page we generated links the live internet."""
     assert_no_external_links(
-        _FOOTER_RE.sub("", html), f"{title} — {page_path}"
+        _strip_trailing_footer(html), f"{title} — {page_path}"
     )
 
 
@@ -183,16 +200,18 @@ def _render_index(
     pdf_paths: list[Path], title: str, creator: str, attribution: str
 ) -> str:
     items = "\n".join(
-        f'    <li><a href="{pdf.name}">{pdf.stem}</a></li>' for pdf in pdf_paths
+        f'    <li><a href="{escape(pdf.name, quote=True)}">'
+        f"{escape(pdf.stem)}</a></li>"
+        for pdf in pdf_paths
     )
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>{title}</title>
+  <title>{escape(title)}</title>
 </head>
 <body>
-  <h1>{title}</h1>
+  <h1>{escape(title)}</h1>
   <ul>
 {items}
   </ul>
@@ -302,17 +321,18 @@ def _render_pages_index(
     pages: list, title: str, attribution: str, license_name: str
 ) -> str:
     items = "\n".join(
-        f'    <li><a href="{page.path}">{page.title}</a></li>'
+        f'    <li><a href="{escape(page.path, quote=True)}">'
+        f"{escape(page.title)}</a></li>"
         for page in sorted(pages, key=lambda p: p.title.lower())
     )
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>{title}</title>
+  <title>{escape(title)}</title>
 </head>
 <body>
-  <h1>{title}</h1>
+  <h1>{escape(title)}</h1>
   <ul>
 {items}
   </ul>
@@ -406,7 +426,7 @@ def build_structured_zim(
                         staging_dir / "pages" / f"{page}.html",
                         page_html,
                     )
-        index_html = render_structured_index(structure, title, attribution)
+        index_html = render_structured_index(structure, title, creator, attribution)
         _audit_generated_page(index_html, title, "index.html")
         (staging_dir / "index.html").write_text(index_html, encoding="utf-8")
         # zimwriterfs requires a 48x48 PNG favicon.
@@ -442,7 +462,7 @@ def build_structured_zim(
 
 
 def render_structured_index(
-    structure: "CourseStructure", title: str, attribution: str
+    structure: "CourseStructure", title: str, creator: str, attribution: str
 ) -> str:
     """Render the structured welcome page: one ``<h2>`` + ``<ol>`` per section.
 
@@ -451,8 +471,9 @@ def render_structured_index(
     `` — <a href="transcripts/N.html">transcript</a>`` suffix; standalone
     transcript items and info items link their generated pages. Item
     titles and section titles are HTML-escaped and every href is a
-    relative on-device path. The footer is the caller's ``attribution``
-    paragraph (callers embed the creator in the attribution text).
+    relative on-device path. The footer matches the flat lane's shape: a
+    ``Source: <creator>`` line followed by the caller's ``attribution``
+    paragraph.
     """
     blocks = []
     for section, entries in _structured_entries(structure):
@@ -480,6 +501,7 @@ def render_structured_index(
   <h1>{escape(title)}</h1>
 {sections_html}
   <footer>
+    <p>Source: {escape(creator)}</p>
     <p>{attribution}</p>
   </footer>
 </body>

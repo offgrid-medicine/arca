@@ -469,7 +469,10 @@ def make_files_dir(tmp_path):
 
 def test_render_structured_index_sections_items_and_transcripts():
     html = render_structured_index(
-        make_structure(), "Emergency Care Basics", "Source: MIT OCW"
+        make_structure(),
+        "Emergency Care Basics",
+        "MIT OpenCourseWare",
+        "License: CC BY-NC-SA 4.0.",
     )
 
     assert "<h1>Emergency Care Basics</h1>" in html
@@ -488,9 +491,11 @@ def test_render_structured_index_sections_items_and_transcripts():
     assert '<a href="transcripts/2.html">Standalone talk</a>' in html
     assert '<a href="pages/1.html">Syllabus</a>' in html
     assert '<a href="pages/2.html">Dosing &amp; &lt;Safety&gt;</a>' in html
-    # The footer is the caller's attribution paragraph.
+    # The footer carries the Source line (flat-lane shape) and the
+    # caller's attribution paragraph.
     assert "<footer>" in html
-    assert "Source: MIT OCW" in html
+    assert "<p>Source: MIT OpenCourseWare</p>" in html
+    assert "License: CC BY-NC-SA 4.0." in html
     # Offline rule: no absolute external links in generated pages.
     assert 'href="http' not in html
     assert 'src="http' not in html
@@ -550,6 +555,8 @@ def test_build_structured_zim_stages_files_and_generated_pages(
     index = captured["files"]["index.html"].decode()
     assert "<h2>Lectures</h2>" in index
     assert '<a href="transcripts/1.html">transcript</a>' in index
+    # The footer keeps the flat lane's Source line alongside attribution.
+    assert "<p>Source: MIT OpenCourseWare</p>" in index
     # Staged item files are byte-identical copies from files_dir.
     assert captured["files"]["lec1.pdf"] == (files_dir / "lec1.pdf").read_bytes()
     # Generated pages carry the item's text and stay on-device.
@@ -601,28 +608,23 @@ def test_build_structured_zim_missing_item_file_raises(monkeypatch, tmp_path):
 # --- Content-quality Task 5: link-audit guard on generated pages ------------
 
 
-def test_build_pdf_zim_audits_generated_index(monkeypatch, tmp_path):
-    # The title is interpolated into index.html unescaped; an external link
-    # in any generated page must hard-fail the build before zimwriterfs runs.
-    from compendium.audit import ExternalLinkError
-
-    monkeypatch.setattr(
-        "compendium.zim.shutil.which", lambda name: "/usr/bin/zimwriterfs"
-    )
-    monkeypatch.setattr("compendium.zim.DEFAULT_TOOLS_DIR", tmp_path / "no-tools")
-    monkeypatch.setattr(
-        "compendium.zim.subprocess.run",
-        lambda cmd, check: pytest.fail("zimwriterfs must not run"),
-    )
+def test_build_pdf_zim_title_injection_is_neutralized(monkeypatch, tmp_path):
+    # F1: a title carrying an external link renders escaped — inert text,
+    # not an anchor — so the audit has nothing to flag and the build
+    # proceeds. (External links reaching the audit through real hrefs are
+    # covered by the html-lane injection test below.)
     pdfs = make_pdfs(tmp_path, ["doc.pdf"])
-
-    with pytest.raises(ExternalLinkError, match="index.html"):
-        build_pdf_zim(
-            pdfs,
-            'Doc <a href="https://evil.example">x</a>',
-            "en",
-            tmp_path / "doc.zim",
-        )
+    _, captured = run_build_with_fake_tool(
+        monkeypatch,
+        tmp_path,
+        pdfs,
+        'Doc <a href="https://evil.example">x</a>',
+        "en",
+        tmp_path / "doc.zim",
+    )
+    html = captured["index_html"]
+    assert 'href="https://evil.example"' not in html
+    assert "&lt;a href=&quot;https://evil.example&quot;&gt;" in html
 
 
 def test_attribution_footer_link_is_not_flagged(monkeypatch, tmp_path):
@@ -683,3 +685,117 @@ def test_build_structured_zim_audits_every_generated_page(monkeypatch, tmp_path)
             "pages/2.html",
         ]
     )
+
+
+# --- Final-review F1: escaped titles + trailing-footer-only exemption -------
+
+
+def test_injected_footer_cannot_exempt_external_links():
+    # Only the TRAILING footer (the one the renderers append before
+    # </body></html>) is exempt from the audit. A <footer> injected earlier
+    # in the page must not strip the audit's view of anything after it.
+    from compendium.audit import ExternalLinkError
+    from compendium.zim import _audit_generated_page
+
+    html = (
+        "<html><body>"
+        '<footer><a href="https://evil.example/steal">s</a></footer>'
+        "<p>content</p>"
+        "<footer>\n    <p>Source: X</p>\n  </footer>\n</body>\n</html>\n"
+    )
+    with pytest.raises(ExternalLinkError, match="evil\\.example"):
+        _audit_generated_page(html, "T", "index.html")
+
+
+def test_trailing_attribution_footer_still_exempt():
+    # The legitimate trailing attribution footer keeps its CQ-R4 exemption.
+    from compendium.zim import _audit_generated_page
+
+    html = (
+        "<html><body><p>content</p>"
+        '<footer>\n    <p><a href="https://hesperian.org/policy/">policy</a></p>'
+        "\n  </footer>\n</body>\n</html>\n"
+    )
+    _audit_generated_page(html, "T", "index.html")  # no raise
+
+
+def test_build_pdf_zim_escapes_title(monkeypatch, tmp_path):
+    # Titles are config/upstream strings; they must render escaped in the
+    # legacy flat renderer (render_structured_index already escapes).
+    pdfs = make_pdfs(tmp_path, ["doc.pdf"])
+    _, captured = run_build_with_fake_tool(
+        monkeypatch,
+        tmp_path,
+        pdfs,
+        "Doc <script>alert(1)</script>",
+        "en",
+        tmp_path / "doc.zim",
+    )
+    html = captured["index_html"]
+    assert "<script>" not in html
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html
+
+
+def test_build_html_zim_escapes_titles(tmp_path):
+    # Both the ZIM title and upstream-controlled page titles (MedlinePlus /
+    # CDC lanes) render escaped in the generated pages index.
+    from libzim.reader import Archive
+
+    from compendium.medlineplus import HtmlPage
+
+    pages = [
+        HtmlPage(
+            path="a.html",
+            title="A <script>alert(1)</script>",
+            html="<html><body><p>x</p></body></html>",
+        )
+    ]
+    out = build_html_zim(
+        name="t_en_2026-12",
+        title="T <b>bold</b>",
+        lang="en",
+        pages=pages,
+        attribution="Attribution.",
+        license_name="License",
+        out_dir=tmp_path,
+    )
+    index = bytes(
+        Archive(out).get_entry_by_path("index.html").get_item().content
+    ).decode()
+    assert "<script>" not in index
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in index
+    assert "T &lt;b&gt;bold&lt;/b&gt;" in index
+
+
+def test_build_html_zim_footer_injection_cannot_exempt_external_path(tmp_path):
+    # The end-to-end bypass from the review: an upstream page title carrying
+    # a <footer> tag must not exempt external links that follow it in the
+    # generated index — the audit still fails the build. The injected title
+    # sorts first so the greedy pre-fix strip would have swallowed the
+    # external href of the second entry.
+    from compendium.audit import ExternalLinkError
+    from compendium.medlineplus import HtmlPage
+
+    pages = [
+        HtmlPage(
+            path="safe.html",
+            title="<footer></footer>",
+            html="<html><body><p>x</p></body></html>",
+        ),
+        HtmlPage(
+            path="https://evil.example/x.html",
+            title="zzz external",
+            html="<html><body><p>y</p></body></html>",
+        ),
+    ]
+    with pytest.raises(ExternalLinkError, match="index.html"):
+        build_html_zim(
+            name="bad_en_2026-12",
+            title="Bad",
+            lang="en",
+            pages=pages,
+            attribution="Attribution.",
+            license_name="License",
+            out_dir=tmp_path,
+        )
+    assert not (tmp_path / "bad_en_2026-12.zim").exists()
