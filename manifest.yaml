@@ -2201,8 +2201,9 @@ sources:
   # (same per-course vetting discipline as the other 8 courses). Zip URL is
   # the href on the course's live Download Course page (never guessed);
   # fetched full-byte 2026-12-07 and sha256-pinned.
-  # DROP: the brief's OpenStax ES pair (Anatomía y fisiología, Biología 2e)
-  # was probed 2026-12-07 and DROPPED — no live official source exists:
+  # DROP: the brief's OpenStax ES pair (openstax-anatomy-physiology-es,
+  # openstax-biology-2e-es — Anatomía y fisiología, Biología 2e) was probed
+  # 2026-12-07 and DROPPED — no live official source exists:
   # (1) the host the research file cites (es.openstax.org) does not resolve
   # in public DNS (8.8.8.8 / 1.1.1.1 / 9.9.9.9 all empty) and has ZERO
   # Wayback snapshots; (2) OpenStax's current Spanish catalog

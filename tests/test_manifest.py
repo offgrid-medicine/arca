@@ -1193,15 +1193,33 @@ TRANCHE1_OPENSTAX_ES_DROPPED = {
 
 
 def test_tranche1_openstax_es_drop_recorded():
-    # The dropped ES pair must not be in the manifest (as real or
-    # placeholder sources), and the EN counterparts stay untouched EN-only.
+    # The drop must be RECORDED, not just implied by absence: locate the
+    # tranche-1 Task 4 section header in the manifest text and assert the
+    # drop record (both dropped names + the DROPPED marker + the evidence
+    # summary) is there. Absence alone would pass if the header comment
+    # were silently deleted, and would false-positive if a future tranche
+    # legitimately ships an ES source under one of these names.
+    text = (REPO_ROOT / "manifest.yaml").read_text()
+    header = text.index("Content tranche 1, Task 4")
+    section = text[header:]
+    for name in TRANCHE1_OPENSTAX_ES_DROPPED:
+        assert name in section, f"drop record must name {name}"
+    assert "DROPPED" in section, "drop record must carry the DROPPED marker"
+    assert "es.openstax.org" in section, "drop record must cite the probe evidence"
+
+    # The EN counterparts stay untouched EN-only.
     sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
     by_name = {source.name: source for source in sources}
-    for name in TRANCHE1_OPENSTAX_ES_DROPPED:
-        assert name not in by_name, f"{name}: dropped entry must stay absent"
     for name in ("openstax-anatomy-physiology", "openstax-biology-2e"):
         source = by_name[name]
         assert source.languages == ["en"], name
         assert source.payload == "pdf", name
         assert source.license == "cc-by-nc-sa-4.0", name
         assert source.sha256, f"{name}: EN pin untouched"
+
+    # Absence of the dropped names as manifest SOURCES. This assertion
+    # must be EDITED (not just deleted) if a future tranche legitimately
+    # ships an ES source under one of these names — the section-header
+    # record above documents why the drop happened.
+    for name in TRANCHE1_OPENSTAX_ES_DROPPED:
+        assert name not in by_name, f"{name}: dropped entry must stay absent"
