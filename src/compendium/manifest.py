@@ -25,6 +25,7 @@ PAYLOADS = {
     "xml",
     "html",
     "ocw-zip",
+    "fema-is",
     "video",
     "borden-books",
     "tool",
@@ -95,7 +96,9 @@ class Source:
     # the MedlinePlus lane), "html" (a multi-page HTML manual scraped from
     # its index page and built into a ZIM — the CDC manuals lane),
     # "ocw-zip" (an MIT OpenCourseWare course zip whose PDFs are extracted
-    # and built into one ZIM per course — the OCW lane), "video" (an MIT
+    # and built into one ZIM per course — the OCW lane), "fema-is" (a FEMA
+    # Independent Study complete-course zip whose PDFs are extracted and
+    # built into one ZIM per course edition — the FEMA lane), "video" (an MIT
     # OCW course's lecture-video collection on Internet Archive, staged
     # under data/media/<course-slug>/ with NO ZIM build — the media lane,
     # ruling W2-R11: store now, serve later), "borden-books" (a pinned
@@ -285,6 +288,8 @@ def _parse_source(entry: object, allowed: set[str]) -> Source:
         raise fail("'payload: xml' requires 'fetch_method: http'")
     if payload == "ocw-zip" and fetch_method != "http":
         raise fail("'payload: ocw-zip' requires 'fetch_method: http'")
+    if payload == "fema-is" and fetch_method != "http":
+        raise fail("'payload: fema-is' requires 'fetch_method: http'")
     if payload == "video" and fetch_method != "http":
         raise fail("'payload: video' requires 'fetch_method: http'")
     if payload == "borden-books" and fetch_method != "zim-download":

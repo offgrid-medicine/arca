@@ -14,6 +14,10 @@
 #   ocw-zip — an MIT OpenCourseWare course zip whose PDFs are extracted
 #          (safe names only, *.pdf only, per-course cap) and built into one
 #          ZIM per course by the zims stage
+#   fema-is — a FEMA Independent Study complete-course zip (public domain
+#          US-gov, per-course vetted like the OCW lane) whose PDFs are
+#          extracted (same guards) and built into one ZIM per course
+#          edition by the zims stage
 #   video — an MIT OCW course's lecture-video collection on Internet
 #          Archive (official MIT uploads only, per-item CC BY-NC-SA
 #          verified by the lane), staged as low-res mp4 + subtitles under
@@ -1638,3 +1642,250 @@ sources:
       prenatal para una experiencia positiva del embarazo (OPS 2018,
       1697266 B, handle 10665.2/49550, upstream file
       9789275320334_spa.pdf).
+
+  # --- Content tranche 1, Task 1: FEMA Independent Study lane (EN + ES) ---
+  # Civil-defense backbone: FEMA/NDEMU Independent Study complete-course
+  # zips become per-course PDF ZIMs (payload fema-is — one pinned zip per
+  # course edition, same per-course audit discipline as the OCW lane,
+  # ruling W2-R7 pattern). FEMA training course materials are works of the
+  # United States Government — public domain within the US under 17 USC
+  # §105 per the EMI FAQ (quoted per entry below); NDEMU must be cited as
+  # originator and "unless otherwise indicated" third-party material keeps
+  # its own terms (EMI FAQ conditions). Zip URLs are NEVER guessed — each
+  # is an href seen on the course's live materials page
+  # (courseMaterials.aspx?code=<course>, the per-entry provenance);
+  # byte sizes below re-verified live 2026-12-07 (HTTP 200 after a 301 to
+  # the lowercase coursematerials.aspx path, PK zip magic on inspection).
+  # sha256 pins are backfilled at first live fetch (zips not yet fetched —
+  # expected_sha256 null, same discipline as other lanes). Official
+  # Español editions exist only where an ES entry says so (checked on each
+  # course's materials page 2026-12-07).
+  # Curation probe (2026-12-07, six extra codes): IS-240.b and IS-242.b
+  # ADMITTED (live-confirmed complete-course zips, EN only — no ES edition
+  # on either materials page); IS-230.d DROPPED (superseded by IS-230.e,
+  # whose materials page carries no downloadable files); IS-241.b DROPPED
+  # (no complete-course zip — only split covers/instructor-guide/student-
+  # manual/visuals zips); IS-288 DROPPED (single PDF download, not a zip);
+  # IS-362 DROPPED (no materials on its page). Findings recorded in the
+  # task report.
+
+  - name: fema-is-100c-en
+    content_type: course
+    title: "FEMA IS-100.c: Introduction to the Incident Command System"
+    payload: fema-is
+    license: public-domain-us-gov
+    url: https://training.fema.gov/programs/independent-study/_course-files/is-100.c/English/IS-0100c_complete-course.zip
+    languages: [en]
+    tiers: [1, 2, 3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    license_note: >-
+      EMI Independent Study FAQ (training.fema.gov/programs/independent-study/isfaq.aspx,
+      fetched 2026-12-07): "Unless otherwise indicated in the course
+      materials, under 17 USC § 105 these government produced materials are
+      not afforded copyright protection and are within the public domain.
+      Changes to original NDEMU content are not authorized by NDEMU. When
+      using NDEMU curriculum materials or portions thereof, agencies,
+      organizations and individuals should cite NDEMU as the originator of
+      the material." Third-party-credited material within the course
+      ("unless otherwise indicated") keeps its own terms; NDEMU attribution
+      ships in the ZIM index footer. Provenance: complete-course zip href
+      seen on the live materials page
+      https://training.fema.gov/programs/independent-study/courseMaterials.aspx?code=IS-100.c
+      (English section); verified live 2026-12-07: HTTP 200 after 301
+      redirect, 42295675 bytes, PK zip magic, 6 PDFs (student manual,
+      instructor guide, visuals/handouts).
+
+  - name: fema-is-100c-es
+    content_type: course
+    title: "FEMA IS-100.c: Introducción al Sistema de Comando de Incidentes"
+    payload: fema-is
+    license: public-domain-us-gov
+    url: https://training.fema.gov/programs/independent-study/_course-files/is-100.c/Espa%C3%B1ol/IS-0100c_curso-completo.zip
+    languages: [es]
+    tiers: [1, 2, 3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    license_note: >-
+      Official Español edition of IS-100.c from the same FEMA materials
+      page. EMI Independent Study FAQ (training.fema.gov/programs/independent-study/isfaq.aspx,
+      fetched 2026-12-07): "Unless otherwise indicated in the course
+      materials, under 17 USC § 105 these government produced materials are
+      not afforded copyright protection and are within the public domain.
+      Changes to original NDEMU content are not authorized by NDEMU. When
+      using NDEMU curriculum materials or portions thereof, agencies,
+      organizations and individuals should cite NDEMU as the originator of
+      the material." Third-party-credited material within the course
+      ("unless otherwise indicated") keeps its own terms; NDEMU attribution
+      ships in the ZIM index footer. Provenance: curso-completo zip href
+      seen on the live materials page
+      https://training.fema.gov/programs/independent-study/courseMaterials.aspx?code=IS-100.c
+      (Español section); verified live 2026-12-07: HTTP 200 after 301
+      redirect, 17156331 bytes, PK zip magic.
+
+  - name: fema-is-200c-en
+    content_type: course
+    title: "FEMA IS-200.c: Basic Incident Command System for Initial Response"
+    payload: fema-is
+    license: public-domain-us-gov
+    url: https://training.fema.gov/programs/independent-study/_course-files/is-200.c/English/IS-200c-complete-course.zip
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    license_note: >-
+      EMI Independent Study FAQ (training.fema.gov/programs/independent-study/isfaq.aspx,
+      fetched 2026-12-07): "Unless otherwise indicated in the course
+      materials, under 17 USC § 105 these government produced materials are
+      not afforded copyright protection and are within the public domain.
+      Changes to original NDEMU content are not authorized by NDEMU. When
+      using NDEMU curriculum materials or portions thereof, agencies,
+      organizations and individuals should cite NDEMU as the originator of
+      the material." Third-party-credited material within the course
+      ("unless otherwise indicated") keeps its own terms; NDEMU attribution
+      ships in the ZIM index footer. Provenance: complete-course zip href
+      seen on the live materials page
+      https://training.fema.gov/programs/independent-study/courseMaterials.aspx?code=IS-200.c
+      (English section); verified live 2026-12-07: HTTP 200 after 301
+      redirect, 22608631 bytes, PK zip magic.
+
+  - name: fema-is-200c-es
+    content_type: course
+    title: "FEMA IS-200.c: Sistema de Comando de Incidentes Básico para la Respuesta Inicial"
+    payload: fema-is
+    license: public-domain-us-gov
+    url: https://training.fema.gov/programs/independent-study/_course-files/is-200.c/Espa%C3%B1ol/IS0200c_curso-completo.zip
+    languages: [es]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    license_note: >-
+      Official Español edition of IS-200.c from the same FEMA materials
+      page (upstream filename carries no dot: IS0200c_curso-completo.zip).
+      EMI Independent Study FAQ (training.fema.gov/programs/independent-study/isfaq.aspx,
+      fetched 2026-12-07): "Unless otherwise indicated in the course
+      materials, under 17 USC § 105 these government produced materials are
+      not afforded copyright protection and are within the public domain.
+      Changes to original NDEMU content are not authorized by NDEMU. When
+      using NDEMU curriculum materials or portions thereof, agencies,
+      organizations and individuals should cite NDEMU as the originator of
+      the material." Third-party-credited material within the course
+      ("unless otherwise indicated") keeps its own terms; NDEMU attribution
+      ships in the ZIM index footer. Provenance: curso-completo zip href
+      seen on the live materials page
+      https://training.fema.gov/programs/independent-study/courseMaterials.aspx?code=IS-200.c
+      (Español section); verified live 2026-12-07: HTTP 200 after 301
+      redirect, 18861820 bytes, PK zip magic.
+
+  - name: fema-is-700b-en
+    content_type: course
+    title: "FEMA IS-700.b: National Incident Management System, An Introduction"
+    payload: fema-is
+    license: public-domain-us-gov
+    url: https://training.fema.gov/programs/independent-study/_course-files/is-700.b/IS-700b_Complete.zip
+    languages: [en]
+    tiers: [1, 2, 3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    license_note: >-
+      EMI Independent Study FAQ (training.fema.gov/programs/independent-study/isfaq.aspx,
+      fetched 2026-12-07): "Unless otherwise indicated in the course
+      materials, under 17 USC § 105 these government produced materials are
+      not afforded copyright protection and are within the public domain.
+      Changes to original NDEMU content are not authorized by NDEMU. When
+      using NDEMU curriculum materials or portions thereof, agencies,
+      organizations and individuals should cite NDEMU as the originator of
+      the material." Third-party-credited material within the course
+      ("unless otherwise indicated") keeps its own terms; NDEMU attribution
+      ships in the ZIM index footer. Provenance: complete-course zip href
+      seen on the live materials page
+      https://training.fema.gov/programs/independent-study/courseMaterials.aspx?code=IS-700.b;
+      no ES edition on that page (EN only). Verified live 2026-12-07: HTTP
+      200 after 301 redirect, 31554564 bytes, PK zip magic.
+
+  - name: fema-is-907-en
+    content_type: course
+    title: "FEMA IS-907: Active Shooter: What You Can Do"
+    payload: fema-is
+    license: public-domain-us-gov
+    url: https://training.fema.gov/programs/independent-study/_course-files/is-907/IS-907-Complete.zip
+    languages: [en]
+    tiers: [0, 1, 2, 3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    license_note: >-
+      EMI Independent Study FAQ (training.fema.gov/programs/independent-study/isfaq.aspx,
+      fetched 2026-12-07): "Unless otherwise indicated in the course
+      materials, under 17 USC § 105 these government produced materials are
+      not afforded copyright protection and are within the public domain.
+      Changes to original NDEMU content are not authorized by NDEMU. When
+      using NDEMU curriculum materials or portions thereof, agencies,
+      organizations and individuals should cite NDEMU as the originator of
+      the material." Third-party-credited material within the course
+      ("unless otherwise indicated") keeps its own terms; NDEMU attribution
+      ships in the ZIM index footer. Provenance: complete-course zip href
+      seen on the live materials page
+      https://training.fema.gov/programs/independent-study/courseMaterials.aspx?code=IS-907;
+      no ES edition on that page (EN only). Verified live 2026-12-07: HTTP
+      200 after 301 redirect, 15936099 bytes, PK zip magic.
+
+  # Curation additions (probe 2026-12-07, see section header): both EN-only.
+  - name: fema-is-240b-en
+    content_type: course
+    title: "FEMA IS-240.b: Leadership and Influence"
+    payload: fema-is
+    license: public-domain-us-gov
+    url: https://training.fema.gov/programs/independent-study/_course-files/is-240.b/IS-0240_Complete.zip
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    license_note: >-
+      EMI Independent Study FAQ (training.fema.gov/programs/independent-study/isfaq.aspx,
+      fetched 2026-12-07): "Unless otherwise indicated in the course
+      materials, under 17 USC § 105 these government produced materials are
+      not afforded copyright protection and are within the public domain.
+      Changes to original NDEMU content are not authorized by NDEMU. When
+      using NDEMU curriculum materials or portions thereof, agencies,
+      organizations and individuals should cite NDEMU as the originator of
+      the material." Third-party-credited material within the course
+      ("unless otherwise indicated") keeps its own terms; NDEMU attribution
+      ships in the ZIM index footer. Provenance: complete-course zip href
+      seen on the live materials page
+      https://training.fema.gov/programs/independent-study/courseMaterials.aspx?code=IS-240.b;
+      no ES edition on that page (EN only). Verified live 2026-12-07: HTTP
+      200 after 301 redirect, 69082795 bytes, PK zip magic.
+
+  - name: fema-is-242b-en
+    content_type: course
+    title: "FEMA IS-242.b: Effective Communication"
+    payload: fema-is
+    license: public-domain-us-gov
+    url: https://training.fema.gov/programs/independent-study/_course-files/is-242.b/IS-242.b_Complete.zip
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    license_note: >-
+      EMI Independent Study FAQ (training.fema.gov/programs/independent-study/isfaq.aspx,
+      fetched 2026-12-07): "Unless otherwise indicated in the course
+      materials, under 17 USC § 105 these government produced materials are
+      not afforded copyright protection and are within the public domain.
+      Changes to original NDEMU content are not authorized by NDEMU. When
+      using NDEMU curriculum materials or portions thereof, agencies,
+      organizations and individuals should cite NDEMU as the originator of
+      the material." Third-party-credited material within the course
+      ("unless otherwise indicated") keeps its own terms; NDEMU attribution
+      ships in the ZIM index footer. Provenance: complete-course zip href
+      seen on the live materials page
+      https://training.fema.gov/programs/independent-study/courseMaterials.aspx?code=IS-242.b;
+      no ES edition on that page (EN only). Verified live 2026-12-07: HTTP
+      200 after 301 redirect, 117051931 bytes, PK zip magic.

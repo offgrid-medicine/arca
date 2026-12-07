@@ -832,6 +832,7 @@ def test_repo_manifest_payloads_set_on_every_entry():
             "xml",
             "html",
             "ocw-zip",
+            "fema-is",
             "video",
             "borden-books",
             "tool",

@@ -4,6 +4,13 @@
 # declare `redistributable: true`.
 # `name` is the human-readable license name used in ZIM attribution
 # footers; `spdx_or_url` links the license text (or an SPDX id).
+# Content tranche 1 (Task 1, FEMA Independent Study batch): FEMA/NDEMU
+# training course materials are US federal government works — public domain
+# under 17 USC §105 per the EMI IS FAQ: "Unless otherwise indicated in the
+# course materials, under 17 USC § 105 these government produced materials
+# are not afforded copyright protection and are within the public domain."
+# Per-entry notes carry the full quote, the NDEMU-as-originator attribution
+# requirement, and the "unless otherwise indicated" third-party caveat.
 public-domain-us-gov:
   name: Public domain (US government work)
   spdx_or_url: https://www.usa.gov/government-copyright
