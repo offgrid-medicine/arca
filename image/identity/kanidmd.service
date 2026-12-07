@@ -1,7 +1,10 @@
 # Verbatim copy of the unit shipped inside the pinned kanidmd 1.12.2 deb
 # (lib/systemd/system/kanidmd.service; manifest.yaml 'identity-kanidm',
-# fetched + sha256-verified 2026-12-07, identical on amd64 and arm64).
-# The appliance runs the upstream-hardened unit as shipped — it is NOT
+# fetched + sha256-verified 2026-12-07, identical on amd64 and arm64),
+# installed under the SAME name so it overrides the deb's unit — one unit
+# name (kanidmd.service) from deb install onward, so the bootstrap, the
+# backup unit, and daemon-reload all reference the live daemon. The
+# appliance runs the upstream-hardened unit as shipped — it is NOT
 # hand-rolled here. Bump the deb pin, re-copy this file, re-run the tests.
 # You should not need to edit this file. Instead, use a drop-in file by running:
 #   systemctl edit kanidmd.service

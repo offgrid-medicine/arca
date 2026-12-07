@@ -444,7 +444,10 @@ def main(argv: list[str] | None = None) -> int:
     ``site-env`` prints the appliance's site config as KEY=VALUE lines for
     shell consumption (provision-vm.sh stages them in the guest as
     site.env; the identity installer renders kanidm's domain from them).
-    Prints nothing when no site_domain is declared — pack installers treat
+    The domain is validated with ``validate_site_domain`` and refusals
+    exit 1: the staged file is sourced as ROOT in the guest, so nothing
+    the validator would refuse may survive (e.g. ``x;id``). Prints
+    nothing when no site_domain is declared — pack installers treat
     an absent site.env as "pack not enabled" (ruling IN-R2: packs land
     dark until appliance.yaml enables them). Domain syntax is validated
     ([a-z0-9.-] by validate_site_domain), so the output is safe to source.
@@ -477,6 +480,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "site-env":
         if appliance.site_domain is None:
             return 0
+        site_report = validate_site_domain(appliance.site_domain, appliance.passkeys)
+        for refusal in site_report.refusals:
+            print(f"refusal: {refusal}", file=sys.stderr)
+        for warning in site_report.warnings:
+            print(f"warning: {warning}", file=sys.stderr)
+        if site_report.refusals:
+            return 1
         print(f"SITE_DOMAIN={appliance.site_domain}")
         print(f"PASSKEYS={'true' if appliance.passkeys else 'false'}")
         return 0

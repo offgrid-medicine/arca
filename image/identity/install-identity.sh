@@ -3,7 +3,7 @@
 # guest installer's generic pack hook (image/vm/install-in-guest.sh) with
 # the staged pack dir as argument:
 #
-#   <pack-dir>/kanidm.service               (verbatim from the pinned deb)
+#   <pack-dir>/kanidmd.service               (verbatim from the pinned deb)
 #   <pack-dir>/arca-kanidm-backup.{service,timer}
 #   <pack-dir>/server.toml.tmpl             (rendered with the site domain)
 #   <pack-dir>/payload/                     (the pinned debs, pushed by
@@ -27,7 +27,6 @@ set -euo pipefail
 # MUST equal the sha256: pins on the manifest's 'identity-kanidm' source
 # (verified at fetch time on the host); they are re-verified here, in the
 # guest, before dpkg installs them — the pex discipline of
-# install-university.sh: these binaries become the appliance's IdP.
 # install-university.sh: these binaries become the appliance's IdP.
 KANIDM_VERSION="1.12.2"
 KANIDMD_DEB_SHA256_AMD64="8aa0c46a405a0fd7f5999c340060784b211d97f09ebbdf069d426fa09ad26eef"
@@ -83,7 +82,7 @@ preflight() {
     [[ "${EUID}" -eq 0 ]] || die "must run as root (install-in-guest.sh runs under sudo)"
     local pack="$1"
     local missing=0 f
-    for f in kanidm.service arca-kanidm-backup.service arca-kanidm-backup.timer \
+    for f in kanidmd.service arca-kanidm-backup.service arca-kanidm-backup.timer \
         server.toml.tmpl; do
         if [[ ! -f "${pack}/${f}" ]]; then
             echo "preflight: missing pack file: ${f}" >&2
@@ -143,7 +142,9 @@ verify_debs() {
     log "verifying Kanidm deb sha256 (${GUEST_ARCH})"
     local deb
     for deb in kanidmd kanidm-cli; do
-        echo "$(deb_digest "${deb^^}")  ${IDENTITY_DIR}/${deb}_${KANIDM_VERSION}_${GUEST_ARCH}.deb" |
+        # tr: bash uppercasing keeps the hyphen (KANIDM-CLI) which matches
+        # no case arm — normalize it to the pin constant's underscore.
+        echo "$(deb_digest "$(printf '%s' "${deb}" | tr '[:lower:]-' '[:upper:]_')")  ${IDENTITY_DIR}/${deb}_${KANIDM_VERSION}_${GUEST_ARCH}.deb" |
             sha256sum -c -
     done
 }
@@ -238,7 +239,7 @@ wait_for_kanidmd() {
         fi
         sleep 2
     done
-    die "kanidm did not answer on https://${SITE_DOMAIN}:8443 after 60s — check: journalctl -u kanidm.service"
+    die "kanidm did not answer on https://${SITE_DOMAIN}:8443 after 60s — check: journalctl -u kanidmd.service"
 }
 
 admin_password() {
@@ -252,22 +253,23 @@ bootstrap() {
     # cannot settle without a live server (university-wave pattern: pin
     # them at first VM verification).
     install -d -m 0755 /etc/arca
-    systemctl start kanidm.service
+    systemctl start kanidmd.service
     wait_for_kanidmd
     if [[ ! -f "${ADMIN_CRED}" ]]; then
         log "recovering the built-in kanidm admin credential"
-        systemctl stop kanidm.service
+        systemctl stop kanidmd.service
         local out pw
         out="$(kanidmd recover-account admin 2>/dev/null)" || {
-            systemctl start kanidm.service
+            systemctl start kanidmd.service
             die "kanidmd recover-account failed"
         }
-        systemctl start kanidm.service
+        systemctl start kanidmd.service
         wait_for_kanidmd
         # T7 LIVE VERIFY: recover-account prints the generated password
         # among its log lines; pin this extraction against the live
-        # daemon at first VM verification.
-        pw="$(printf '%s\n' "${out}" | grep -E '^[A-Za-z0-9_-]{16,}$' | tail -n 1)"
+        # daemon at first VM verification. The `|| true` keeps pipefail
+        # from aborting before the friendly empty-check below.
+        pw="$(printf '%s\n' "${out}" | grep -E '^[A-Za-z0-9_-]{16,}$' | tail -n 1 || true)"
         [[ -n "${pw}" ]] ||
             die "could not extract the admin password from recover-account output (T7: pin the parser)"
         install -m 0600 -o root -g root /dev/null "${ADMIN_CRED}"
@@ -331,18 +333,18 @@ write_enablement_marker() {
 install_units() {
     local pack="$1"
     log "installing identity units"
-    install -m 0644 "${pack}/kanidm.service" \
+    install -m 0644 "${pack}/kanidmd.service" \
         "${pack}/arca-kanidm-backup.service" \
         "${pack}/arca-kanidm-backup.timer" /etc/systemd/system/
     systemctl daemon-reload
-    systemctl enable kanidm.service arca-kanidm-backup.timer
+    systemctl enable kanidmd.service arca-kanidm-backup.timer
     if [[ "${KANIDM_NEEDS_RESTART}" -eq 1 ]]; then
         log "restarting kanidm (package/config/certs changed)"
-        systemctl restart kanidm.service
+        systemctl restart kanidmd.service
     else
         # unchanged re-run: start only if not running — never bounce a
         # live IdP (restart re-arms the weekly backup timer regardless).
-        systemctl start kanidm.service
+        systemctl start kanidmd.service
         systemctl restart arca-kanidm-backup.timer
     fi
     # The hub reads the enablement marker at service start, and the base
@@ -374,7 +376,7 @@ main() {
     install_units "${pack}"
     log "done — kanidm on https://${SITE_DOMAIN}:8443 (LDAPS :3636);"
     log "ops payload: ${SITE_CERT_DIR}/ca.pem + ca.fingerprint;"
-    log "watch: journalctl -u kanidm.service -f"
+    log "watch: journalctl -u kanidmd.service -f"
 }
 
 main "$@"

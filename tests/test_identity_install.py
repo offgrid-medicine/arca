@@ -32,7 +32,7 @@ from cryptography.x509.oid import ExtensionOID
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 IDENTITY_IMAGE = REPO_ROOT / "image" / "identity"
-KANIDM_SERVICE = IDENTITY_IMAGE / "kanidm.service"
+KANIDM_SERVICE = IDENTITY_IMAGE / "kanidmd.service"
 BACKUP_SERVICE = IDENTITY_IMAGE / "arca-kanidm-backup.service"
 BACKUP_TIMER = IDENTITY_IMAGE / "arca-kanidm-backup.timer"
 SERVER_TMPL = IDENTITY_IMAGE / "server.toml.tmpl"
@@ -250,7 +250,7 @@ def test_install_identity_script_syntax_and_preflight():
     # Preflight requires the pack files it installs.
     preflight = text.split("preflight()", 1)[1].split("\n}", 1)[0]
     for f in (
-        "kanidm.service",
+        "kanidmd.service",
         "arca-kanidm-backup.service",
         "arca-kanidm-backup.timer",
         "server.toml.tmpl",
@@ -376,7 +376,7 @@ def test_install_identity_enables_kanidm_and_backup_timer():
     text = read(INSTALL_SCRIPT)
     assert "daemon-reload" in text
     assert re.search(
-        r"systemctl enable[^\n]*kanidm\.service[^\n]*arca-kanidm-backup\.timer",
+        r"systemctl enable[^\n]*kanidmd\.service[^\n]*arca-kanidm-backup\.timer",
         text,
     )
     # The hub restart is conditional; kanidm restarts only when its
@@ -387,12 +387,15 @@ def test_install_identity_enables_kanidm_and_backup_timer():
 # --- systemd units -----------------------------------------------------------------
 
 
-def test_kanidm_service_is_the_pinned_debs_unit():
+def test_kanidmd_service_is_the_pinned_debs_unit():
     unit = read(KANIDM_SERVICE)
-    assert KANIDM_SERVICE.is_file(), "missing image/identity/kanidm.service"
+    assert KANIDM_SERVICE.is_file(), "missing image/identity/kanidmd.service"
     # The pinned deb ships a hardened unit; the appliance runs that unit
-    # verbatim (provenance header in the file), it is not hand-rolled.
+    # verbatim (provenance header in the file), installed under the SAME
+    # name so it overrides the deb's — one unit name from deb install
+    # onward, not hand-rolled on a second name.
     assert "kanidmd 1.12.2 deb" in unit
+    assert "overrides the deb's unit" in unit
     assert "ExecStart=/usr/bin/kanidmd server" in unit
     assert "DynamicUser=yes" in unit
     assert "Group=kanidmd" in unit
@@ -482,3 +485,79 @@ def test_packs_site_env_silent_without_domain(tmp_path, capsys):
     rc = packs.main(["site-env", str(appliance), str(tmp_path / "packs")])
     assert rc == 0
     assert capsys.readouterr().out == ""
+
+
+def test_packs_site_env_refuses_unvalidated_domain(tmp_path, capsys):
+    # The staged site.env is SOURCED AS ROOT in the guest: site-env must
+    # run the same validator as `validate` and refuse (exit 1, no output
+    # lines) anything that would be shell metacharacters or junk.
+    from compendium import packs
+
+    appliance = tmp_path / "appliance.yaml"
+    appliance.write_text(
+        "packs: [identity]\n"
+        "ram_gb: 4\nstorage_gb: 40\nshape: full\n"
+        "site_domain: x;id\n"
+    )
+    (tmp_path / "packs").mkdir()
+    rc = packs.main(["site-env", str(appliance), str(tmp_path / "packs")])
+    assert rc == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "refusal:" in captured.err
+
+
+# --- Fix round 1: shell-execution + unit-name consistency ----------------------
+
+
+@pytest.mark.parametrize("arch", ["amd64", "arm64"])
+def test_verify_debs_executes_lookup_for_both_debs(arch):
+    # Review Critical 1 (bash uppercasing kept the hyphen in KANIDM-CLI,
+    # matching no deb_digest case arm) was invisible to grep-level tests.
+    # Execute the real verify_debs lookup in a bash subshell for both
+    # arches, capturing the sha256sum -c check lines, and assert each
+    # digest+path pair matches the manifest pin.
+    script = read(INSTALL_SCRIPT)
+    body = script.replace('main "$@"', ":")
+    harness = (
+        body
+        + f"""
+log() {{ :; }}
+die() {{ echo "DIE: $*" >&2; exit 1; }}
+CAPTURED="$(mktemp)"
+sha256sum() {{ cat >> "${{CAPTURED}}"; }}
+GUEST_ARCH="{arch}"
+verify_debs
+cat "${{CAPTURED}}"
+"""
+    )
+    result = subprocess.run(
+        ["bash", "-c", harness], check=False, capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr
+    expected = {
+        (
+            f"{PINNED_SHA256[f'kanidmd_1.12.2_{arch}.deb']}  "
+            f"/opt/compendium/identity/kanidmd_1.12.2_{arch}.deb"
+        ),
+        (
+            f"{PINNED_SHA256[f'kanidm-cli_1.12.2_{arch}.deb']}  "
+            f"/opt/compendium/identity/kanidm-cli_1.12.2_{arch}.deb"
+        ),
+    }
+    assert set(result.stdout.splitlines()) == expected, result.stdout
+
+
+def test_backup_unit_targets_the_same_unit_as_the_daemon():
+    # Review Critical 3: the trap must restart the SAME unit the backup
+    # stopped, and that unit must be the live daemon the pack ships.
+    backup = read(BACKUP_SERVICE)
+    stop = re.search(r"systemctl stop (\S+)", backup).group(1)
+    start = re.search(r'trap "systemctl start (\S+)" EXIT', backup).group(1)
+    assert stop == start == KANIDM_SERVICE.name, (
+        f"backup unit stop/start ({stop}/{start}) must equal the daemon "
+        f"unit ({KANIDM_SERVICE.name})"
+    )
+    text = read(INSTALL_SCRIPT)
+    assert "systemctl enable kanidmd.service" in text
+    assert "systemctl restart kanidmd.service" in text
