@@ -33,6 +33,7 @@ DB_IMAGES_PREFIX = "pfw-images/dbimages/"
 _HREF_RE = re.compile(r"""href\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
 _H1_RE = re.compile(r"<h1\b[^>]*>(.*?)</h1>", re.IGNORECASE | re.DOTALL)
 _H2_RE = re.compile(r"<h2\b[^>]*>(.*?)</h2>", re.IGNORECASE | re.DOTALL)
+_H3_RE = re.compile(r"<h3\b[^>]*>(.*?)</h3>", re.IGNORECASE | re.DOTALL)
 # Real zimit book pages carry the book title in <h2|h3 id="bookTitle">;
 # the backreference keeps a mismatched </h3> from closing an <h2>.
 _BOOK_TITLE_RE = re.compile(
@@ -213,20 +214,22 @@ def _page_title(html: str, slug: str) -> str:
     Real zimit book pages have NO <h1> and a site-wide <title>; the book
     title lives in ``<h2|h3 id="bookTitle">`` (sometimes present but
     empty). Resolution order: #bookTitle text, first non-empty plain
-    <h2>, <h1>, <title> (skipped when it is the site-wide "Borden
-    Institute | U.S. Army Medical Center of Excellence" banner), and
-    finally the humanized slug — a page never yields the generic site
-    title.
+    <h2>, first non-empty plain <h3> (ruling CQ-R6 — recovers pages
+    whose only title heading is an h3), <h1>, <title> (skipped when it
+    is the site-wide "Borden Institute | U.S. Army Medical Center of
+    Excellence" banner), and finally the humanized slug — a page never
+    yields the generic site title.
     """
     match = _BOOK_TITLE_RE.search(html)
     if match:
         title = _clean(match.group(2))
         if title:
             return title
-    for match in _H2_RE.finditer(html):
-        title = _clean(match.group(1))
-        if title:
-            return title
+    for pattern in (_H2_RE, _H3_RE):
+        for match in pattern.finditer(html):
+            title = _clean(match.group(1))
+            if title:
+                return title
     match = _H1_RE.search(html)
     if match:
         title = _clean(match.group(1))

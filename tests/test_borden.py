@@ -252,6 +252,17 @@ def test_page_title_h1_then_non_site_title():
     )
 
 
+def test_page_title_plain_h3_when_no_h2():
+    # Ruling CQ-R6: a page whose only title heading is a plain <h3>
+    # (empty #bookTitle, no h2) resolves to that h3, not the slug.
+    html = (
+        f"<html><head><title>{SITE_TITLE}</title></head><body>"
+        '<h2 id="bookTitle"></h2><h3>Promoting Successful Integration</h3>'
+        "</body></html>"
+    )
+    assert _page_title(html, "borden-psi") == "Promoting Successful Integration"
+
+
 def test_page_title_site_title_and_missing_headings_fall_back_to_slug():
     html = f"<html><head><title>{SITE_TITLE}</title></head><body><p>x</p></body></html>"
     assert _page_title(html, "borden-8-information-for-authors") == (
