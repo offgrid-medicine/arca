@@ -39,6 +39,10 @@ APPLIANCE_REQUIRED_KEYS = {"packs", "ram_gb", "storage_gb", "shape"}
 # Operator-facing labels for hardware_floor keys in refusal messages.
 _FLOOR_LABELS = {"ram_gb": "RAM", "storage_gb": "storage"}
 
+# Resources an appliance declares; floor keys outside this set can never be
+# enforced, so load_pack rejects them (refuse-to-build, not silent skip).
+FLOOR_KEYS = set(_FLOOR_LABELS)
+
 
 class PackError(Exception):
     """A pack manifest or appliance declaration violation."""
@@ -81,7 +85,7 @@ def load_pack(path: Path) -> Pack:
     if not isinstance(name, str) or not name:
         raise PackError(f"{path}: 'name' must be a non-empty string")
     klass = data["class"]
-    if klass not in PACK_CLASSES:
+    if not isinstance(klass, str) or klass not in PACK_CLASSES:
         raise PackError(
             f"pack {name!r}: 'class' must be one of {sorted(PACK_CLASSES)}, "
             f"got {klass!r}"
@@ -94,7 +98,7 @@ def load_pack(path: Path) -> Pack:
         raise PackError(f"pack {name!r}: 'services' must be a list of strings")
     ports = data["ports"]
     if not isinstance(ports, dict) or not all(
-        isinstance(svc, str) and isinstance(port, int) and 0 < port < 65536
+        isinstance(svc, str) and isinstance(port, int) and 0 < port <= 65535
         for svc, port in ports.items()
     ):
         raise PackError(
@@ -108,6 +112,12 @@ def load_pack(path: Path) -> Pack:
         raise PackError(
             f"pack {name!r}: 'hardware_floor' must map resource names to "
             "non-negative integers"
+        )
+    unknown_floor = set(floor) - FLOOR_KEYS
+    if unknown_floor:
+        raise PackError(
+            f"pack {name!r}: unknown 'hardware_floor' keys: "
+            f"{sorted(unknown_floor)} (allowed: {sorted(FLOOR_KEYS)})"
         )
     for key in ("state", "depends"):
         value = data[key]
@@ -150,7 +160,7 @@ def load_appliance(path: Path) -> Appliance:
         if not isinstance(value, int) or value < 1:
             raise PackError(f"{path}: {key!r} must be a positive integer")
     shape = data["shape"]
-    if shape not in APPLIANCE_SHAPES:
+    if not isinstance(shape, str) or shape not in APPLIANCE_SHAPES:
         raise PackError(
             f"{path}: 'shape' must be one of {sorted(APPLIANCE_SHAPES)}, "
             f"got {shape!r}"

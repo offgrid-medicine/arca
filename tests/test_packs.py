@@ -133,6 +133,32 @@ def test_unknown_class_raises_pack_error(tmp_path):
         load_pack(path)
 
 
+def test_unknown_floor_key_raises_pack_error(tmp_path):
+    path = write_pack(
+        tmp_path, VALID_PACK.replace("ram_gb: 1", "ram_gbs: 1")
+    )
+    with pytest.raises(PackError, match="ram_gbs"):
+        load_pack(path)
+
+
+def test_port_65535_accepted(tmp_path):
+    path = write_pack(tmp_path, VALID_PACK.replace("9000", "65535"))
+    assert load_pack(path).ports == {"demo": 65535}
+
+
+def test_unhashable_class_raises_pack_error(tmp_path):
+    path = write_pack(tmp_path, VALID_PACK.replace("class: content", "class: [content]"))
+    with pytest.raises(PackError):
+        load_pack(path)
+
+
+def test_unhashable_shape_raises_pack_error(tmp_path):
+    path = tmp_path / "appliance.yaml"
+    path.write_text("packs: []\nram_gb: 4\nstorage_gb: 40\nshape: [full]\n")
+    with pytest.raises(PackError):
+        load_appliance(path)
+
+
 def test_invalid_appliance_shape_raises_pack_error(tmp_path):
     path = tmp_path / "appliance.yaml"
     path.write_text("packs: []\nram_gb: 4\nstorage_gb: 40\nshape: slim\n")
