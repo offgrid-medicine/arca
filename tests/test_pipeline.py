@@ -1198,6 +1198,123 @@ def test_ocw_lane_downloads_zip_through_fetcher(tmp_path, monkeypatch):
     assert input_result.sha256 == hashlib.sha256(fixture_zip).hexdigest()
 
 
+# --- Content-quality wave, Task 3: OCW lane builds structured course ZIMs -----
+
+
+def _ocw_structured_fixture_zip(path):
+    # Same course as _ocw_fixture_zip but carrying the OCW data.json
+    # metadata the structure parser (Task 1) consumes.
+    import zipfile
+
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr(
+            "data.json",
+            json.dumps(
+                {
+                    "course_title": "MIT OCW: Test Course",
+                    "course_description": "<p>A test course.</p>",
+                }
+            ),
+        )
+        zf.writestr(
+            "resources/lec1/data.json",
+            json.dumps(
+                {
+                    "title": "Lecture 1: Introduction",
+                    "file": "0a6e1af21c6654caac02ec9d98edc667_lec1.pdf",
+                    "parent_title": "Lectures",
+                }
+            ),
+        )
+        zf.writestr(
+            "resources/lec2/data.json",
+            json.dumps(
+                {
+                    "title": "Lecture 2: Cells",
+                    "file": "lec2.pdf",
+                    "parent_title": "Lectures",
+                }
+            ),
+        )
+        zf.writestr(
+            "static_resources/0a6e1af21c6654caac02ec9d98edc667_lec1.pdf", OCW_PDF_A
+        )
+        zf.writestr("static_resources/lec2.pdf", OCW_PDF_B)
+    return path
+
+
+@pytest.fixture
+def ocw_structured_content_dir(content_dir):
+    content, manifest_path = content_dir
+    manifest_path.write_text(manifest_path.read_text() + OCW_SOURCE_YAML)
+    staged = content / "staging" / "ocw-test-course"
+    staged.mkdir(parents=True)
+    _ocw_structured_fixture_zip(staged / OCW_ZIP_NAME)
+    return content, manifest_path
+
+
+def test_zims_stage_builds_structured_ocw_zim(
+    ocw_structured_content_dir, monkeypatch, capsys
+):
+    content, manifest_path = ocw_structured_content_dir
+    built = {}
+
+    def fake_structured(structure, files_dir, title, lang, out_path, **kwargs):
+        built["structure"] = structure
+        built["files_dir"] = Path(files_dir)
+        built["title"] = title
+        built["lang"] = lang
+        built["out_path"] = Path(out_path)
+        built["kwargs"] = kwargs
+        Path(out_path).write_bytes(b"fake built structured ocw zim")
+        return Path(out_path)
+
+    def fail_flat(*args, **kwargs):
+        raise AssertionError("a structured course must not use the flat PDF lane")
+
+    monkeypatch.setattr("compendium.zim.build_structured_zim", fake_structured)
+    monkeypatch.setattr("compendium.zim.build_pdf_zim", fail_flat)
+
+    assert run_without_skip_zim(content, manifest_path) == 0
+
+    # The parsed course structure drives the build; item files carry the
+    # hash-stripped staged names and exist in the extraction dir.
+    structure = built["structure"]
+    assert structure.title == "MIT OCW: Test Course"
+    (section,) = structure.sections
+    assert section.title == "Lectures"
+    assert [(item.kind, item.file) for item in section.items] == [
+        ("pdf", "lec1.pdf"),
+        ("pdf", "lec2.pdf"),
+    ]
+    for item in section.items:
+        assert (built["files_dir"] / item.file).is_file()
+    assert built["title"] == "MIT OCW: Test Course"
+    assert built["lang"] == "en"
+    assert built["kwargs"]["creator"] == "MIT OpenCourseWare"
+    assert "ocw-test-course" in built["kwargs"]["attribution"]
+    assert built["out_path"].name == "ocw_test_course_en_2026-12.zim"
+
+    # The record shape is identical to the flat lane's (schema v3).
+    catalog = json.loads((content / "zims" / "zims.json").read_text())
+    by_name = {entry["name"]: entry for entry in catalog}
+    assert by_name["ocw_test_course_en_2026-12"] == {
+        "name": "ocw_test_course_en_2026-12",
+        "title": "MIT OCW: Test Course",
+        "lang": "en",
+        "tiers": [2, 3],
+        "source": "ocw-test-course",
+        "license_name": "CC BY-NC-SA 4.0",
+        "type": "course",
+        "kind": "zim",
+    }
+
+    bundle = json.loads((content / "bundle-manifest.json").read_text())
+    entries = [a for a in bundle["artifacts"] if "ocw_test_course" in a["path"]]
+    assert len(entries) == 1
+    assert "ocw-test-course" in entries[0]["provenance"]
+
+
 # --- Wave 3, Task 4: Khan Academy channel lane (ruling W3-R4) ----------------
 
 KHAN_DB_NAME = "c9d7f950ab6b5a1199e3d6c10d7f0103.sqlite3"

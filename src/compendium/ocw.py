@@ -4,21 +4,25 @@ Each manifest ``payload: ocw-zip`` source is one hand-picked, per-course
 vetted OCW course (controller ruling W2-R7: course URLs stay
 manifest-listed; no sitemap/API enumeration — the license gate requires a
 per-course audit trail). The pipeline downloads the course zip through the
-generic fetcher (sha256-pinned per zip filename) and
-:func:`extract_course_pdfs` stages the course's PDFs for the existing PDF
-ZIM lane (one ``ocw_<slug>_en_<edition>.zim`` per course).
+generic fetcher (sha256-pinned per zip filename) and stages the course's
+files for the ZIM lanes (one ``ocw_<slug>_en_<edition>.zim`` per course):
+:func:`extract_course_files` keeps PDFs and transcript/text files for the
+structured course ZIM (content-quality wave, Task 3), while
+:func:`extract_course_pdfs` keeps the PDF-only staging the flat fallback
+lane uses.
 
 OCW course zips carry the full course site (HTML, CSS, MathJax) with the
 course's files under ``static_resources/``, prefixed with a 32-hex
 content-hash (``<md5>_lecture1.pdf``). Videos are never in the zips
-(upstream policy), so a course ZIM is PDFs-only.
+(upstream policy), so a course ZIM never carries video.
 
 Extraction is defensive (Review Focus 4, binding): absolute and ``..``
-entry names are rejected, only ``*.pdf`` entries are kept, and a
-per-course byte cap guards against oversized/hostile archives. PDFs are
-flattened into the destination directory with the content-hash prefix
-stripped for readable ZIM index pages; when two distinct files would
-collide on the stripped name, the later one keeps its prefixed name.
+entry names are rejected, only entries with an allowed suffix are kept,
+and a per-course byte cap guards against oversized/hostile archives.
+Files are flattened into the destination directory with the content-hash
+prefix stripped so staged names match the ``CourseItem.file`` names the
+structure parser emits; when two distinct files would collide on the
+stripped name, the later one keeps its prefixed name.
 """
 
 import re
@@ -35,9 +39,12 @@ _CHUNK_SIZE = 1024 * 1024
 # OCW prefixes static_resources filenames with a 32-hex content hash.
 _HASH_PREFIX = re.compile(r"^[0-9a-f]{32}_")
 
+_PDF_SUFFIXES = (".pdf",)
+_COURSE_SUFFIXES = (".pdf", ".webvtt", ".vtt", ".txt")
+
 
 class OcwError(Exception):
-    """A course-zip extraction failure (cap exceeded or no PDFs found)."""
+    """A course-zip extraction failure (cap exceeded or nothing kept)."""
 
 
 def extract_course_pdfs(
@@ -50,6 +57,26 @@ def extract_course_pdfs(
     is capped at ``cap_bytes`` — exceeding it raises :class:`OcwError`,
     as does a zip containing no PDFs (never a silent empty ZIM).
     """
+    return _extract_files(zip_path, dest_dir, cap_bytes, _PDF_SUFFIXES, "PDF")
+
+
+def extract_course_files(
+    zip_path: Path, dest_dir: Path, cap_bytes: int = MAX_COURSE_BYTES
+) -> list[Path]:
+    """Extract a course zip's PDFs and transcript/text files into ``dest_dir``.
+
+    Same guards as :func:`extract_course_pdfs` (safe names only, byte cap,
+    loud-empty) but keeps ``.pdf``, ``.webvtt``, ``.vtt`` and ``.txt``
+    entries, so the staged directory holds every file a structured course
+    ZIM links. Hash-prefix stripping matches the structure parser's
+    ``CourseItem.file`` names.
+    """
+    return _extract_files(zip_path, dest_dir, cap_bytes, _COURSE_SUFFIXES, "PDF/transcript")
+
+
+def _extract_files(
+    zip_path: Path, dest_dir: Path, cap_bytes: int, suffixes: tuple, what: str
+) -> list[Path]:
     zip_path = Path(zip_path)
     dest_dir = Path(dest_dir)
     extracted: dict[str, Path] = {}
@@ -57,7 +84,7 @@ def extract_course_pdfs(
     with zipfile.ZipFile(zip_path) as zf:
         for info in zf.infolist():
             name = info.filename
-            if info.is_dir() or not name.lower().endswith(".pdf"):
+            if info.is_dir() or not name.lower().endswith(suffixes):
                 continue
             parts = PurePosixPath(name)
             if parts.is_absolute() or ".." in parts.parts:
@@ -81,11 +108,11 @@ def extract_course_pdfs(
                     if total > cap_bytes:
                         dest.unlink(missing_ok=True)
                         raise OcwError(
-                            f"{zip_path.name}: extracted PDFs exceed the "
-                            f"{cap_bytes}-byte per-course cap"
+                            f"{zip_path.name}: extracted {what} files exceed "
+                            f"the {cap_bytes}-byte per-course cap"
                         )
                     out.write(chunk)
             extracted[target_name] = dest
     if not extracted:
-        raise OcwError(f"{zip_path.name}: no PDF entries found in course zip")
+        raise OcwError(f"{zip_path.name}: no {what} entries found in course zip")
     return [extracted[name] for name in sorted(extracted)]

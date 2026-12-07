@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from compendium.manifest import load_manifest
-from compendium.ocw import OcwError, extract_course_pdfs
+from compendium.ocw import OcwError, extract_course_files, extract_course_pdfs
 from compendium.sources import stage_pdf_source
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -117,6 +117,61 @@ def test_zip_without_pdfs_fails_loudly(tmp_path):
 
     with pytest.raises(OcwError, match="no PDF"):
         extract_course_pdfs(zip_path, tmp_path / "out")
+
+
+VTT = b"WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello.\n"
+TXT = b"Plain text transcript.\n"
+
+
+def test_extract_course_files_keeps_pdfs_transcripts_and_text(tmp_path):
+    # The structured lane stages everything build_structured_zim may need:
+    # PDFs, WebVTT/VTT transcripts, and .txt pages — with the same guards
+    # and the same 32-hex prefix stripping as the PDF-only extractor.
+    zip_path = make_course_zip(
+        tmp_path / "course.zip",
+        {
+            f"static_resources/{HASH}_lec1.pdf": PDF_A,
+            f"static_resources/{HASH}_lec1.vtt": VTT,
+            "static_resources/lec2.webvtt": VTT,
+            "static_resources/notes.txt": TXT,
+            "static_resources/lec1.mp4": MP4,
+            "static_resources/site.css": b"body { margin: 0; }",
+            "../evil.pdf": PDF_C,
+            "static_resources/../../escape.txt": TXT,
+        },
+    )
+
+    files = extract_course_files(zip_path, tmp_path / "out")
+
+    assert [p.name for p in files] == [
+        "lec1.pdf",
+        "lec1.vtt",
+        "lec2.webvtt",
+        "notes.txt",
+    ]
+    assert (tmp_path / "out" / "lec1.vtt").read_bytes() == VTT
+    assert (tmp_path / "out" / "notes.txt").read_bytes() == TXT
+    # Nothing escaped the dest dir and nothing unsafe landed anywhere.
+    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == [
+        "lec1.pdf",
+        "lec1.vtt",
+        "lec2.webvtt",
+        "notes.txt",
+    ]
+    assert not (tmp_path / "evil.pdf").exists()
+    assert not (tmp_path / "escape.txt").exists()
+
+
+def test_extract_course_files_enforces_the_cap(tmp_path):
+    zip_path = make_course_zip(
+        tmp_path / "course.zip",
+        {"static_resources/a.pdf": PDF_A, "static_resources/b.webvtt": VTT},
+    )
+
+    with pytest.raises(OcwError, match="cap"):
+        extract_course_files(
+            zip_path, tmp_path / "out", cap_bytes=len(PDF_A) + len(VTT) - 1
+        )
 
 
 def _load_repo_sources():

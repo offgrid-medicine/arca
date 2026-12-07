@@ -1075,20 +1075,24 @@ def _build_ocw_source_zims(
     skip_fetch: bool,
     transport=None,
 ) -> dict:
-    """MIT OCW course-zip lane: one course zip -> one ZIM of course PDFs.
+    """MIT OCW course-zip lane: one course zip -> one ZIM per course.
 
     The zip is fetched through the generic fetcher under its own filename
     (so the manifest's ``sha256:`` map pins it per file) into
-    ``staging/<source>/``, its PDFs are extracted with the Review Focus 4
-    guards (safe names only, ``*.pdf`` only, per-course cap), and they
-    build into ``ocw_<slug>_<lang>_<edition>.zim`` via the existing PDF
-    ZIM lane. ``--skip-fetch`` rebuilds from the staged zip and fails
-    loudly when it is missing. A ZIM newer than its staged zip is left
-    untouched. Returns one record (same shape as the pdf lane's), so the
-    zims.json catalog and the bundle manifest pick it up unchanged.
+    ``staging/<source>/`` and its files are extracted with the Review
+    Focus 4 guards (safe names only, per-course cap). When the zip carries
+    OCW course metadata (``resources/*/data.json``) the parsed course
+    structure builds a sectioned ZIM via ``build_structured_zim``; a zip
+    without structure degrades to the flat PDF lane (``build_pdf_zim``,
+    logged). Both build into ``ocw_<slug>_<lang>_<edition>.zim``.
+    ``--skip-fetch`` rebuilds from the staged zip and fails loudly when it
+    is missing. A ZIM newer than its staged zip is left untouched. Returns
+    one record (same shape as the pdf lane's), so the zims.json catalog
+    and the bundle manifest pick it up unchanged.
     """
-    from compendium.ocw import extract_course_pdfs
-    from compendium.zim import build_pdf_zim
+    from compendium.ocw import OcwError, extract_course_files
+    from compendium.ocw_structure import parse_course_structure
+    from compendium.zim import build_pdf_zim, build_structured_zim
 
     staged_dir = staging_root / source.name
     zip_name = PurePosixPath(urlsplit(source.url).path).name
@@ -1126,19 +1130,35 @@ def _build_ocw_source_zims(
             f"{source.name}: {zip_name} sha256:{result.sha256} {pin_status} "
             f"provenance:{provenance} ({_human(result.bytes)})",
         )
-        pdf_dir = staged_dir / "pdfs"
-        if pdf_dir.exists():
-            shutil.rmtree(pdf_dir)  # rebuild from the zip, never stale files
-        pdfs = extract_course_pdfs(result.path, pdf_dir)
-        _log("zims", f"{source.name}: extracted {len(pdfs)} PDFs from {zip_name}")
-        build_pdf_zim(
-            pdfs,
-            _source_title(source),
-            source.languages[0],
-            out_path,
-            creator=_zim_creator(source.name),
-            attribution=_zim_attribution(source, license_map),
-        )
+        files_dir = staged_dir / "files"
+        if files_dir.exists():
+            shutil.rmtree(files_dir)  # rebuild from the zip, never stale files
+        staged = extract_course_files(result.path, files_dir)
+        _log("zims", f"{source.name}: extracted {len(staged)} files from {zip_name}")
+        structure = parse_course_structure(result.path)
+        if structure is not None:
+            build_structured_zim(
+                structure,
+                files_dir,
+                _source_title(source),
+                source.languages[0],
+                out_path,
+                creator=_zim_creator(source.name),
+                attribution=_zim_attribution(source, license_map),
+            )
+        else:
+            _log("zims", f"{source.name}: no course structure; flat index")
+            pdfs = [p for p in staged if p.suffix.lower() == ".pdf"]
+            if not pdfs:
+                raise OcwError(f"{zip_name}: no PDF entries found in course zip")
+            build_pdf_zim(
+                pdfs,
+                _source_title(source),
+                source.languages[0],
+                out_path,
+                creator=_zim_creator(source.name),
+                attribution=_zim_attribution(source, license_map),
+            )
         _log(
             "zims",
             f"{source.name}: built {out_path.name} ({_human(out_path.stat().st_size)})",
