@@ -231,7 +231,16 @@ document is the map, not the plan.
   (fits the core budget, survives zero connectivity forever) and
   *on-demand* (delivered post-install over any link, including
   sneakernet). The own-lane updates machinery (W3-R9) is the delivery
-  path for on-demand content packs.
+  path for on-demand content packs. **Which content from which source
+  lands in which class is an explicit per-source curation decision**,
+  made when the source enters the manifest and revisited as the bundle
+  evolves: the criteria are clinical/operational criticality (would a
+  never-connected site fail without it?), byte cost against the core
+  budget, language coverage, and update cadence. The assignment is
+  recorded per source in the manifest (a `distribution: core |
+  on-demand` field when the own-lane updates machinery lands; until
+  then, core is the default and the decision lives in each source's
+  manifest comments and `license_note` discipline).
 
 ## Builder's calls (open to correction)
 
