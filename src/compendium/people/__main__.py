@@ -33,8 +33,26 @@ DEFAULT_TOKEN_FILE = "/etc/arca/kanidm-service-account"
 DEFAULT_CA_CERT = "/etc/arca/kanidm/ca.pem"
 DEFAULT_SESSION_SECRET_FILE = "/etc/arca/people-session-key"
 DEFAULT_OIDC_CLIENT_ID = "arca-people"
+# The arca-notify dispatch queue (notify pack, Task 5): the channel
+# writer the person form saves through is wired when the notify pack has
+# installed its queue db. person_id passed to the writer is the Kanidm
+# person name.
+DEFAULT_QUEUE_DB = "/var/lib/arca-notify/queue.db"
 
 PEOPLE_PACKAGE_DIR = Path(__file__).parent
+
+
+def build_channel_writer(queue_db: Path):
+    """The arca-people -> arca-notify bridge: the real
+    ``channel_writer(person_id, email, phone)`` callable backed by the
+    notify pack's channel table, or None when the notify pack has not
+    installed its queue db (the person page then says channels are not
+    being stored — its existing 'absent' state)."""
+    if not queue_db.exists():
+        return None
+    from compendium.notify.channels import make_channel_writer
+
+    return make_channel_writer(queue_db)
 
 
 def _read_secret_file(path: Path, what: str) -> str:
@@ -90,6 +108,12 @@ def main() -> None:
                         default=Path(DEFAULT_SESSION_SECRET_FILE),
                         help="root-only session-signing key; created 0o600 "
                         "on first start if absent")
+    parser.add_argument("--queue-db", type=Path,
+                        default=Path(DEFAULT_QUEUE_DB),
+                        help="arca-notify dispatch queue db; the channel "
+                        "writer is wired when it exists (the notify pack "
+                        "installed it), so person saves also store "
+                        f"notification channels (default: {DEFAULT_QUEUE_DB})")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--host", default=DEFAULT_HOST)
     args = parser.parse_args()
@@ -125,7 +149,7 @@ def main() -> None:
     app = create_app(
         kanidm=kanidm,
         oidc_config=oidc_config,
-        channel_writer=None,  # T5 (arca-notify) wires the real writer
+        channel_writer=build_channel_writer(args.queue_db),
         session_secret=_load_or_create_session_secret(args.session_secret_file),
         admin_group=args.admin_group,
     )

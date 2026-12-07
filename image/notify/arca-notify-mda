@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# arca-notify-mda: the OpenSMTPD pipe target for the notify pack.
+#
+# smtpd executes pipe actions privileged, so this wrapper drops to the
+# compendium service user before touching the dispatch queue — the API
+# (arca-notify.service), the dispatcher (arca-notify-smtp.service), and
+# this pipe all write the same SQLite file as one uid, no cross-uid
+# permission knots. The pipe itself (compendium.notify.mda) never exits
+# non-zero: malformed mail is a rejected queue row + stderr log line, so
+# smtpd keeps piping every next message to us.
+#
+# ARCA_NOTIFY_QUEUE overrides the queue db path (tests); the appliance
+# default (/var/lib/arca-notify/queue.db) needs no environment.
+
+set -euo pipefail
+
+exec runuser -u compendium -- /opt/compendium/venv/bin/python -m compendium.notify.mda
