@@ -222,6 +222,16 @@ document is the map, not the plan.
 - EMR selection requires native FHIR support.
 - The base stays domain-agnostic (expansion beyond medicine = same base,
   different packs).
+- **The 64 GB budget bounds the never-connected core image only**
+  (2026-12-06): the pre-installed bundle must carry the top-priority
+  content for an appliance that never sees a network. When connectivity
+  exists, larger or lower-priority content packs (e.g. the full Khan
+  channel, additional libraries) are chosen and fetched on demand after
+  install. Content selection is therefore two classes: *first-install*
+  (fits the core budget, survives zero connectivity forever) and
+  *on-demand* (delivered post-install over any link, including
+  sneakernet). The own-lane updates machinery (W3-R9) is the delivery
+  path for on-demand content packs.
 
 ## Builder's calls (open to correction)
 

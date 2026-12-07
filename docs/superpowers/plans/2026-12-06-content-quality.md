@@ -16,6 +16,7 @@
 - `uv run pytest -q` and `uv run ruff check src tests` must pass at every commit. Ruff is ALWAYS scoped to `src tests`.
 - Conventional commits. No new dependencies (libzim comes with zimscraperlib).
 - ZIM filenames for OCW courses are unchanged (`ocw_<slug>_<lang>_<edition>.zim` via `pipeline.zim_filename`).
+- The 64 GB bundle budget is the **never-connected core image** budget (user decision 2026-12-06): everything shipped by this plan is first-install content and must fit it. On-demand content packs (fetched post-install when connectivity exists) are a separate, later delivery path — this wave's ZIMs stay core.
 - The offline rule is binding: generated pages contain no absolute external `href`/`src`; links are unwrapped to anchor text (the `khan.py` pattern).
 - Every ZIM footer carries the source's real attribution via `_zim_attribution(source, license_map)`; license gate (manifest `license_note` + `licenses.yaml`) stays binding.
 - Verified recon facts (2026-12-06, HST.S14 zip + borden ZIM via VM proxy):
@@ -106,7 +107,7 @@ Pipeline behavior: `_build_ocw_source_zims` extracts files, calls `parse_course_
 - Test: `tests/test_borden.py` (create), `tests/test_manifest.py`/`tests/test_pipeline.py` (extend)
 
 **Interfaces:**
-- Consumes: `build_structured_zim` (Task 2); `libzim.reader.Archive`.
+- Consumes: `build_structured_zim` (Task 2) — the lane constructs Task 1's `CourseStructure`/`CourseSection`/`CourseItem` records for each book; `libzim.reader.Archive` for reading the zimit ZIM.
 - Produces:
   - `BookFile` dataclass: `name: str` (percent-decoded basename), `entry_path: str` (path inside the source ZIM).
   - `BordenBook` dataclass: `slug: str`, `title: str`, `chapters: list[BookFile]`, `epub: BookFile | None`.
