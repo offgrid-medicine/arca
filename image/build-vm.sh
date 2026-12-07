@@ -20,11 +20,14 @@
 #   2 vCPU, 4 GiB RAM, user-mode networking, localhost-only forwards:
 #     127.0.0.1:2222 -> guest 22    (ssh: the printed ssh command)
 #     127.0.0.1:8081 -> guest 80    (hub)
+#     127.0.0.1:8082 -> guest 8082  (Kolibri university)
 #
 # kiwix-serve binds the GUEST's loopback (the hub's /content/ proxy is the
 # only reading path), so there is no 8080 forward — a slirp forward targets
 # the guest's external address, which refuses. To debug kiwix directly, ssh
-# in and curl http://127.0.0.1:8080/ inside the guest.
+# in and curl http://127.0.0.1:8080/ inside the guest. Kolibri instead
+# binds the guest LAN (the Task 5 spike's port fallback), so its 8082
+# forward works — the hub's University card 302s there.
 #
 # After boot + cloud-init, smoke-test from the host with:
 #   HUB_PORT=8081 image/smoke-test.sh 127.0.0.1
@@ -178,7 +181,7 @@ boot_vm() {
             -monitor unix:"${MONITOR_SOCK}",server,nowait \
             -drive file="${VM_DISK}",if=virtio,format=qcow2 \
             -drive file="${SEED_ISO}",format=raw,if=virtio \
-            -netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22,hostfwd=tcp:127.0.0.1:8081-:80 \
+            -netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22,hostfwd=tcp:127.0.0.1:8081-:80,hostfwd=tcp:127.0.0.1:8082-:8082 \
             -device virtio-net-pci,netdev=net0
         echo "VM booted (pid $(cat "${PIDFILE}"))"
     fi

@@ -493,6 +493,7 @@ Then, from the host:
 ```bash
 # browse the appliance
 #   hub:          http://localhost:8081   (kiwix content at /content/…)
+#   university:   http://localhost:8082   (Kolibri, university pack)
 #   (kiwix-serve binds the guest's loopback — debug it over ssh)
 
 # smoke test — the same checks as §3, through the localhost forward
@@ -508,10 +509,13 @@ overlay at `data/vm/arca-vm.qcow2` (40 GiB — `VM_DISK_SIZE` — sized for
 the ~20 GiB of wave-2 ZIMs plus packages and logs; cloud-init grows the
 rootfs to fill it on first boot), generates an ed25519 ssh keypair at
 `data/vm/ssh_key`, renders a cloud-init seed, and boots headless with
-localhost-only forwards: `2222→22` (ssh), `8081→80` (hub). kiwix-serve
+localhost-only forwards: `2222→22` (ssh), `8081→80` (hub), `8082→8082`
+(Kolibri university). kiwix-serve
 binds the guest's loopback (the hub's `/content/` proxy is the only
 reading path), so there is deliberately no 8080 forward — debug kiwix by
-ssh-ing in and curling `http://127.0.0.1:8080/` inside the guest. It
+ssh-ing in and curling `http://127.0.0.1:8080/` inside the guest. Kolibri
+binds the guest LAN (the university pack's designed posture), so its 8082
+forward works — the hub's University card (`/learn/`) redirects there. It
 prints the exact ssh command at the end
 (`arca@127.0.0.1 -p 2222` with the generated key). All artifacts live
 under `data/vm/` (gitignored).

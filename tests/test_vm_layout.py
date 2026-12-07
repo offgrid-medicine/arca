@@ -12,6 +12,8 @@ the VM layout:
 Host port forwards (user-mode networking, localhost only):
     127.0.0.1:2222 -> guest 22   (ssh)
     127.0.0.1:8081 -> guest 80   (hub)
+    127.0.0.1:8082 -> guest 8082 (Kolibri university — binds the guest LAN
+                                  per the Task 5 spike's port fallback)
 
 kiwix-serve binds the guest's loopback (the hub's /content/ proxy is the
 only reading path), so there is deliberately NO 8080 forward — a slirp
@@ -107,11 +109,14 @@ def test_build_vm_pins_and_verifies_sha256():
 def test_build_vm_hostfwd_and_boot_shape():
     text = BUILD_VM.read_text(encoding="utf-8")
 
-    # Localhost-only user-mode forwards: ssh and the hub. kiwix-serve
-    # binds the guest's loopback, so no 8080 forward can work (slirp
-    # forwards to the guest's external address, which refuses).
+    # Localhost-only user-mode forwards: ssh, the hub, and Kolibri (which
+    # binds the guest LAN per the Task 5 spike's port fallback, so the
+    # slirp forward reaches it). kiwix-serve binds the guest's loopback,
+    # so no 8080 forward can work (slirp forwards to the guest's external
+    # address, which refuses).
     assert "hostfwd=tcp:127.0.0.1:2222-:22" in text
     assert "hostfwd=tcp:127.0.0.1:8081-:80" in text
+    assert "hostfwd=tcp:127.0.0.1:8082-:8082" in text
     assert "hostfwd=tcp:127.0.0.1:8080-:8080" not in text
 
     # Headless, KVM-accelerated, 2 vCPU / 4 GiB.
@@ -585,6 +590,18 @@ def test_appliance_ships_and_serves_the_schools_curriculum():
     assert re.search(
         r"curriculum\.yaml.*APP_DIR|APP_DIR.*curriculum\.yaml", installer
     ), "install-in-guest.sh must install curriculum.yaml under /opt/compendium"
+
+
+def test_appliance_hub_unit_enables_the_university_destination():
+    # University pack Task 5: the appliance's hub unit opts into the
+    # University card/nav (bare --university-url = the default loopback
+    # upstream; /learn/ 302s clients to Kolibri on the appliance's LAN
+    # address per the spike's port fallback).
+    unit = HUB_UNIT.read_text(encoding="utf-8")
+    execstart = re.search(r"^ExecStart=(.*)$", unit, re.MULTILINE).group(1)
+    assert "--university-url http://127.0.0.1:8082" in execstart, (
+        "compendium-hub.service must enable the hub's University destination"
+    )
 
 
 # --- Bare-appliance variant (sources-wave3 Task 9) ---------------------------

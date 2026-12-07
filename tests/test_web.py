@@ -1253,7 +1253,13 @@ def test_progress_js_never_touches_the_network():
 # be rebuildable from an import string: compendium.web.dev:app reads ARCA_*
 # env vars (exported from the CLI args by __main__'s --reload branch).
 
-DEV_ENV_VARS = ("ARCA_DB", "ARCA_ZIMS_DIR", "ARCA_KIWIX_URL", "ARCA_CURRICULUM")
+DEV_ENV_VARS = (
+    "ARCA_DB",
+    "ARCA_ZIMS_DIR",
+    "ARCA_KIWIX_URL",
+    "ARCA_CURRICULUM",
+    "ARCA_UNIVERSITY_URL",
+)
 
 
 def load_dev_module(monkeypatch, **env):
@@ -2406,3 +2412,163 @@ def test_content_css_hides_topbar_when_printing():
     assert re.search(
         r"@media print\s*\{\s*#arca-topbar\s*\{\s*display:\s*none;?\s*\}\s*\}", css
     )
+
+
+# --- University destination: card + nav + /learn/ (university pack, Task 5) --
+#
+# Task 5 spike outcome (the spec's port fallback): Kolibri 0.19.x has a
+# URL_PATH_PREFIX setting, but it is upstream-marked "not heavily tested"
+# and Kolibri serves lesson (zip) content from a SEPARATE alternate-origin
+# port (`kolibri start --zip-port` / ZIP_CONTENT_PORT) that a single-origin
+# /learn/ subpath proxy cannot capture — so Kolibri binds the guest LAN on
+# :8082 and the hub links out instead of proxying: a University card on the
+# home page plus a nav entry (rendered only when --university-url is set),
+# and /learn/ 302s to Kolibri on the host the client is already talking to.
+# The card is static markup — no upstream check at render time — so a down
+# Kolibri can never break the home page.
+
+UNIVERSITY_URL = "http://127.0.0.1:8082"
+
+
+@pytest.fixture
+def university_client(db_path):
+    return TestClient(
+        create_app(
+            db_path,
+            kiwix_base_url="http://localhost:8080",
+            zim_names=WIKIPEDIA_ZIMS,
+            university_url=UNIVERSITY_URL,
+        )
+    )
+
+
+def test_university_card_renders_bilingual_with_tokens(university_client):
+    en = university_client.get("/", params={"lang": "en"})
+    assert en.status_code == 200
+    # Same card idiom as the school cards: token-styled classes, no inline
+    # styling, a same-origin /learn/ link (never the loopback upstream URL).
+    assert 'class="card university-card"' in en.text
+    assert "University" in en.text
+    assert "Khan Academy" in en.text
+    assert 'href="/learn/"' in en.text
+    assert UNIVERSITY_URL not in en.text
+
+    es = university_client.get("/", params={"lang": "es"})
+    assert es.status_code == 200
+    assert 'class="card university-card"' in es.text
+    assert "Universidad" in es.text
+    assert 'href="/learn/"' in es.text
+
+
+def test_university_nav_entry_when_enabled(university_client):
+    nav = nav_of(university_client.get("/", params={"lang": "en"}).text)
+    assert 'href="/learn/"' in nav
+    assert "University" in nav
+    es_nav = nav_of(university_client.get("/", params={"lang": "es"}).text)
+    assert 'href="/learn/"' in es_nav
+    assert "Universidad" in es_nav
+
+
+def test_university_card_absent_when_not_enabled(client):
+    # Default create_app (no --university-url): no card, no nav entry, and
+    # /learn/ is a plain 404 — an appliance without the university pack is
+    # unchanged.
+    page = client.get("/", params={"lang": "en"})
+    assert page.status_code == 200
+    assert "/learn/" not in page.text
+    assert "University" not in page.text
+    assert "/learn/" not in nav_of(page.text)
+    missing = client.get("/learn/", follow_redirects=False)
+    assert missing.status_code == 404
+
+
+def test_learn_redirects_to_kolibri_on_the_request_host(university_client):
+    # Kolibri binds the appliance LAN (spike fallback), so the redirect
+    # target is the host the client is already talking to, on Kolibri's
+    # port — never the server-side loopback upstream.
+    response = university_client.get(
+        "/learn/",
+        headers={"host": "arca-appliance.local"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 302
+    assert response.headers["location"] == "http://arca-appliance.local:8082/"
+
+
+def test_learn_redirect_uses_the_configured_port(db_path):
+    app = create_app(db_path, university_url="http://127.0.0.1:9999")
+    response = TestClient(app).get(
+        "/learn/",
+        headers={"host": "appliance.lan"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 302
+    assert response.headers["location"] == "http://appliance.lan:9999/"
+
+
+def test_library_stays_open_with_the_university_card_enabled(university_client):
+    # Review Focus 6 (binding): the university destination is an optional
+    # add-on — every library page answers 200 directly, never a redirect
+    # to any login, with the card enabled.
+    for route in ("/", "/library", "/search", "/schools", "/formulary"):
+        for lang in ("en", "es"):
+            response = university_client.get(
+                route, params={"lang": lang}, follow_redirects=False
+            )
+            assert response.status_code == 200, (route, lang)
+
+
+def test_university_url_flag_enables_the_card(monkeypatch, db_path, tmp_path):
+    # Bare --university-url enables the destination at the default
+    # loopback upstream; an explicit value overrides it.
+    monkeypatch.chdir(tmp_path)
+    calls = run_main(
+        monkeypatch,
+        ["compendium.web", "--db", str(db_path), "--university-url"],
+    )
+    client = TestClient(calls["app"])
+    page = client.get("/", params={"lang": "en"})
+    assert page.status_code == 200
+    assert 'class="card university-card"' in page.text
+    redirect = client.get(
+        "/learn/", headers={"host": "appliance.lan"}, follow_redirects=False
+    )
+    assert redirect.headers["location"] == "http://appliance.lan:8082/"
+
+
+def test_university_url_flag_accepts_an_explicit_url(monkeypatch, db_path, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    calls = run_main(
+        monkeypatch,
+        [
+            "compendium.web",
+            "--db",
+            str(db_path),
+            "--university-url",
+            "http://127.0.0.1:9999",
+        ],
+    )
+    redirect = TestClient(calls["app"]).get(
+        "/learn/", headers={"host": "appliance.lan"}, follow_redirects=False
+    )
+    assert redirect.headers["location"] == "http://appliance.lan:9999/"
+
+
+def test_reload_flag_exports_university_url(monkeypatch, db_path, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    run_main(
+        monkeypatch,
+        ["compendium.web", "--db", str(db_path), "--reload", "--university-url"],
+    )
+    assert os.environ["ARCA_UNIVERSITY_URL"] == "http://127.0.0.1:8082"
+
+
+def test_dev_factory_builds_university_from_env(monkeypatch, db_path):
+    dev = load_dev_module(
+        monkeypatch,
+        ARCA_DB=str(db_path),
+        ARCA_UNIVERSITY_URL="http://127.0.0.1:8082",
+    )
+    page = TestClient(dev.app).get("/", params={"lang": "en"})
+    assert page.status_code == 200
+    assert 'class="card university-card"' in page.text

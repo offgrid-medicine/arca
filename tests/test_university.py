@@ -316,10 +316,13 @@ def test_kolibri_service_unit():
     assert "User=kolibri" in unit
     assert "Group=kolibri" in unit
     assert "Environment=KOLIBRI_HOME=/var/lib/kolibri" in unit
-    # UP-R1 (binding): loopback bind, and the bind address is ONE obvious
-    # line — Task 5's spike may switch exactly this line to the LAN bind.
+    # UP-R1 resolved by the Task 5 spike (the spec's port fallback): the
+    # /learn/ subpath proxy was rejected — Kolibri serves zip lesson
+    # content from a separate alternate-origin port that a single-origin
+    # proxy cannot capture — so Kolibri binds the guest LAN. The bind
+    # address stays ONE obvious line.
     binds = re.findall(r"^Environment=KOLIBRI_BIND=(\S+)$", unit, re.MULTILINE)
-    assert binds == ["127.0.0.1"], "the bind address must be one obvious line"
+    assert binds == ["0.0.0.0"], "the bind address must be one obvious line"
     exec_start = re.search(r"^ExecStart=(.*)$", unit, re.MULTILINE).group(1)
     assert "/opt/compendium/university/kolibri-0.19.5.pex" in exec_start
     assert "${KOLIBRI_BIND}" in exec_start
