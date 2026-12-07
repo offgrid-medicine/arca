@@ -1,7 +1,7 @@
 # Identity + Notify Packs — Design
 
 Date: 2026-12-07
-Status: DRAFT (controller-drafted under the owner's 2026-12-07 autonomy mandate; pending owner review before planning)
+Status: DRAFT, AMENDED 2026-12-07 (builder-check found real defects — site naming, bundle restore, replication, data guarantees, people-page access, signing tooling, notify ingress; all eight amendments below are controller-resolved, owner reviews at check-in; pending owner review before planning)
 Parent: `2026-12-06-arca-platform-design.md` (platform map, step 4)
 Research: `docs/research/2026-12-07-identity-notify-vetting.md` (evidence base; its open questions are resolved or carried below)
 
@@ -24,8 +24,9 @@ system packs + LMS accounts only; **the library stays open, no login**.
 
 - Two packs in `packs/`, declared in the university-wave manifest schema:
   - `packs/identity/` — Kanidm: OIDC provider, read-only LDAPS gateway,
-    self-service credential reset with QR enrolment, and a thin ARCA
-    "people" admin page over the Kanidm API.
+    self-service credential reset with QR enrolment, plus `arca-people`:
+    a separate small FastAPI admin service over the Kanidm API (the hub
+    stays login-free and only links to it).
   - `packs/notify/` — one ARCA-owned `send(to, message, urgency)` HTTP API
     with a durable local queue; OpenSMTPD as the LAN SMTP endpoint behind
     it.
@@ -34,10 +35,12 @@ system packs + LMS accounts only; **the library stays open, no login**.
 - Kolibri federation via its official OIDC plugin — **prototype-first**
   (research found config friction); the pack degrades to Kolibri-local
   accounts if the prototype fails validation, and says so plainly.
-- Sneakernet federation: signed credential bundles built on Kanidm's JSON
-  online backup, signed/versioned with the pipeline's existing ed25519
-  tooling; live replication when links exist (Kanidm built-in — nothing to
-  build).
+- Sneakernet federation: signed+encrypted **person/group-data bundles**
+  (attributes + membership only — credentials never travel), applied
+  per-person through the Kanidm admin API with an additive, per-attribute
+  conflict policy; cross-site federation is sneakernet-only this wave
+  (Kanidm's built-in replication is single-domain HA and cannot link
+  distinct-site appliances).
 - Every guarantee honest: identity is a system pack; enabling it
   reclassifies the appliance (see Data guarantees).
 
@@ -106,11 +109,13 @@ system packs + LMS accounts only; **the library stays open, no login**.
 name: identity
 class: system             # credentials are irreplaceable — see Data guarantees
 version: 1
-services: [kanidm, arca-people]    # arca-people: the admin wrapper page
-ports: {kanidm-https: 8443, kanidm-ldaps: 3636}
+services: [kanidm, arca-people]    # arca-people: the separate admin service
+# 8084, not 8083: 8083 is Kolibri's ZIP_CONTENT_PORT (university-pack Task 5 spike finding)
+ports: {kanidm-https: 8443, kanidm-ldaps: 3636, arca-people: 8084}
 hardware_floor: {ram_gb: 1, storage_gb: 2}   # provisional; validate RSS under OIDC load (research Q5)
 state: [credentials, identity-config]
 depends: [hub]
+guarantees: [encryption-at-rest, backup]   # declared, not yet enforced — validate_appliance WARNS (see Data guarantees)
 content: {}             # required key per packs.py; identity carries no content payload
 ```
 
@@ -119,12 +124,13 @@ content: {}             # required key per packs.py; identity carries no content
 name: notify
 class: system             # dispatch queue is state (comms-pack precedent)
 version: 1
-services: [arca-notify, opensmtpd]
-# 8084, not 8083: 8083 is Kolibri's ZIP_CONTENT_PORT (university-pack Task 5 spike finding)
-ports: {arca-notify: 8084, smtp: 25, submission: 587}
+services: [arca-notify, arca-notify-mda, opensmtpd]
+# arca-notify moved off 8084 — that port now belongs to arca-people (identity); 8083 is Kolibri's ZIP_CONTENT_PORT
+ports: {arca-notify: 8085, smtp: 25, submission: 587}
 hardware_floor: {ram_gb: 1, storage_gb: 5}   # spool headroom; provisional
 state: [dispatch-queue]
 depends: [hub]            # identity optional — see "to" semantics
+guarantees: [encryption-at-rest, backup]   # declared, not yet enforced — validate_appliance WARNS (see Data guarantees)
 content: {}               # required key per packs.py; notify carries no content payload
 ```
 
@@ -136,11 +142,19 @@ guarantee consequence resolved under Data guarantees.
 
 - Kanidm single binary: OIDC provider (ES256, PKCE enforced) + read-only
   LDAPS gateway (TLS-only). No plain LDAP, no directory writes.
-- **People page**: thin bilingual ARCA UI over the Kanidm HTTPS API
-  (OpenAPI-generated Python client): create person, group membership,
-  issue credential-reset link/QR. No password ever touches ARCA storage.
-  This is the scope item that keeps Kanidm ahead of Authelia+LLDAP; if it
-  slips, the runner-up comparison reopens.
+- **People page (`arca-people`, amended — separate admin service):** the
+  hub stays login-free (anti-goal, untouchable), so `arca-people` is its
+  own tiny FastAPI service on **port 8084** — explicitly not 8083, which
+  is Kolibri's ZIP_CONTENT_PORT. It is OIDC-fronted via Kanidm (an admin
+  session is required), talks to Kanidm with a **service account** whose
+  credential lives in a root-only env file issued at install, and exposes:
+  create/update person, capture contact channels, group membership, issue
+  credential-reset link/QR. Bilingual ARCA UI, design tokens. No password
+  ever touches ARCA storage. The hub gains nothing auth-wise; when
+  identity is enabled the hub shows an "Administration" link to the people
+  service — the same card pattern as the University card. This is the
+  scope item that keeps Kanidm ahead of Authelia+LLDAP; if it slips, the
+  runner-up comparison reopens.
 - **Credential model (controller-drafted default):** passkey is the primary
   credential — Kanidm's strength, and QR enrolment works fully offline.
   Because Kanidm LDAP binds require a separate per-person Unix/LDAP
@@ -152,25 +166,42 @@ guarantee consequence resolved under Data guarantees.
 - Self-service reset rides Kanidm's built-in reset links/QR, surfaced
   through the people page.
 
-### Site naming & TLS (builder's call — resolves research Q1)
+### Site naming & TLS (amended — resolves research Q1)
 
 Passkey origin binding makes the site name a one-time, forever decision.
+The original `.local` scheme was **broken by evidence** (builder-check):
+Chromium validates WebAuthn RP IDs against the Public Suffix List, and
+`.local` is not a PSL entry — passkey registration fails with
+`SecurityError` in Chrome/Edge/Brave/Android. Kanidm additionally warns
+that a domain rename breaks every enrolled passkey. The scheme below
+replaces it.
 
-- Each site gets a hostname **`arca-<site-code>.local`** (e.g.
-  `arca-merida.local`), chosen at install and recorded in
-  `appliance.yaml`. `<site-code>` is short, lowercase, pronounceable over a
-  radio.
-- Each appliance generates a **per-site CA at install**; Kanidm TLS and all
-  pack HTTPS chain to it. Clinic laptops/phones trust it by installing the
-  CA cert once, delivered from the hub with a printed QR + SHA-256
-  fingerprint in the ops doc for out-of-band verification (same trust
-  posture as the appliance admin password).
-- mDNS advertises the hostname on the LAN; IPs may change, the name may
-  not.
-- Rejected: one fixed name for all sites (`idm.arca.local`) — simpler
-  certs, but passkeys and TLS would be valid across sites, blurring the
-  credential boundary the federation model depends on; any future WAN link
-  between sites needs distinct names anyway.
+- `appliance.yaml` gains a REQUIRED **`site_domain`**: a real domain the
+  deploying organization owns or controls — a subdomain per site of the
+  org's domain (e.g. `merida.salud.example.org`); the org's domain itself
+  must not be a PSL entry. Kanidm's domain = `<site-code>.<site_domain>`.
+  Validation **refuses a domain the deployer doesn't control**, in plain
+  language — typing someone else's domain must fail at install, not at
+  first login. RP-ID checks are local: no WAN connectivity is needed at
+  the point of use.
+- **Why not an ARCA-registered global domain** (controller call): domain
+  registration is an outward, paid, org-identity action the owner has not
+  authorized. Deployer-owned domains keep custody with the deploying
+  organization.
+- A `.local` fallback remains possible for sites with no domain, but is
+  documented as **PASSKEY-LIMITED** — password + TOTP only — and is not
+  the recommended path.
+- Each appliance generates a **per-site CA at install**; Kanidm TLS and
+  all pack HTTPS chain to it. Clinic laptops/phones trust it by
+  installing the CA cert once, delivered from the hub with a printed QR +
+  SHA-256 fingerprint in the ops doc for out-of-band verification (same
+  trust posture as the appliance admin password).
+- mDNS still advertises a LAN alias; IPs may change, the domain may not.
+- Rejected: one fixed name for all sites (`idm.arca.example.org` style
+  shared across sites) — simpler certs, but passkeys and TLS would be
+  valid across sites, blurring the credential boundary the federation
+  model depends on; any future WAN link between sites needs distinct
+  names anyway.
 
 ### Upstream auth matrix — consequences
 
@@ -202,43 +233,78 @@ university wave's `/learn/` spike rule, same posture).
 
 ### Sneakernet federation: signed credential bundles
 
-- Vehicle: Kanidm's online backup — a single versioned JSON file containing
-  the credential store. ARCA tooling wraps it: **sign with the pipeline's
-  existing ed25519 discipline, encrypt to the destination site's key, pin
-  the Kanidm version** (restore must match server version; the importer
-  refuses mismatches in plain language).
-- v1 is whole-identity export. Selective export ("send clinic B these 12
-  staff") via SCIM or the per-person API is a follow-up.
-- **Passkeys do not transfer** (origin-bound). Bundles carry password/TOTP
-  credential material and group membership; the destination re-enrols
-  passkeys via reset-QR. The ops doc and people page state this plainly.
+- **Vehicle (amended):** the bundle is a signed+encrypted JSON archive of
+  **person/group data only** — attributes and group membership. The
+  original whole-DB design was **broken by evidence** (builder-check):
+  Kanidm `database restore` replaces the entire database, server stopped,
+  version-pinned to the exact server build — fundamentally incompatible
+  with the additive per-attribute policy below. It is dropped.
+- **Credentials never travel.** No password-hash or TOTP import exists in
+  Kanidm — deliberate upstream design, and consistent with the additive
+  model. The destination re-enrols each imported person after import via
+  the people page: passkey, reset-QR, or password. The ops doc and people
+  page state this plainly.
+- **Import path:** the importer applies the bundle per-person through the
+  Kanidm HTTPS admin API: create-or-update persons, set attributes, merge
+  group membership. This makes the existing conflict policy implementable
+  (whole-DB restore never could).
 - **Conflict policy v1 (controller-drafted, open to owner revision):**
   bundles are additive; on collision, last-write-wins **per attribute** by
   bundle timestamp, and the import tool prints a per-person diff for admin
-  confirmation before applying. Rationale: credential material (passwords,
-  TOTP secrets, group membership) is exactly the data where a silent merge
-  loses someone's access; whole-person last-write-wins would clobber a
-  destination-side group change with a stale source record. Per-attribute +
+  confirmation before applying. Rationale unchanged: per-attribute +
   human confirmation keeps the tool dumb and the admin informed. Revisit
   with real multi-site usage.
-- Live links: Kanidm's built-in replication covers LAN/WAN federation when
-  links exist — nothing to build.
+- Selective export ("send clinic B these 12 staff") is a follow-up.
 
-### Notify: one API, OpenSMTPD behind it
+### Bundle signing & encryption (`compendium.identity`, new module)
+
+The pipeline's ed25519 tooling is verify-only, so this wave adds a small
+greenfield module, scoped:
+
+- **Format:** sign-then-encrypt — ed25519 signature over the canonical
+  JSON, then AES-GCM to the destination's public key. Uses the same
+  `cryptography` library `updates.py` already imports for signature
+  verification — no new dependency.
+- **CLI:** `bundle export` / `bundle sign` / `bundle import`, mirroring
+  pipeline discipline (offline, plain-language errors).
+- **Keys:** per-site keypairs generated at install.
+- **First-exchange bootstrap (TOFU):** the operator at the destination
+  generates an **invite file** — the destination's public key + site
+  identity — and transports it to the source by sneakernet or QR. The
+  source verifies it out-of-band by fingerprint (same trust posture as
+  the admin password and the per-site CA). Only then can the source
+  encrypt a bundle to that destination. The ops doc documents the
+  ceremony step by step.
+- **No live inter-site replication.** Kanidm's built-in replication is
+  single-domain HA — one domain, at most two same-version nodes
+  (builder-check). It can never link distinct-site appliances, so it is
+  not a federation path; it remains a same-site HA feature we may adopt
+  later, and the ops doc stops promising otherwise.
+
+### Notify: one API, one queue, OpenSMTPD behind it
 
 - **`arca-notify`**: tiny ARCA-owned service (Python, pipeline discipline).
   One endpoint: `POST /send {to, message, urgency}`, writing to a SQLite
   dispatch queue with durable retry/backoff and per-channel status. The
   queue is the architecture; SMTP is one ingress.
+- **MDA bridge (amended):** OpenSMTPD pipes accepted LAN mail to
+  `arca-notify-mda`, a small pipe script that parses the message and
+  enqueues it into the same SQLite dispatch queue with channel `smtp`.
+  The `smtp` consumer relays out via localhost submission, back into
+  OpenSMTPD. EMR-originated mail is therefore first-class: every
+  appointment reminder is a queue row with urgency and status, not an
+  opaque SMTP hop.
 - **OpenSMTPD** (Debian 12 main, ~15-line config) listens on 25/587. Both
   EMR candidates are plain SMTP clients (Tryton `[email]` URI; OpenMRS
   `mail.smtp.*` — exact keys confirmed at EMR vetting, research Q8). Packs
   on the appliance submit via localhost; packs on sibling appliances via
-  LAN. What LAN SMTP honestly delivers in v1: mail is accepted, durably
-  queued, and never silently dropped — delivered to reachable recipients,
-  store-and-forward for the rest until a link exists. True offline delivery
-  to *patients* arrives with the SMS/Meshtastic transports; until then the
-  ops doc says exactly that.
+  LAN.
+- **"Reachable" semantics (amended):** LAN-deliverable now. WAN/external
+  delivery is store-and-forward until a relay link exists; **WAN relay is
+  deployer-gated and disabled by default**, and the ops doc says in plain
+  language why — an appliance that relays to arbitrary external addresses
+  is an open-relay risk, and the default posture must not create one.
+  True offline patient reach arrives with the SMS/Meshtastic transports.
 - **Ingress posture (builder's call — research Q7):** trusted-LAN —
   OpenSMTPD accepts from the site LAN without per-host credentials,
   matching the appliance's open-LAN posture. Per-pack SMTP credentials are
@@ -249,43 +315,73 @@ university wave's `/learn/` spike rule, same posture).
   the comms pack). Urgency (`info | normal | urgent`) is a queue field;
   routing policy (urgent → SMS once it exists) is defined in notify config
   now and inert until transports land.
-- **`to` semantics:** two forms. (1) An **identity user** — notify resolves
-  the person's reachable channels from the identity directory (email first;
-  phone/meshtastic fields reserved in the schema now). (2) A **free-form
-  address** supplied by the calling pack — patients live in the EMR, not
-  the IdP, so most reminder recipients are free-form. The address book is
-  identity users + free-form addresses; notify never owns person records.
+- **Channels (amended):** notify keeps its **own channel-address table**
+  (person_id → email/phone/meshtastic), written by the people-page action.
+  No Kanidm schema extension — the stock Kanidm person has no phone field,
+  and notify owning its channel table keeps address data where the queue
+  reads it. The people-page form captures **display name + email +
+  optional phone**.
+- **`to` semantics (amended):** two forms. (1) An **identity user** —
+  notify resolves the person's channels from its own channel table
+  (populated by the people page); **this form is refused loudly — a
+  structured error — when the identity pack is absent.** (2) A
+  **free-form address** supplied by the calling pack — patients live in
+  the EMR, not the IdP, so most reminder recipients are free-form — which
+  always works, identity present or not. The address book is identity
+  users + free-form addresses; notify never owns person records.
 
-### Data guarantees (and the Tier-2 tension, resolved)
+### Data guarantees (amended — deferred, documented honestly)
 
-- Identity is a **system pack**: the credential store is irreplaceable, so
-  the platform map's guarantees bind — LUKS with passphrase boot,
-  encrypted-USB backup rotation, scheduled restore drills. Kanidm's
-  scheduled JSON backups are this pack's payload in the USB rotation;
-  restore drills cover identity restore explicitly. Notify's queue (small)
-  joins the same backup set.
-- **The tension, honestly:** the platform map places identity+notify on
-  Tier 2, but system-pack guarantees were framed around Tier-3 data
-  (EMR/ERP). Resolution: **guarantees follow the pack, not the tier.**
-  Enabling `identity` makes the whole appliance a system-pack appliance —
-  LUKS passphrase boot, USB rotation, drills. The ops doc states it
-  plainly: *an appliance that knows who your people are must be treated
-  like an appliance that holds records.* A site that cannot staff
-  passphrase boot defers identity; the degradation path (Kolibri and EMR
-  local accounts) exists and is documented, so this is a real choice, not
-  a trap.
+- Identity is a **system pack**: the credential store is irreplaceable, and
+  the platform map's guarantees still bind as the target — LUKS with
+  passphrase boot, encrypted-USB backup rotation, scheduled restore
+  drills. **But the base does not have them** (builder-check: LUKS,
+  encrypted-USB backup, and drills exist nowhere in the appliance today).
+  This wave ships identity+notify **without** them.
+- **The honest posture:** system packs declare
+  `guarantees: [encryption-at-rest, backup]` in `pack.yaml`, and
+  `validate_appliance` **WARNS in plain language, non-blocking**, that the
+  declared guarantees are not enforced yet — no pretending, no fake
+  enforcement. The ops doc repeats the warning next to the enable
+  identity instructions. The anti-goal is honored by honesty in docs.
+- **Follow-up wave:** a "data-guarantees" wave builds the actual
+  machinery (LUKS passphrase boot, USB rotation, drills); until it lands,
+  the declaration-plus-warning above is the whole mechanism. Kanidm's
+  scheduled JSON backups still exist and are still the identity payload
+  once rotation arrives; notify's queue joins the same set then.
+- **The Tier-2 tension stands, restated:** guarantees follow the pack, not
+  the tier — enabling `identity` makes the appliance a system-pack
+  appliance in intent, and the deferred wave closes the gap between intent
+  and enforcement. A site that cannot eventually staff passphrase boot
+  defers identity; the degradation path (Kolibri and EMR local accounts)
+  exists and is documented, so this is a real choice, not a trap.
 
 ### Testing
 
-- Unit: bundle sign/verify/refuse (wrong version, bad signature, tampered
-  payload — ed25519 tooling), conflict-policy application (per-attribute
-  LWW + diff output), notify queue semantics (enqueue, retry/backoff,
-  crash-during-dispatch), `to` resolution (identity user vs free-form),
-  pack-manifest validation for both packs.
-- VM smoke: people page creates a user and emits a reset QR; OIDC login
-  from a test client; LDAPS bind with an issued Unix password; `send()` →
-  queue → SMTP delivery; Kolibri OIDC spike outcome recorded either way;
-  library still open with no login.
+- Unit: bundle sign-then-encrypt/decrypt (ed25519 signature over canonical
+  JSON, AES-GCM to destination pubkey; wrong key, tampered payload, bad
+  signature all refused), **API-import conflict tests** (per-attribute
+  LWW by bundle timestamp, additive merge of group membership, per-person
+  diff printed before apply), **TOFU key-ceremony test** (invite file →
+  fingerprint verification → encrypt to verified key; unverified invite
+  refused), **site_domain validation tests** (PSL-entry refusal,
+  foreign-domain refusal, valid subdomain accepted, `.local` fallback
+  flagged PASSKEY-LIMITED), **MDA enqueue tests** (`arca-notify-mda` pipe
+  input → parsed → queue row with channel `smtp`, urgency, status),
+  notify queue semantics (enqueue, retry/backoff, crash-during-dispatch,
+  WAN relay refused while disabled), `to` resolution (identity user vs
+  free-form; **identity `to` refused loudly when the identity pack is
+  absent**), **8084 port guard** (arca-people binds 8084, nothing else
+  does; 8083 never used — Kolibri ZIP_CONTENT_PORT), `validate_appliance`
+  warning path for unenforced `guarantees`, pack-manifest validation for
+  both packs.
+- VM smoke: people page creates a user, captures channels, and emits a
+  reset QR; OIDC login from a test client through arca-people; LDAPS bind
+  with an issued Unix password; `send()` → queue → MDA enqueue → SMTP
+  delivery on the LAN; bundle export on site A → invite → import on site B
+  with admin-confirmed diff, then destination-side credential enrolment;
+  Kolibri OIDC spike outcome recorded either way; library still open with
+  no login.
 - All offline; Kanidm, the Kolibri plugin, and OpenSMTPD artifacts are
   pinned/fetched in designated provisioning steps per the fetch rules.
 
@@ -294,7 +390,10 @@ university wave's `/learn/` spike rule, same posture).
 - Identity scope: system packs + LMS only; the library stays open
   (platform map, 2026-12-06).
 - LUKS passphrase boot + encrypted USB rotation + restore drills for
-  system packs (platform map, 2026-12-06).
+  system packs (platform map, 2026-12-06) — **standing direction, but the
+  machinery does not exist in the base yet; enforcement is deferred to the
+  data-guarantees wave and declared honestly until then (see Data
+  guarantees).**
 - IdP selection driven by the upstream auth matrix, not feature lists
   (owner direction, 2026-12-07).
 
@@ -308,26 +407,51 @@ university wave's `/learn/` spike rule, same posture).
 - LDAP-bindable credential issued on demand, not default-on.
 - Bundle conflict policy: additive, per-attribute last-write-wins with an
   admin-confirmed diff.
+- Bundle = signed+encrypted person/group-data only; per-person Kanidm
+  admin-API import; credentials never travel.
+- Bundle format + tooling: new `compendium.identity` module, sign-then-
+  encrypt (ed25519 over canonical JSON, then AES-GCM) on the existing
+  `cryptography` dependency; TOFU invite-file ceremony for first exchange.
+- Notify ingress: OpenSMTPD → `arca-notify-mda` pipe → SQLite queue
+  (channel `smtp`); WAN relay deployer-gated, disabled by default.
+- Notify channels: own channel-address table written by the people page;
+  identity `to` refused loudly when the identity pack is absent.
+- `arca-people` as a separate OIDC-fronted admin service on 8084 with a
+  Kanidm service account (see Builder's calls).
 - Kolibri OIDC spike gating the federation commitment.
 - Notify classified a system pack (queue is state; comms precedent).
 
 ## Builder's calls (open to correction)
 
-- Site naming/TLS scheme (`arca-<site-code>.local` + per-site CA at
-  install) — the one genuinely hard-to-reverse call this wave; flagged for
-  owner confirmation.
+- Site naming/TLS scheme (`site_domain` required in `appliance.yaml`;
+  Kanidm domain `<site-code>.<site_domain>`; per-site CA at install;
+  `.local` PASSKEY-LIMITED fallback) — controller-drafted after the
+  builder-check broke the `.local` premise; the one genuinely
+  hard-to-reverse call this wave; flagged for owner confirmation.
 - Kanidm packaging (official container vs community PPA) by plan-time
   vetting; OpenSMTPD from Debian 12 main, no container.
 - Hardware floors provisional pending RSS measurement under OIDC login
   load (research Q5).
 - OpenSMTPD config minimal: LAN accept, local submit, on-disk queue. No
   webmail, no local mail hosting.
-- People page lives in the hub UI as a pack-contributed route, bilingual,
-  design tokens.
+- People page = separate `arca-people` FastAPI service on 8084
+  (OIDC-fronted via Kanidm, Kanidm service account), NOT a hub route —
+  the hub stays login-free; it gains only an "Administration" link card
+  when identity is enabled. Bilingual, design tokens.
 - Notify ingress: trusted-LAN, no per-pack SMTP credentials by default.
 
 ## Follow-ups (recorded, not this wave)
 
+- **Data-guarantees wave (first follow-up):** LUKS passphrase boot,
+  encrypted-USB backup rotation, scheduled restore drills, plus making
+  `validate_appliance` enforce the `guarantees` declaration this wave only
+  warns about.
+- Domain-registration decision (ARCA-registered global domain) — parked
+  with the owner; deployer-owned domains stand until the owner authorizes
+  the outward, paid registration.
+- Kanidm built-in replication as **same-site HA** (two same-version nodes,
+  one domain) — deferred, not a federation path; no live inter-site
+  replication is promised anywhere until something else builds it.
 - Selective (per-person/group) bundle export via SCIM or the Kanidm API.
 - SMS transport (GSM modem) and Meshtastic transport (with the comms
   pack); urgency-based routing activation.
@@ -335,6 +459,8 @@ university wave's `/learn/` spike rule, same posture).
   (research Q10); GNU Health / ERPNext LDAP integration runbooks (steps
   5–6).
 - OpenEMR / OpenBoxes username-alignment runbook (research Q9).
-- Kanidm↔Kanidm live-replication configuration guide for linked sites.
+- Kanidm↔Kanidm **same-site HA** replication configuration (two
+  same-version nodes, one domain) — deferred; explicitly not a
+  cross-site federation path (see Bundle signing & encryption).
 - Learner-record backup riding the same USB rotation (university-pack
   follow-up, now unblocked).
