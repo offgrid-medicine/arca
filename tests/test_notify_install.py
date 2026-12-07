@@ -114,6 +114,18 @@ def test_installer_renders_notify_config_with_local_domains():
     assert "wan_relay" in script
 
 
+def test_installer_seeds_local_domains_beyond_the_site_domain():
+    """Important 2: local_domains seeds with the appliance hostname and
+    the loopback names plus the site domain — a site-domain-only list
+    dead-letters LAN mail into rejected rows. The rendered config's
+    header tells the deployer where to add their LAN mail domains."""
+    script = read(INSTALL_SCRIPT)
+    assert "hostname" in script
+    assert '"localhost"' in script
+    assert '"local"' in script
+    assert "ADD YOUR LAN MAIL DOMAINS HERE" in script
+
+
 # --- systemd units ------------------------------------------------------------
 
 
@@ -154,15 +166,57 @@ def test_smtpd_conf_pipes_to_the_mda():
 
 def test_smtpd_conf_relay_is_commented_out_with_deployer_gate():
     conf = read(SMTP_TMPL)
-    relay_lines = [ln for ln in conf.splitlines()
-                   if re.search(r"\brelay\b", ln)
-                   and "open-relay" not in ln.lower()]
-    assert relay_lines, "expected a relay action the deployer can enable"
-    for line in relay_lines:
+    relay_directives = [ln for ln in conf.splitlines()
+                        if re.match(r'^\s*#?\s*(action|match)\b', ln)
+                        and re.search(r'\baction\s+"relay"', ln)]
+    assert relay_directives, "expected a relay match the deployer can enable"
+    for line in relay_directives:
         assert line.lstrip().startswith("#"), (
             f"relay must be commented out by default (deployer-gated): {line}"
         )
     assert re.search(r"[Dd]EPLOYER [Gg]ATE", conf)
+
+
+def test_smtpd_conf_dispatch_path_consistency():
+    """Ruling IN-R4: the pipe is scoped to port-25 LAN ingress only, so
+    the dispatcher's 587 submissions can never loop back into the MDA;
+    587 has a REAL delivery action; the relay block sits above the
+    local delivery match (first match wins) and is reachable once
+    uncommented."""
+    conf = read(SMTP_TMPL)
+    # (a) the port-25 listener carries the LAN tag and the pipe match is
+    #     scoped to that tag
+    assert re.search(r"listen on .* port 25 tag LAN", conf)
+    assert re.search(r'match tagged LAN .* action "arca_mda"', conf)
+    # the pipe match must NOT be the catch-all (that was the dead-loop):
+    assert not re.search(r"^match from any for any action \"arca_mda\"",
+                         conf, re.MULTILINE)
+    # loop breaker: self-deliveries (local domains resolving to the
+    # appliance, e.g. user@localhost) deliver instead of re-entering the
+    # MDA, and the rule sits above the LAN pipe match (first match wins)
+    local_idx = next(i for i, ln in enumerate(conf.splitlines())
+                     if re.match(r"^match from local\b", ln)
+                     and 'action "deliver"' in ln)
+    pipe_idx = next(i for i, ln in enumerate(conf.splitlines())
+                    if re.match(r"^match tagged LAN\b", ln))
+    assert local_idx < pipe_idx
+    # (b) 587 traffic gets a real delivery action
+    assert re.search(r'action "deliver" smtp', conf)
+    deliver_matches = [ln for ln in conf.splitlines()
+                       if re.match(r"^match\b", ln)
+                       and 'action "deliver"' in ln]
+    assert deliver_matches, "587 submissions need a delivery match"
+    # (c) the relay block is reachable: its match line sits ABOVE the
+    #     catch-all delivery match (first match wins), and both relay
+    #     lines are commented until the deployer enables them
+    relay_matches = [i for i, ln in enumerate(conf.splitlines())
+                     if re.match(r"^\s*#", ln)
+                     and re.match(r"^\s*#\s*match\b", ln)
+                     and 'action "relay"' in ln]
+    deliver_idx = next(i for i, ln in enumerate(conf.splitlines())
+                       if re.match(r"^match from any for any action "
+                                   r'"deliver"', ln))
+    assert relay_matches and relay_matches[0] < deliver_idx
 
 
 def test_smtpd_conf_documents_the_trusted_lan_posture():

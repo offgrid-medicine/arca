@@ -6,29 +6,51 @@
 # shape (LISTEN_ADDRESS=0.0.0.0). Per-pack SMTP credentials are the
 # documented hardening step for deployments that want them.
 #
-# Everything accepted is piped to arca-notify-mda, which enqueues a
-# dispatch-queue row (pending, channel smtp) — EMR-originated mail is
-# first-class queue traffic, not an opaque SMTP hop. Delivery back out
-# is the arca-notify dispatcher's job: it relays local-domain mail
-# through THIS daemon on 587. The WAN gate lives in the dispatcher
-# (wan_relay = false in /etc/arca/notify.toml): external recipient
-# domains become rejected queue rows, never relay attempts.
+# Two listeners, two jobs (ruling IN-R4):
+#   * port 25 (tagged LAN) is INGRESS: every accepted message is piped
+#     to arca-notify-mda, which enqueues a dispatch-queue row (pending,
+#     channel smtp) — EMR-originated mail is first-class queue traffic,
+#     not an opaque SMTP hop.
+#   * port 587 (localhost submission) is EGRESS: the arca-notify
+#     dispatcher relays queued rows back into this listener, and this
+#     action ("deliver") performs REAL smtp delivery to the recipient
+#     host — OpenSMTPD owns LAN delivery and its spool/retry. The pipe
+#     match is scoped to the LAN tag so submitted mail can never loop
+#     back into the MDA.
 
 # Port 25 binds every interface (the LAN); 587 is localhost submission
-# only — LAN clients never reach it.
-listen on 0.0.0.0 port 25
+# only — LAN clients never reach it. The LAN tag scopes the MDA pipe
+# match below.
+listen on 0.0.0.0 port 25 tag LAN
 listen on 127.0.0.1 port 587
 
 action "arca_mda" pipe "/usr/local/libexec/arca-notify-mda"
+action "deliver" smtp
 
-# LAN-originated and localhost mail, any destination: accept and queue.
-match from any for any action "arca_mda"
+# Loop breaker, first match: delivery sessions this daemon initiates to
+# ITSELF (a local domain whose MX/A record is the appliance — e.g.
+# user@localhost or user@<hostname>, both seeded local_domains) must be
+# delivered, never re-piped — piping them would re-enqueue the same row
+# and spin the queue forever.
+match from local for any action "deliver"
+
+# LAN-originated and localhost mail on port 25, any destination: accept
+# and enqueue (store-and-forward posture — the queue is the audit trail).
+match tagged LAN for any action "arca_mda"
 
 # --- DEPLOYER GATE: WAN relay -------------------------------------------
 # Uncommenting the relay action below makes this daemon relay mail to
 # arbitrary external addresses — an open-relay risk. Enable only with
 # the matching `wan_relay = true` in /etc/arca/notify.toml so the
 # dispatcher and the MTA agree on the posture, and prefer an
-# authenticated smarthost action over a bare relay.
+# authenticated smarthost action over a bare relay. First match wins:
+# this block sits ABOVE the local "deliver" match so that, once
+# uncommented, it catches the dispatcher's 587 submissions (the LAN
+# pipe match above still wins for port-25 ingress).
 #action "relay" relay
 #match from any for any action "relay"
+
+# Everything not matched above (the dispatcher's localhost submissions
+# on 587): real delivery to the recipient host, with OpenSMTPD's
+# on-disk queue and retry.
+match from any for any action "deliver"

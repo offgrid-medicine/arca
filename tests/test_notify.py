@@ -23,6 +23,7 @@ arca-people invokes (see tests/test_people.py — keyword- and
 positional-call compatible, ``None`` for an empty field).
 """
 
+import email
 import os
 import subprocess
 import sys
@@ -444,11 +445,64 @@ def test_smtp_consumer_relays_local_domain_via_transport(tmp_path):
             smtp_transport=lambda to, msg: sent.append((to, msg)),
         )
         assert outcome == "dispatched"
-        assert sent == [("nurse@hospital.lan", "m")]
         assert rows(q)[0]["status"] == "dispatched"
         assert rows(q)[0]["id"] == row_id
     finally:
         q.close()
+    # IN-R4(d): the submitted payload is valid RFC822 with a To: header
+    # matching the row — a bare body would bounce (or loop) at the MTA.
+    (to, payload), = sent
+    assert to == "nurse@hospital.lan"
+    parsed = email.message_from_string(payload.as_string(), policy=email.policy.default)
+    assert parsed.get("To") == "nurse@hospital.lan"
+    assert "m" in parsed.get_content()
+
+
+def test_smtp_consumer_builds_valid_rfc822_with_matching_to(tmp_path):
+    """The dispatch-loop seam test for ruling IN-R4: whatever transport
+    is injected receives an EmailMessage that round-trips as RFC822 and
+    addresses the row's recipient."""
+    q = DispatchQueue(tmp_path / "queue.db")
+    sent = []
+    try:
+        q.enqueue(to="someone@hospital.lan",
+                  message="hello")
+        row = claim_one(q)
+        consumers.dispatch_row(
+            row, q, make_config(),
+            smtp_transport=lambda to, msg: sent.append((to, msg)),
+        )
+    finally:
+        q.close()
+    (_, payload), = sent
+    serialized = payload.as_string()
+    parsed = email.message_from_string(serialized, policy=email.policy.default)
+    assert parsed.get("To") == "someone@hospital.lan"
+    assert parsed.get("From")
+    assert parsed.get("Subject")
+    assert "hello" in parsed.get_content()
+
+
+def test_smtp_consumer_dispatches_non_ascii_message_text(tmp_path):
+    """Important 3: accented Spanish text must dispatch, not raise
+    UnicodeEncodeError. The payload is MIME-encoded UTF-8 and the text
+    survives the round trip."""
+    q = DispatchQueue(tmp_path / "queue.db")
+    sent = []
+    try:
+        q.enqueue(to="nurse@hospital.lan",
+                  message="Recordatorio: mañana a las 9am.")
+        row = claim_one(q)
+        outcome = consumers.dispatch_row(
+            row, q, make_config(),
+            smtp_transport=lambda to, msg: sent.append((to, msg)),
+        )
+        assert outcome == "dispatched"
+    finally:
+        q.close()
+    (_, payload), = sent
+    parsed = email.message_from_string(payload.as_string(), policy=email.policy.default)
+    assert "mañana" in parsed.get_content()
 
 
 def test_wan_gate_rejects_external_domain_and_logs(tmp_path, caplog):
@@ -483,7 +537,9 @@ def test_wan_gate_open_relays_external_domain(tmp_path):
             smtp_transport=lambda to, msg: sent.append((to, msg)),
         )
         assert outcome == "dispatched"
-        assert sent == [("someone@gmail.com", "m")]
+        assert sent[0][0] == "someone@gmail.com"
+        parsed = email.message_from_string(sent[0][1].as_string(), policy=email.policy.default)
+        assert parsed.get("To") == "someone@gmail.com"
     finally:
         q.close()
 
@@ -629,6 +685,45 @@ def test_mda_next_valid_mail_still_enqueues_after_rejection(tmp_path):
         assert mda.process_message(VALID_MAIL, q) == "queued"
         statuses = [r["status"] for r in rows(q)]
         assert statuses == ["rejected", "pending"]
+    finally:
+        q.close()
+
+
+def test_mda_utf8_body_is_queued_as_text(tmp_path):
+    """Important 3, ingress side: a properly declared UTF-8 body decodes
+    to str; the queued message carries the accented text."""
+    mail = (
+        "From: emr@hospital.lan\r\n"
+        "To: nurse@hospital.lan\r\n"
+        "Subject: Recordatorio\r\n"
+        "Content-Type: text/plain; charset=utf-8\r\n"
+        "\r\n"
+        "Su cita es mañana a las 9am.\r\n"
+    ).encode()
+    q = make_mda_queue(tmp_path)
+    try:
+        assert mda.process_message(mail, q) == "queued"
+        (row,) = rows(q)
+        assert "mañana" in row["message"]
+        assert "Recordatorio" in row["message"]
+    finally:
+        q.close()
+
+
+def test_mda_rejected_row_records_sender_and_size_not_body(tmp_path):
+    """Minor 5: a rejected row carries the From address and byte size
+    where cheaply parseable — audit context, never the body."""
+    data = (b"From: emr@hospital.lan\r\n"
+            b"To: nurse@hospital.lan\r\n"
+            b"Subject: empty\r\n\r\n")  # empty body -> rejected
+    q = make_mda_queue(tmp_path)
+    try:
+        assert mda.process_message(data, q) == "rejected"
+        (row,) = rows(q)
+        assert row["status"] == "rejected"
+        assert "emr@hospital.lan" in row["message"]
+        assert f"{len(data)} bytes" in row["message"]
+        assert "Subject" not in row["message"]  # no content stored
     finally:
         q.close()
 

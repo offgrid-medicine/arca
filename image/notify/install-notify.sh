@@ -13,11 +13,11 @@
 #
 # Notify is NOT gated on the identity pack or a site domain (unlike
 # identity's installer): free-form addressing and the MDA ingress work
-# with identity absent, so this installer always fully installs. A
-# present site.env only seeds local_domains (the WAN gate's notion of
-# "our own domains"); with none, every destination is external and the
-# WAN gate rejects until the deployer enables relay — honest, not
-# broken: without a site domain there is no LAN domain to deliver to.
+# with identity absent, so this installer always fully installs. The
+# WAN gate's local_domains are seeded with the appliance hostname, the
+# loopback names, and the site domain when one is declared (via the
+# optional site.env staged by provision-vm.sh) — anything else is
+# external and rejected until the deployer enables relay.
 #
 # Idempotent: re-runs keep a deployer-edited notify.toml (cmp), refresh
 # smtpd.conf only when it differs (cmp), and restart the services only
@@ -69,22 +69,33 @@ preflight() {
 }
 
 load_local_domains() {
-    # Optional site config: borrow SITE_DOMAIN for local_domains when the
-    # deployer declared one. Absent site.env is fine — notify installs
-    # fully without it (see header).
+    # Seed the WAN gate's "our own domains": the appliance hostname, the
+    # loopback names, and — when the deployer declared one — the site
+    # domain. Mail to any OTHER domain is external and rejected while
+    # wan_relay is off, so a too-narrow list dead-letters LAN mail; the
+    # notify.toml header tells the deployer where to add the site's
+    # real LAN mail domains.
     LOCAL_DOMAINS=()
-    local site_env pack
+    local pack host site_domain="" domain
     pack="$1"
+    host="$(hostname -s 2>/dev/null || hostname)"
+    local site_env
     site_env="$(dirname "${pack}")/site.env"
     if [[ -f "${site_env}" ]]; then
-        local site_domain=""
         # shellcheck disable=SC1090
         source "${site_env}"
         site_domain="${SITE_DOMAIN:-}"
-        [[ -n "${site_domain}" ]] && LOCAL_DOMAINS=("${site_domain}")
-        log "local domains: ${site_domain:-(none — every destination external until relay is enabled)}"
+    fi
+    for domain in ${site_domain} "${host}" "localhost" "local"; do
+        [[ -n "${domain}" ]] || continue
+        # dedup (site_domain may equal the hostname)
+        [[ " ${LOCAL_DOMAINS[*]:-} " == *" ${domain} "* ]] && continue
+        LOCAL_DOMAINS+=("${domain}")
+    done
+    if [[ -f "${site_env}" ]]; then
+        log "local domains seeded: ${LOCAL_DOMAINS[*]:-(none)}"
     else
-        log "site.env absent — installing without local domains"
+        log "site.env absent — local domains seeded: ${LOCAL_DOMAINS[*]}"
     fi
 }
 
@@ -132,7 +143,12 @@ render_notify_config() {
 wan_relay = false
 
 # The appliance's own domains — the only destinations deliverable while
-# the WAN gate is off. Seeded from the site domain at install time.
+# the WAN gate is off. Seeded at install time with the site domain (when
+# declared), the appliance hostname, and the loopback names.
+# ADD YOUR LAN MAIL DOMAINS HERE — the domains staff addresses actually
+# use; anything
+# not listed is treated as external and rejected while wan_relay is off,
+# so an incomplete list dead-letters LAN mail into rejected rows.
 local_domains = [${quoted}]
 
 # Inert-transport backoff (gsm-sms / meshtastic: interfaces now,

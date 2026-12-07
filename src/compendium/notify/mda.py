@@ -13,10 +13,12 @@ enqueues.
 The 1 MB cap bounds what one pipe invocation must buffer; oversize mail
 is rejected the same way as malformed mail.
 
-Envelope note: OpenSMTPD's ``pipe`` action does not pass the envelope
-recipient, so the queue row's recipient is the message's To: header —
+Envelope note: the queue row's recipient is the message's To: header —
 the right audit identity for EMR reminder mail, which is addressed in
-the headers it generates.
+the headers it generates. OpenSMTPD's pipe action DOES expose the
+envelope (argv expansion, e.g. ``%{recipient}``); using the header is a
+deliberate choice today, with envelope-recipient fidelity recorded as a
+follow-up (multi-recipient mail then resolves per-recipient rows).
 """
 
 import email
@@ -56,7 +58,13 @@ def parse_message(data: bytes):
             raise MessageRejected("missing From: header")
         body_part = msg.get_body(preferencelist=("plain", "html"))
         if body_part is not None:
-            body = body_part.get_content()
+            try:
+                body = body_part.get_content()
+            except (LookupError, UnicodeDecodeError, ValueError):
+                # Unknown or lying charset: keep the text, lose nothing
+                # to a decode failure — normalize at this boundary.
+                payload = body_part.get_payload(decode=True) or b""
+                body = payload.decode("utf-8", errors="replace")
         else:
             payload = msg.get_payload()
             body = payload if isinstance(payload, str) else ""
@@ -80,21 +88,33 @@ def process_message(data: bytes, queue) -> str:
         queue.enqueue(to=to, message=text, urgency="normal", channel="smtp")
         return "queued"
     except MessageRejected as exc:
-        _record_rejection(queue, str(exc))
+        _record_rejection(queue, str(exc), sender=_parse_from(data),
+                          size=len(data))
         return "rejected"
     except Exception:
         log.exception("unexpected error handling message; rejecting")
-        _record_rejection(queue, "internal error")
+        _record_rejection(queue, "internal error", sender=_parse_from(data),
+                          size=len(data))
         return "rejected"
 
 
-def _record_rejection(queue, reason):
+def _parse_from(data):
+    """The sender address where it is cheaply parseable — for rejected
+    rows only, and never the body: enough context to audit a refusal
+    without storing message content."""
     try:
-        queue.reject(
-            to="",
-            message=f"[rejected by arca-notify-mda: {reason}]",
-            channel="smtp",
-        )
+        head = email.message_from_bytes(data[:65536],
+                                        policy=email.policy.default)
+        return (head.get("From") or "").strip()
+    except (email.errors.MessageError, LookupError, ValueError):
+        return ""
+
+
+def _record_rejection(queue, reason, sender="", size=0):
+    context = f"[rejected by arca-notify-mda: {reason}; " \
+              f"from={sender or 'unknown'}; {size} bytes]"
+    try:
+        queue.reject(to="", message=context, channel="smtp")
     except Exception:
         # The queue itself is unreachable: the log line is all we have.
         log.exception("could not write the rejected row")

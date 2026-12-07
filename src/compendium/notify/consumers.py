@@ -25,6 +25,7 @@ import logging
 import smtplib
 import tomllib
 from dataclasses import dataclass
+from email.message import EmailMessage
 from pathlib import Path
 
 log = logging.getLogger("compendium.notify")
@@ -65,14 +66,30 @@ def load_config(path=None) -> NotifyConfig:
     )
 
 
+def build_rfc822(to, message) -> "EmailMessage":
+    """Build a valid RFC822 message for one queue row: the recipient
+    becomes the To: header (IN-R4(d): a bare payload with no headers is
+    not submittable mail), the row's text is the body. EmailMessage
+    MIME-encodes non-ASCII text (accented Spanish bodies are common —
+    this must never raise UnicodeEncodeError) and the transport submits
+    the serialized form."""
+    msg = EmailMessage()
+    msg["To"] = to
+    msg["From"] = "arca-notify@localhost"
+    msg["Subject"] = "arca-notify message"
+    msg.set_content(message)
+    return msg
+
+
 def make_smtp_transport(host, port):
     """The default smtp relay: submit back into the appliance's own
     OpenSMTPD on localhost:587 (store-and-forward posture — the queue is
-    the audit trail, the MTA just delivers)."""
+    the audit trail, the MTA owns delivery and its spool/retry)."""
 
     def transport(to, message):
         with smtplib.SMTP(host, port, timeout=30) as smtp:
-            smtp.sendmail("arca-notify@localhost", [to], message)
+            smtp.sendmail("arca-notify@localhost", [to],
+                          message.as_bytes())
 
     return transport
 
@@ -112,7 +129,7 @@ def _dispatch_smtp(row, queue, config, smtp_transport):
     transport = smtp_transport or make_smtp_transport(config.relay_host,
                                                       config.relay_port)
     try:
-        transport(to, row["message"])
+        transport(to, build_rfc822(to, row["message"]))
     except Exception:
         log.warning(
             "smtp relay via %s:%s failed for row %s; retry with backoff",
