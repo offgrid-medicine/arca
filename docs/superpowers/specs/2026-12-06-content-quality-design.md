@@ -1,8 +1,8 @@
 # Content-Quality Wave: OCW Course Structure + Borden Re-source — Design
 
 Date: 2026-12-06
-Status: approved-pending-review (builder-checked; all five builder
-questions settled by the controller, recorded below)
+Status: implemented (2026-12-06 — bundle rebuilt, VM-validated; see
+`docs/pilot-runbook.md` §15 and the task-7 report)
 Parent: `2026-12-05-offline-medical-compendium-design.md` (library spec)
 
 ## Intent and the why

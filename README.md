@@ -18,9 +18,13 @@ Field Epidemiology Manual, eight MIT OCW courses, WHO/PAHO training
 PDFs, and four bilingual schools curricula. Wave 3 grew the catalog to
 37 ZIMs — StatPearls, Khan Academy (lessons + staged videos), and WikEM
 (2020 edition) — and added the automatic update machinery (daily
-`arca-update.timer`, atomic apply with rollback) — see
-`docs/pilot-runbook.md` §9–§12 for the full coverage report, per-source
-provenance, license conditions, and the considered-and-excluded list.
+`arca-update.timer`, atomic apply with rollback). The content-quality
+wave then rebuilt the eight MIT OCW courses as structured course pages
+(real lecture titles in course order) and re-sourced the Borden
+Institute scrape as fully-offline per-book ZIMs, guarded by a build-time
+link audit — see `docs/pilot-runbook.md` §9–§12 and §15 for the full
+coverage report, per-source provenance, license conditions, and the
+considered-and-excluded list.
 
 ## Quickstart
 
