@@ -1066,3 +1066,98 @@ def test_tranche1_who_license_notes_carry_verbatim_evidence():
         assert len(source.sha256 or {}) == len(source.urls), (
             f"{name}: sha256 pins recorded at first live fetch"
         )
+        assert len(source.sha256 or {}) == len(source.urls), (
+            f"{name}: sha256 pins recorded at first live fetch"
+        )
+
+
+# --- Content tranche 1, Task 3: CDC + biosafety batch (EN + ES) --------------
+
+TRANCHE1_CDC_SOURCES = {
+    "cdc-emergency-response-guide": (["en"], [1, 2, 3, 4], "reference"),
+    "cdc-emergency-response-guide-es": (["es"], [1, 2, 3, 4], "reference"),
+    "cdc-bmbl-6e": (["en"], [2, 3, 4], "guideline"),
+}
+# nih-biosafety-manual was DROPPED at probe time 2026-12-07 (no live
+# official PDF; findings recorded in the manifest section header comment
+# and the task report) — its absence here is deliberate.
+
+
+def test_tranche1_cdc_sources_present_and_gated():
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    for name, (languages, tiers, content_type) in TRANCHE1_CDC_SOURCES.items():
+        source = by_name[name]
+        assert source.payload == "pdf", name
+        assert source.fetch_method == "http", name
+        assert source.license == "public-domain-us-gov", name
+        assert source.languages == languages, name
+        assert source.tiers == tiers, name
+        assert source.redistributable is True, name
+        assert source.placeholder is False, name
+        assert source.content_type == content_type, name
+
+
+def test_tranche1_cdc_usgov_entries_carry_wayback_id_fallback():
+    # Preservation standing rule (wave-1 pattern): every US-gov entry ships
+    # the official URL first and a timestamp-pinned Wayback `id_` URL
+    # second (raw-bytes replay, sha256-compatible).
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    for name in TRANCHE1_CDC_SOURCES:
+        urls = by_name[name].urls
+        assert len(urls) == 2, f"{name}: official URL + one Wayback fallback"
+        official, fallback = urls
+        assert fallback.startswith("https://web.archive.org/web/"), (
+            f"{name}: fallback must be a timestamped Wayback URL"
+        )
+        assert "id_" in fallback.split("web.archive.org/web/", 1)[1].split("/", 1)[0] or "id_/" in fallback, (
+            f"{name}: fallback must be a raw-bytes id_ replay"
+        )
+        assert official.split("/", 3)[2] != "web.archive.org", (
+            f"{name}: first URL must be the official host"
+        )
+        staged = official.split("#", 1)[1] if "#" in official else official.rsplit("/", 1)[1]
+        assert staged.endswith(".pdf"), f"{name}: no .pdf staging name in {official}"
+
+
+def test_tranche1_cdc_urls_are_live_probed_hosts():
+    # All URLs must be live-probed, https, and on a US-gov/Wayback host —
+    # never invented paths.
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    for name in TRANCHE1_CDC_SOURCES:
+        for url in by_name[name].urls:
+            assert url.startswith("https://"), f"{name}: {url} must be https"
+            host = url.split("/", 3)[2]
+            assert host in TRANCHE1_CDC_HOSTS, f"{name}: unexpected host {host}"
+
+
+TRANCHE1_CDC_HOSTS = (
+    "www.cdc.gov",
+    "stacks.cdc.gov",
+    "www.ors.od.nih.gov",
+    "web.archive.org",
+)
+
+
+def test_tranche1_cdc_license_notes_carry_verbatim_evidence():
+    # Every license_note records the verbatim public-domain evidence, the
+    # CDC attribution requirement, the live-probe date, and the sha256 pin
+    # from the 2026-12-07 full-byte fetch.
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    for name in TRANCHE1_CDC_SOURCES:
+        source = by_name[name]
+        note = source.license_note or ""
+        assert "public domain" in note.lower(), name
+        assert "attribution" in note.lower() or "attribute" in note.lower(), name
+        assert "2026-12-07" in note, name
+        assert "URL verified live 2026-12-07" in note, (
+            f"{name}: license_note must record the live verification line"
+        )
+        pins = source.sha256 or {}
+        assert len(pins) >= 1, f"{name}: sha256 pin recorded at full-byte fetch"
+        assert all(len(digest) == 64 for digest in pins.values()), (
+            f"{name}: sha256 pins must be full 64-hex digests"
+        )

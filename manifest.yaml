@@ -2070,3 +2070,126 @@ sources:
       the Spanish edition follows. WHO copyright policy:
       https://www.who.int/about/policies/publishing/copyright. URL
       verified live 2026-12-07: HTTP 200, %PDF magic, 2308037 bytes.
+
+
+  # --- Content tranche 1, Task 3: CDC + biosafety batch (EN + ES) ---
+  # The unknown-pathogen mandate: CDC's first-24-hours incident playbook
+  # (EN + the official CDC Stacks Spanish edition) and the biosafety canon
+  # (BMBL 6e, CDC/NIH). All US federal works (public-domain-us-gov) via the
+  # wave-1 pdf lane. Every URL resolved live 2026-12-07 (never invented):
+  # the two Stacks bitstream links are hrefs seen on the live catalog pages
+  # (stacks.cdc.gov/view/cdc/5972 and /cdc/80173), the BMBL link is the
+  # href on the live cdc.gov/labs/BMBL/ page. Preservation standing rule
+  # per US-gov entry: official URL first, timestamp-pinned Wayback `id_`
+  # URL second; every fallback was full-byte fetched 2026-12-07 and is
+  # byte-identical to the official copy (single sha256 pin per staged
+  # file, same discipline as fda-emergency-reference).
+  # DROP: nih-biosafety-manual — no standalone NIH Biosafety Manual PDF is
+  # served at any live official URL (probe 2026-12-07): legacy
+  # ors.od.nih.gov/sr/dohs/biosafety/* paths 404 after the DOHS->Division
+  # of Safety site restructure (including the old Pages/NIH_Biosafety_
+  # Manual.aspx), and the only current ORS "Laboratory Biosafety Manual"
+  # (bsl-2-lab-safety-manual.pdf, fetched live, 328242 bytes) is a
+  # per-laboratory TEMPLATE with [Principal Investigator] placeholders —
+  # not reference content. The 2015 NIH Biosafety Monograph ("Safety by
+  # Design", ors.od.nih.gov/sr/ds/Documents/biosafety-monograph.pdf,
+  # fetched live, 94210958 bytes) is a different document 20x the research
+  # estimate — flagged to the owner as an explicit substitution candidate,
+  # not silently swapped in. Findings recorded in the task report.
+
+  - name: cdc-emergency-response-guide
+    content_type: reference
+    title: "CDC Public Health Emergency Response Guide for State, Local, and Tribal Public Health Directors, Version 2.0 (2011)"
+    payload: pdf
+    license: public-domain-us-gov
+    urls:
+      - "https://stacks.cdc.gov/view/cdc/5972/cdc_5972_DS1.pdf#cdc-emergency-response-guide-v2.pdf"
+      - "https://web.archive.org/web/20260501224425id_/https://stacks.cdc.gov/view/cdc/5972/cdc_5972_DS1.pdf#cdc-emergency-response-guide-v2.pdf"
+    languages: [en]
+    tiers: [1, 2, 3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      cdc-emergency-response-guide-v2.pdf: 8c61062a9315fb039839b58beb207aa39c259fe015a07a128133031e530e65ff
+    license_note: >-
+      US federal government work (HHS/CDC). CDC "Use of Agency Materials"
+      (https://www.cdc.gov/other/agencymaterials.html, fetched 2026-12-07):
+      "Most of the information on the CDC and ATSDR websites is not subject
+      to copyright, is in the public domain, and may be freely used or
+      reproduced without obtaining copyright permission."; the same page
+      requires attribution to the agency, which ships in the ZIM index
+      footer. CDC Stacks catalog record:
+      https://stacks.cdc.gov/view/cdc/5972 (title confirmed on the fetched
+      PDF's cover 2026-12-07: "Public Health Emergency Response Guide for
+      State, Local, and Tribal Public Health Directors, Version 2.0, April
+      2011"). Provenance: bitstream href seen on the live Stacks catalog
+      page. URL verified live 2026-12-07: HTTP 200, application/pdf,
+      2574042 bytes; Wayback pin 20260501224425 id_ full-byte fetched and
+      byte-identical (same sha256).
+
+  - name: cdc-emergency-response-guide-es
+    content_type: reference
+    title: "CDC Guía de Respuesta a Emergencias de Salud Pública para Directores de Salud Pública Estatales, Locales y Tribales, Versión 2.0 (edición oficial en español, 2011)"
+    payload: pdf
+    license: public-domain-us-gov
+    urls:
+      - "https://stacks.cdc.gov/view/cdc/80173/cdc_80173_DS1.pdf#cdc-emergency-response-guide-v2-es.pdf"
+      - "https://web.archive.org/web/20241210133836id_/https://stacks.cdc.gov/view/cdc/80173/cdc_80173_DS1.pdf#cdc-emergency-response-guide-v2-es.pdf"
+    languages: [es]
+    tiers: [1, 2, 3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      cdc-emergency-response-guide-v2-es.pdf: 44ddfa5c9f2a5067b0c756fbe2afaa2727557c0864eaecb5339f0edd3abc9709
+    license_note: >-
+      Official Spanish edition of the CDC response guide v2.0 — CDC Stacks
+      catalog record https://stacks.cdc.gov/view/cdc/80173 (title
+      confirmed on the fetched PDF's cover 2026-12-07: "Guía de respuesta
+      a emergencias de salud pública para Directores de salud pública
+      estatales, locales y tribales, Versión 2.0, Abril de 2011"). US
+      federal government work (HHS/CDC). CDC "Use of Agency Materials"
+      (https://www.cdc.gov/other/agencymaterials.html, fetched 2026-12-07):
+      "Most of the information on the CDC and ATSDR websites is not subject
+      to copyright, is in the public domain, and may be freely used or
+      reproduced without obtaining copyright permission."; the same page
+      requires attribution to the agency, which ships in the ZIM index
+      footer. Provenance: bitstream href seen on the live Stacks catalog
+      page. URL verified live 2026-12-07: HTTP 200, application/pdf,
+      289043 bytes; Wayback pin 20241210133836 id_ full-byte fetched and
+      byte-identical (same sha256).
+
+  - name: cdc-bmbl-6e
+    content_type: guideline
+    title: "CDC/NIH Biosafety in Microbiological and Biomedical Laboratories (BMBL), 6th Edition (2020)"
+    payload: pdf
+    license: public-domain-us-gov
+    urls:
+      - "https://www.cdc.gov/labs/media/pdfs/2025/08/SF__19a_308133-A_BMBL6_00-BOOK-WEB-final-3.pdf#cdc-bmbl-6e.pdf"
+      - "https://web.archive.org/web/20261118001848id_/https://www.cdc.gov/labs/media/pdfs/2025/08/SF__19a_308133-A_BMBL6_00-BOOK-WEB-final-3.pdf#cdc-bmbl-6e.pdf"
+    languages: [en]
+    tiers: [2, 3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      cdc-bmbl-6e.pdf: 3b789378bd365cac9aa973fae5852dc0f21c7607494264f9305ddf1b23093066
+    license_note: >-
+      Biosafety in Microbiological and Biomedical Laboratories, 6th
+      Edition — joint CDC/NIH publication, U.S. Department of Health and
+      Human Services (title page confirmed on the fetched file 2026-12-07:
+      "Biosafety in Microbiological and Biomedical Laboratories, 6th
+      Edition … Centers for Disease Control and Prevention, National
+      Institutes of Health … Revised June 2020"). US federal government
+      work. CDC "Use of Agency Materials"
+      (https://www.cdc.gov/other/agencymaterials.html, fetched 2026-12-07):
+      "Most of the information on the CDC and ATSDR websites is not subject
+      to copyright, is in the public domain, and may be freely used or
+      reproduced without obtaining copyright permission."; the same page
+      requires attribution to the agency, which ships in the ZIM index
+      footer. Provenance: PDF href on the live
+      https://www.cdc.gov/labs/BMBL/ page (CDC's August 2025 posted copy
+      of the 6th edition). URL verified live 2026-12-07: HTTP 200,
+      application/pdf, 4974034 bytes; Wayback pin 20261118001848 id_
+      full-byte fetched and byte-identical (same sha256).
