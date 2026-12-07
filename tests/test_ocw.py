@@ -39,6 +39,8 @@ OCW_SOURCES = {
     "ocw-neuroscience": "hst.131-fall-2005.zip",
     "ocw-health-info-systems": "hst.s14-spring-2012.zip",
     "ocw-biochemistry": "7.05-spring-2020.zip",
+    # Content tranche 1, Task 4: the emerging-illness immunology depth course.
+    "ocw-immunology": "hst.176-fall-2005.zip",
 }
 
 

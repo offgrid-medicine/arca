@@ -14,6 +14,10 @@
 #   ocw-zip — an MIT OpenCourseWare course zip whose PDFs are extracted
 #          (safe names only, *.pdf only, per-course cap) and built into one
 #          ZIM per course by the zims stage
+#   fema-is — a FEMA Independent Study complete-course zip (public domain
+#          US-gov, per-course vetted like the OCW lane) whose PDFs are
+#          extracted (same guards) and built into one ZIM per course
+#          edition by the zims stage
 #   video — an MIT OCW course's lecture-video collection on Internet
 #          Archive (official MIT uploads only, per-item CC BY-NC-SA
 #          verified by the lane), staged as low-res mp4 + subtitles under
@@ -1638,3 +1642,633 @@ sources:
       prenatal para una experiencia positiva del embarazo (OPS 2018,
       1697266 B, handle 10665.2/49550, upstream file
       9789275320334_spa.pdf).
+
+  # --- Content tranche 1, Task 1: FEMA Independent Study lane (EN + ES) ---
+  # Civil-defense backbone: FEMA/NDEMU Independent Study complete-course
+  # zips become per-course PDF ZIMs (payload fema-is — one pinned zip per
+  # course edition, same per-course audit discipline as the OCW lane,
+  # ruling W2-R7 pattern). FEMA training course materials are works of the
+  # United States Government — public domain within the US under 17 USC
+  # §105 per the EMI FAQ (quoted per entry below); NDEMU must be cited as
+  # originator and "unless otherwise indicated" third-party material keeps
+  # its own terms (EMI FAQ conditions). Zip URLs are NEVER guessed — each
+  # is an href seen on the course's live materials page
+  # (courseMaterials.aspx?code=<course>, the per-entry provenance);
+  # byte sizes below re-verified live 2026-12-07 (HTTP 200 after a 301 to
+  # the lowercase coursematerials.aspx path, PK zip magic on inspection).
+  # sha256 pins are backfilled from the staged complete-course zips
+  # (same discipline as other lanes: per-staged-file `sha256` map,
+  # expected_sha256 null). Official
+  # Español editions exist only where an ES entry says so (checked on each
+  # course's materials page 2026-12-07).
+  # Curation probe (2026-12-07, six extra codes): IS-240.b and IS-242.b
+  # ADMITTED (live-confirmed complete-course zips, EN only — no ES edition
+  # on either materials page); IS-230.d DROPPED (superseded by IS-230.e,
+  # whose materials page carries no downloadable files); IS-241.b DROPPED
+  # (no complete-course zip — only split covers/instructor-guide/student-
+  # manual/visuals zips); IS-288 DROPPED (single PDF download, not a zip);
+  # IS-362 DROPPED (no materials on its page). Findings recorded in the
+  # task report.
+
+  - name: fema-is-100c-en
+    content_type: course
+    title: "FEMA IS-100.c: Introduction to the Incident Command System"
+    payload: fema-is
+    license: public-domain-us-gov
+    url: https://training.fema.gov/programs/independent-study/_course-files/is-100.c/English/IS-0100c_complete-course.zip
+    languages: [en]
+    tiers: [1, 2, 3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      IS-0100c_complete-course.zip: df649dd2859900dd555d50428479f490aa575d7b4103b8c62d1858ad39502eab
+    license_note: >-
+      EMI Independent Study FAQ (training.fema.gov/programs/independent-study/isfaq.aspx,
+      fetched 2026-12-07): "Unless otherwise indicated in the course
+      materials, under 17 USC § 105 these government produced materials are
+      not afforded copyright protection and are within the public domain.
+      Changes to original NDEMU content are not authorized by NDEMU. When
+      using NDEMU curriculum materials or portions thereof, agencies,
+      organizations and individuals should cite NDEMU as the originator of
+      the material." Third-party-credited material within the course
+      ("unless otherwise indicated") keeps its own terms; NDEMU attribution
+      ships in the ZIM index footer. Provenance: complete-course zip href
+      seen on the live materials page
+      https://training.fema.gov/programs/independent-study/courseMaterials.aspx?code=IS-100.c
+      (English section); verified live 2026-12-07: HTTP 200 after 301
+      redirect, 42295675 bytes, PK zip magic, 6 PDFs (student manual,
+      instructor guide, visuals/handouts).
+
+  - name: fema-is-100c-es
+    content_type: course
+    title: "FEMA IS-100.c: Introducción al Sistema de Comando de Incidentes"
+    payload: fema-is
+    license: public-domain-us-gov
+    url: https://training.fema.gov/programs/independent-study/_course-files/is-100.c/Espa%C3%B1ol/IS-0100c_curso-completo.zip
+    languages: [es]
+    tiers: [1, 2, 3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      IS-0100c_curso-completo.zip: 70583a2d797436fec1bab78134b9d39c119776547910af155e6f96d2aae31bda
+    license_note: >-
+      Official Español edition of IS-100.c from the same FEMA materials
+      page. EMI Independent Study FAQ (training.fema.gov/programs/independent-study/isfaq.aspx,
+      fetched 2026-12-07): "Unless otherwise indicated in the course
+      materials, under 17 USC § 105 these government produced materials are
+      not afforded copyright protection and are within the public domain.
+      Changes to original NDEMU content are not authorized by NDEMU. When
+      using NDEMU curriculum materials or portions thereof, agencies,
+      organizations and individuals should cite NDEMU as the originator of
+      the material." Third-party-credited material within the course
+      ("unless otherwise indicated") keeps its own terms; NDEMU attribution
+      ships in the ZIM index footer. Provenance: curso-completo zip href
+      seen on the live materials page
+      https://training.fema.gov/programs/independent-study/courseMaterials.aspx?code=IS-100.c
+      (Español section); verified live 2026-12-07: HTTP 200 after 301
+      redirect, 17156331 bytes, PK zip magic.
+
+  - name: fema-is-200c-en
+    content_type: course
+    title: "FEMA IS-200.c: Basic Incident Command System for Initial Response"
+    payload: fema-is
+    license: public-domain-us-gov
+    url: https://training.fema.gov/programs/independent-study/_course-files/is-200.c/English/IS-200c-complete-course.zip
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      IS-200c-complete-course.zip: 2b295d991f67795773f5755469888e293378bafc38576a68325ba1f7cb125459
+    license_note: >-
+      EMI Independent Study FAQ (training.fema.gov/programs/independent-study/isfaq.aspx,
+      fetched 2026-12-07): "Unless otherwise indicated in the course
+      materials, under 17 USC § 105 these government produced materials are
+      not afforded copyright protection and are within the public domain.
+      Changes to original NDEMU content are not authorized by NDEMU. When
+      using NDEMU curriculum materials or portions thereof, agencies,
+      organizations and individuals should cite NDEMU as the originator of
+      the material." Third-party-credited material within the course
+      ("unless otherwise indicated") keeps its own terms; NDEMU attribution
+      ships in the ZIM index footer. Provenance: complete-course zip href
+      seen on the live materials page
+      https://training.fema.gov/programs/independent-study/courseMaterials.aspx?code=IS-200.c
+      (English section); verified live 2026-12-07: HTTP 200 after 301
+      redirect, 22608631 bytes, PK zip magic.
+
+  - name: fema-is-200c-es
+    content_type: course
+    title: "FEMA IS-200.c: Sistema de Comando de Incidentes Básico para la Respuesta Inicial"
+    payload: fema-is
+    license: public-domain-us-gov
+    url: https://training.fema.gov/programs/independent-study/_course-files/is-200.c/Espa%C3%B1ol/IS0200c_curso-completo.zip
+    languages: [es]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      IS0200c_curso-completo.zip: 0ebb72886c6c2a3c0b56ac8d494c20fbf7656cde34580183ca2a1ad0be942183
+    license_note: >-
+      Official Español edition of IS-200.c from the same FEMA materials
+      page (upstream filename carries no dot: IS0200c_curso-completo.zip).
+      EMI Independent Study FAQ (training.fema.gov/programs/independent-study/isfaq.aspx,
+      fetched 2026-12-07): "Unless otherwise indicated in the course
+      materials, under 17 USC § 105 these government produced materials are
+      not afforded copyright protection and are within the public domain.
+      Changes to original NDEMU content are not authorized by NDEMU. When
+      using NDEMU curriculum materials or portions thereof, agencies,
+      organizations and individuals should cite NDEMU as the originator of
+      the material." Third-party-credited material within the course
+      ("unless otherwise indicated") keeps its own terms; NDEMU attribution
+      ships in the ZIM index footer. Provenance: curso-completo zip href
+      seen on the live materials page
+      https://training.fema.gov/programs/independent-study/courseMaterials.aspx?code=IS-200.c
+      (Español section); verified live 2026-12-07: HTTP 200 after 301
+      redirect, 18861820 bytes, PK zip magic.
+
+  - name: fema-is-700b-en
+    content_type: course
+    title: "FEMA IS-700.b: National Incident Management System, An Introduction"
+    payload: fema-is
+    license: public-domain-us-gov
+    url: https://training.fema.gov/programs/independent-study/_course-files/is-700.b/IS-700b_Complete.zip
+    languages: [en]
+    tiers: [1, 2, 3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      IS-700b_Complete.zip: 5fee45b3e15a5ddd9555a55d0fd1f7e30fe845501d402c4d3d3cf864ae02f366
+    license_note: >-
+      EMI Independent Study FAQ (training.fema.gov/programs/independent-study/isfaq.aspx,
+      fetched 2026-12-07): "Unless otherwise indicated in the course
+      materials, under 17 USC § 105 these government produced materials are
+      not afforded copyright protection and are within the public domain.
+      Changes to original NDEMU content are not authorized by NDEMU. When
+      using NDEMU curriculum materials or portions thereof, agencies,
+      organizations and individuals should cite NDEMU as the originator of
+      the material." Third-party-credited material within the course
+      ("unless otherwise indicated") keeps its own terms; NDEMU attribution
+      ships in the ZIM index footer. Provenance: complete-course zip href
+      seen on the live materials page
+      https://training.fema.gov/programs/independent-study/courseMaterials.aspx?code=IS-700.b;
+      no ES edition on that page (EN only). Verified live 2026-12-07: HTTP
+      200 after 301 redirect, 31554564 bytes, PK zip magic.
+
+  - name: fema-is-907-en
+    content_type: course
+    title: "FEMA IS-907: Active Shooter: What You Can Do"
+    payload: fema-is
+    license: public-domain-us-gov
+    url: https://training.fema.gov/programs/independent-study/_course-files/is-907/IS-907-Complete.zip
+    languages: [en]
+    tiers: [0, 1, 2, 3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      IS-907-Complete.zip: 60fcb9645f8223f886f16c7d8a20a861bd5227c40baaff52ee67bae2ab717330
+    license_note: >-
+      EMI Independent Study FAQ (training.fema.gov/programs/independent-study/isfaq.aspx,
+      fetched 2026-12-07): "Unless otherwise indicated in the course
+      materials, under 17 USC § 105 these government produced materials are
+      not afforded copyright protection and are within the public domain.
+      Changes to original NDEMU content are not authorized by NDEMU. When
+      using NDEMU curriculum materials or portions thereof, agencies,
+      organizations and individuals should cite NDEMU as the originator of
+      the material." Third-party-credited material within the course
+      ("unless otherwise indicated") keeps its own terms; NDEMU attribution
+      ships in the ZIM index footer. Provenance: complete-course zip href
+      seen on the live materials page
+      https://training.fema.gov/programs/independent-study/courseMaterials.aspx?code=IS-907;
+      no ES edition on that page (EN only). Verified live 2026-12-07: HTTP
+      200 after 301 redirect, 15936099 bytes, PK zip magic.
+
+  # Curation additions (probe 2026-12-07, see section header): both EN-only.
+  - name: fema-is-240b-en
+    content_type: course
+    title: "FEMA IS-240.b: Leadership and Influence"
+    payload: fema-is
+    license: public-domain-us-gov
+    url: https://training.fema.gov/programs/independent-study/_course-files/is-240.b/IS-0240_Complete.zip
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      IS-0240_Complete.zip: 038880c36c6d1f0b99110a76088487f02ea8106d4ca3e3a8727f93d25c6b27a4
+    license_note: >-
+      EMI Independent Study FAQ (training.fema.gov/programs/independent-study/isfaq.aspx,
+      fetched 2026-12-07): "Unless otherwise indicated in the course
+      materials, under 17 USC § 105 these government produced materials are
+      not afforded copyright protection and are within the public domain.
+      Changes to original NDEMU content are not authorized by NDEMU. When
+      using NDEMU curriculum materials or portions thereof, agencies,
+      organizations and individuals should cite NDEMU as the originator of
+      the material." Third-party-credited material within the course
+      ("unless otherwise indicated") keeps its own terms; NDEMU attribution
+      ships in the ZIM index footer. Provenance: complete-course zip href
+      seen on the live materials page
+      https://training.fema.gov/programs/independent-study/courseMaterials.aspx?code=IS-240.b;
+      no ES edition on that page (EN only). Verified live 2026-12-07: HTTP
+      200 after 301 redirect, 69082795 bytes, PK zip magic.
+
+  - name: fema-is-242b-en
+    content_type: course
+    title: "FEMA IS-242.b: Effective Communication"
+    payload: fema-is
+    license: public-domain-us-gov
+    url: https://training.fema.gov/programs/independent-study/_course-files/is-242.b/IS-242.b_Complete.zip
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      IS-242.b_Complete.zip: 03bd27a1c36abf693de28727384d2e8ba8689fd91a5d737ea29f2edc02895209
+    license_note: >-
+      EMI Independent Study FAQ (training.fema.gov/programs/independent-study/isfaq.aspx,
+      fetched 2026-12-07): "Unless otherwise indicated in the course
+      materials, under 17 USC § 105 these government produced materials are
+      not afforded copyright protection and are within the public domain.
+      Changes to original NDEMU content are not authorized by NDEMU. When
+      using NDEMU curriculum materials or portions thereof, agencies,
+      organizations and individuals should cite NDEMU as the originator of
+      the material." Third-party-credited material within the course
+      ("unless otherwise indicated") keeps its own terms; NDEMU attribution
+      ships in the ZIM index footer. Provenance: complete-course zip href
+      seen on the live materials page
+      https://training.fema.gov/programs/independent-study/courseMaterials.aspx?code=IS-242.b;
+      no ES edition on that page (EN only). Verified live 2026-12-07: HTTP
+      200 after 301 redirect, 117051931 bytes, PK zip magic.
+
+  # --- Content tranche 1, Task 2: WHO emerging-illness batch (EN + ES) ---
+  # Outbreak-depth + facility-quality + CHW-school canon through the wave-1
+  # iris pdf lane (DSpace 7 bitstream /content endpoints with #name.pdf
+  # staging fragments). Bitstream UUIDs resolved live 2026-12-07 via the
+  # pid/find -> bundles -> bitstreams REST chain; every URL fetched live
+  # (HTTP 200, %PDF magic, byte count and sha256 recorded below).
+  # Every iris item's dc.rights metadata AND the PDF copyright page carry
+  # CC BY-NC-SA 3.0 IGO. FINDING (probe 2026-12-07): the iris EMT item
+  # 10665/341857 (2nd ed, 2021, ISBN 9789240029330 electronic) has a
+  # WHO-side misconfigured ORIGINAL bundle that serves the CHW curriculum
+  # PDF, so the Blue Book ships from WHO's own extranet.who.int copy
+  # instead (fetched live, same edition, license page inside the PDF).
+  - name: who-managing-epidemics
+    content_type: guideline
+    title: "WHO Managing Epidemics: Key Facts about Major Deadly Diseases (2018)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.who.int/server/api/core/bitstreams/d638d1f8-68f2-4e78-adba-e4ad5990536d/content#who-managing-epidemics-en.pdf"
+    languages: [en]
+    tiers: [2, 3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      who-managing-epidemics-en.pdf: 09efb8bde79dc8160e95149fcee39730297c986e16d78c336a8c4e89a81b1708
+    license_note: >-
+      iris item 10665/272442 dc.rights: "License: CC BY-NC-SA 3.0 IGO";
+      PDF copyright page (checked 2026-12-07 on the fetched file): "Some
+      rights reserved. This work is available under the Creative Commons
+      Attribution-NonCommercial-ShareAlike 3.0 IGO licence (CC BY-NC-SA 3.0
+      IGO; https://creativecommons.org/licenses/by-nc-sa/3.0/igo)." WHO
+      copyright policy:
+      https://www.who.int/about/policies/publishing/copyright. Research
+      cross-check (2026-12-07-source-expansion.md): PLOS NTD 2019 citation
+      confirms "Licence: CC BY-NC-SA 3.0 IGO". Title: Managing epidemics:
+      key facts about major deadly diseases, Geneva: WHO; 2018, 257 p.,
+      ISBN 9789241565530. URL verified live 2026-12-07: HTTP 200, %PDF
+      magic, 16362509 bytes.
+
+  - name: who-emt-blue-book
+    content_type: guideline
+    title: "WHO EMT Blue Book: Classification and Minimum Standards for Emergency Medical Teams, 2nd ed (2021)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://extranet.who.int/emt/sites/default/files/BlueBook2021.pdf"
+    languages: [en]
+    tiers: [1, 2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      BlueBook2021.pdf: c7d80ec2bba4489085ff8b2f5d1a964d0b47246daa0a9f24d2312e5740ab3a78
+    license_note: >-
+      PDF copyright page (checked 2026-12-07 on the fetched file): "Some
+      rights reserved. This work is available under the Creative Commons
+      Attribution-NonCommercial-ShareAlike 3.0 IGO licence (CC BY-NC-SA 3.0
+      IGO; https://creativecommons.org/licenses/by-nc-sa/3.0/igo)."; iris
+      item 10665/341857 dc.rights confirms "CC BY-NC-SA 3.0 IGO" for this
+      edition (ISBN 9789240029330 electronic version) — but that item's
+      ORIGINAL bundle is WHO-side misconfigured and serves the CHW
+      curriculum PDF, so this entry ships WHO's own extranet copy of the
+      same edition. WHO copyright policy:
+      https://www.who.int/about/policies/publishing/copyright. Title per
+      iris: Classification and minimum standards for emergency medical
+      teams, Geneva: World Health Organization; 2021. "Licence: CC BY-NC-SA
+      3.0 IGO" (research file, 2026-12-07). URL verified live 2026-12-07:
+      HTTP 200, application/pdf, 3713810 bytes, title page confirmed.
+
+  - name: who-quality-health-services
+    content_type: guideline
+    title: "WHO Quality Health Services: A Planning Guide (2020)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.who.int/server/api/core/bitstreams/475743ef-8c37-4f5b-bbe9-dcfd386ade08/content#who-quality-health-services-en.pdf"
+    languages: [en]
+    tiers: [3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      who-quality-health-services-en.pdf: ece27d1100981d6f74ef285e8e3f26cd8e9d16023b98dc8dce1379e4bc71a577
+    license_note: >-
+      iris item 10665/336661 dc.rights: "License: CC BY-NC-SA 3.0 IGO";
+      PDF copyright page (checked 2026-12-07 on the fetched file): "(c)
+      World Health Organization 2020. Some rights reserved. This work is
+      available under the Creative Commons Attribution-NonCommercial-
+      ShareAlike 3.0 IGO licence (CC BY-NC-SA 3.0 IGO;
+      https://creativecommons.org/licenses/by-nc-sa/3.0/igo)." WHO
+      copyright policy:
+      https://www.who.int/about/policies/publishing/copyright. Title:
+      Quality health services: a planning guide, Geneva: WHO; 2020, ISBN
+      9789240011632 (electronic version). URL verified live 2026-12-07:
+      HTTP 200, %PDF magic, 2300183 bytes.
+
+  - name: who-quality-health-services-es
+    content_type: guideline
+    title: "OPS Servicios de Salud de Calidad: Guía de Planificación (PAHO ES edition)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.paho.org/server/api/core/bitstreams/1a86b9c2-d14d-4941-a3ae-5e32ae90eab1/content#who-quality-health-services-es.pdf"
+    languages: [es]
+    tiers: [3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      who-quality-health-services-es.pdf: e2adeda4fa69e858b610c239a9034f4f1ecf520829c3261889ec441861eb2301
+    license_note: >-
+      PAHO ES edition of the 2020 WHO planning guide (upstream file
+      9789275325957_spa.pdf). iris.paho.org item 10665.2/56398 dc.rights:
+      "Attribution-NonCommercial-ShareAlike 3.0 IGO"; PDF copyright page
+      (checked 2026-12-07 on the fetched file): "Algunos derechos
+      reservados. Esta obra está disponible en virtud de la licencia
+      Reconocimiento-NoComercial-CompartirIgual 3.0 Organizaciones
+      intergubernamentales de Creative Commons (CC BY-NC-SA 3.0 IGO)."
+      PAHO permissions page (paho.org/en/publications/permissions-and-licensing,
+      fetched 2026-12-07): "PAHO's open access applies to: all publications
+      published by PAHO CC BY-NC-SA 3.0 IGO; articles or chapters published
+      in non-PAHO publications that are authored or co-authored by PAHO
+      staff CC BY-NC 3.0 IGO…" URL verified live 2026-12-07: HTTP 200,
+      %PDF magic, 2798636 bytes.
+
+  - name: who-chw-curriculum
+    content_type: guideline
+    title: "WHO Global Curriculum Guide for Community Health Workers (2025)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.who.int/server/api/core/bitstreams/38c8b2d1-d82f-413c-b4d2-e7e95d9365ca/content#who-chw-curriculum-en.pdf"
+    languages: [en]
+    tiers: [1, 2]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      who-chw-curriculum-en.pdf: 2005dd144340e8b8ba28e006d04356bee28e1dfedc9e4e3ba8fb4fd32118e4ba
+    license_note: >-
+      iris item 10665/384658 dc.rights: "CC BY-NC-SA 3.0 IGO"; research
+      file (2026-12-07-source-expansion.md): "Geneva: World Health
+      Organization; 2025. Licence: CC BY-NC-SA 3.0 IGO". WHO copyright
+      policy:
+      https://www.who.int/about/policies/publishing/copyright. Title
+      confirmed on the fetched PDF's cover (checked 2026-12-07): "Global
+      curriculum guide for community health workers". Note: the iris EMT
+      item's misconfigured bundle serves this same PDF (see
+      who-emt-blue-book note) — this entry pins the correct bitstream
+      UUID. URL verified live 2026-12-07: HTTP 200, %PDF magic, 1008298
+      bytes.
+
+  - name: who-chw-curriculum-es
+    content_type: guideline
+    title: "OMS Guía Curricular Mundial para los Agentes de Salud Comunitarios (edición en español)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.who.int/server/api/core/bitstreams/3e728bea-527b-4c22-a10c-8eb76323bcfa/content#who-chw-curriculum-es.pdf"
+    languages: [es]
+    tiers: [1, 2]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      who-chw-curriculum-es.pdf: ab287337e97eb0c330e922260ce0860446cdc9d13ed48f78ee476bd9a95ba3db
+    license_note: >-
+      Spanish edition confirmed in the research file (2026-12-07): "Guía
+      curricular mundial para los agentes de salud comunitarios… ISBN
+      978-92-4-012304-5". iris item 10665/386700 dc.rights: "CC BY-NC-SA
+      3.0 IGO"; PDF copyright page (checked 2026-12-07 on the fetched
+      file): "Algunos derechos reservados. Esta obra está disponible en
+      virtud de la licencia 3.0 OIG Reconocimiento-NoComercial-CompartirIgual
+      de Creative Commons (CC BY-NC-SA 3.0 IGO;
+      https://creativecommons.org/licenses/by-nc-sa/3.0/igo)." The served
+      file (upstream 9789240123045-spa.pdf) carries a combined ES/PT cover;
+      the Spanish edition follows. WHO copyright policy:
+      https://www.who.int/about/policies/publishing/copyright. URL
+      verified live 2026-12-07: HTTP 200, %PDF magic, 2308037 bytes.
+
+
+  # --- Content tranche 1, Task 3: CDC + biosafety batch (EN + ES) ---
+  # The unknown-pathogen mandate: CDC's first-24-hours incident playbook
+  # (EN + the official CDC Stacks Spanish edition) and the biosafety canon
+  # (BMBL 6e, CDC/NIH). All US federal works (public-domain-us-gov) via the
+  # wave-1 pdf lane. Every URL resolved live 2026-12-07 (never invented):
+  # the two Stacks bitstream links are hrefs seen on the live catalog pages
+  # (stacks.cdc.gov/view/cdc/5972 and /cdc/80173), the BMBL link is the
+  # href on the live cdc.gov/labs/BMBL/ page. Preservation standing rule
+  # per US-gov entry: official URL first, timestamp-pinned Wayback `id_`
+  # URL second; every fallback was full-byte fetched 2026-12-07 and is
+  # byte-identical to the official copy (single sha256 pin per staged
+  # file, same discipline as fda-emergency-reference).
+  # DROP: nih-biosafety-manual — no standalone NIH Biosafety Manual PDF is
+  # served at any live official URL (probe 2026-12-07): legacy
+  # ors.od.nih.gov/sr/dohs/biosafety/* paths 404 after the DOHS->Division
+  # of Safety site restructure (including the old Pages/NIH_Biosafety_
+  # Manual.aspx), and the only current ORS "Laboratory Biosafety Manual"
+  # (bsl-2-lab-safety-manual.pdf, fetched live, 328242 bytes) is a
+  # per-laboratory TEMPLATE with [Principal Investigator] placeholders —
+  # not reference content. The 2015 NIH Biosafety Monograph ("Safety by
+  # Design", ors.od.nih.gov/sr/ds/Documents/biosafety-monograph.pdf,
+  # fetched live, 94210958 bytes) is a different document 20x the research
+  # estimate — flagged to the owner as an explicit substitution candidate,
+  # not silently swapped in. Findings recorded in the task report.
+
+  - name: cdc-emergency-response-guide
+    content_type: reference
+    title: "CDC Public Health Emergency Response Guide for State, Local, and Tribal Public Health Directors, Version 2.0 (2011)"
+    payload: pdf
+    license: public-domain-us-gov
+    urls:
+      - "https://stacks.cdc.gov/view/cdc/5972/cdc_5972_DS1.pdf#cdc-emergency-response-guide-v2.pdf"
+      - "https://web.archive.org/web/20260501224425id_/https://stacks.cdc.gov/view/cdc/5972/cdc_5972_DS1.pdf#cdc-emergency-response-guide-v2.pdf"
+    languages: [en]
+    tiers: [1, 2, 3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      cdc-emergency-response-guide-v2.pdf: 8c61062a9315fb039839b58beb207aa39c259fe015a07a128133031e530e65ff
+    license_note: >-
+      US federal government work (HHS/CDC). CDC "Use of Agency Materials"
+      (https://www.cdc.gov/other/agencymaterials.html, fetched 2026-12-07):
+      "Most of the information on the CDC and ATSDR websites is not subject
+      to copyright, is in the public domain, and may be freely used or
+      reproduced without obtaining copyright permission."; the same page
+      requires attribution to the agency, which ships in the ZIM index
+      footer. CDC Stacks catalog record:
+      https://stacks.cdc.gov/view/cdc/5972 (title confirmed on the fetched
+      PDF's cover 2026-12-07: "Public Health Emergency Response Guide for
+      State, Local, and Tribal Public Health Directors, Version 2.0, April
+      2011"). Provenance: bitstream href seen on the live Stacks catalog
+      page. URL verified live 2026-12-07: HTTP 200, application/pdf,
+      2574042 bytes; Wayback pin 20260501224425 id_ full-byte fetched and
+      byte-identical (same sha256).
+
+  - name: cdc-emergency-response-guide-es
+    content_type: reference
+    title: "CDC Guía de Respuesta a Emergencias de Salud Pública para Directores de Salud Pública Estatales, Locales y Tribales, Versión 2.0 (edición oficial en español, 2011)"
+    payload: pdf
+    license: public-domain-us-gov
+    urls:
+      - "https://stacks.cdc.gov/view/cdc/80173/cdc_80173_DS1.pdf#cdc-emergency-response-guide-v2-es.pdf"
+      - "https://web.archive.org/web/20241210133836id_/https://stacks.cdc.gov/view/cdc/80173/cdc_80173_DS1.pdf#cdc-emergency-response-guide-v2-es.pdf"
+    languages: [es]
+    tiers: [1, 2, 3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      cdc-emergency-response-guide-v2-es.pdf: 44ddfa5c9f2a5067b0c756fbe2afaa2727557c0864eaecb5339f0edd3abc9709
+    license_note: >-
+      Official Spanish edition of the CDC response guide v2.0 — CDC Stacks
+      catalog record https://stacks.cdc.gov/view/cdc/80173 (title
+      confirmed on the fetched PDF's cover 2026-12-07: "Guía de respuesta
+      a emergencias de salud pública para Directores de salud pública
+      estatales, locales y tribales, Versión 2.0, Abril de 2011"). US
+      federal government work (HHS/CDC). CDC "Use of Agency Materials"
+      (https://www.cdc.gov/other/agencymaterials.html, fetched 2026-12-07):
+      "Most of the information on the CDC and ATSDR websites is not subject
+      to copyright, is in the public domain, and may be freely used or
+      reproduced without obtaining copyright permission."; the same page
+      requires attribution to the agency, which ships in the ZIM index
+      footer. Provenance: bitstream href seen on the live Stacks catalog
+      page. URL verified live 2026-12-07: HTTP 200, application/pdf,
+      289043 bytes; Wayback pin 20241210133836 id_ full-byte fetched and
+      byte-identical (same sha256).
+
+  - name: cdc-bmbl-6e
+    content_type: guideline
+    title: "CDC/NIH Biosafety in Microbiological and Biomedical Laboratories (BMBL), 6th Edition (2020)"
+    payload: pdf
+    license: public-domain-us-gov
+    urls:
+      - "https://www.cdc.gov/labs/media/pdfs/2025/08/SF__19a_308133-A_BMBL6_00-BOOK-WEB-final-3.pdf#cdc-bmbl-6e.pdf"
+      - "https://web.archive.org/web/20261118001848id_/https://www.cdc.gov/labs/media/pdfs/2025/08/SF__19a_308133-A_BMBL6_00-BOOK-WEB-final-3.pdf#cdc-bmbl-6e.pdf"
+    languages: [en]
+    tiers: [2, 3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      cdc-bmbl-6e.pdf: 3b789378bd365cac9aa973fae5852dc0f21c7607494264f9305ddf1b23093066
+    license_note: >-
+      Biosafety in Microbiological and Biomedical Laboratories, 6th
+      Edition — joint CDC/NIH publication, U.S. Department of Health and
+      Human Services (title page confirmed on the fetched file 2026-12-07:
+      "Biosafety in Microbiological and Biomedical Laboratories, 6th
+      Edition … Centers for Disease Control and Prevention, National
+      Institutes of Health … Revised June 2020"). US federal government
+      work. CDC "Use of Agency Materials"
+      (https://www.cdc.gov/other/agencymaterials.html, fetched 2026-12-07):
+      "Most of the information on the CDC and ATSDR websites is not subject
+      to copyright, is in the public domain, and may be freely used or
+      reproduced without obtaining copyright permission."; the same page
+      requires attribution to the agency, which ships in the ZIM index
+      footer. Provenance: PDF href on the live
+      https://www.cdc.gov/labs/BMBL/ page (CDC's August 2025 posted copy
+      of the 6th edition). URL verified live 2026-12-07: HTTP 200,
+      application/pdf, 4974034 bytes; Wayback pin 20261118001848 id_
+      full-byte fetched and byte-identical (same sha256).
+
+  # --- Content tranche 1, Task 4: OCW immunology + OpenStax ES drop ---
+  # The emerging-illness depth course: MIT OCW HST.176 Cellular and
+  # Molecular Immunology (Fall 2005) closes the immunology half of the
+  # pathology/immunology/microbiology triad through the wave-2 ocw-zip lane
+  # (same per-course vetting discipline as the other 8 courses). Zip URL is
+  # the href on the course's live Download Course page (never guessed);
+  # fetched full-byte 2026-12-07 and sha256-pinned.
+  # DROP: the brief's OpenStax ES pair (openstax-anatomy-physiology-es,
+  # openstax-biology-2e-es — Anatomía y fisiología, Biología 2e) was probed
+  # 2026-12-07 and DROPPED — no live official source exists:
+  # (1) the host the research file cites (es.openstax.org) does not resolve
+  # in public DNS (8.8.8.8 / 1.1.1.1 / 9.9.9.9 all empty) and has ZERO
+  # Wayback snapshots; (2) OpenStax's current Spanish catalog
+  # (openstax.org/es/, the site's own Wagtail CMS API locale=es — the SPA's
+  # data source) contains exactly 11 books, all math/physics/chemistry/
+  # statistics — NO Anatomía y fisiología, NO Biología 2e; (3) the full
+  # 130-title EN catalog API has no Spanish-language titles; (4) plausible
+  # assets.openstax.org ES filenames all return S3 AccessDenied (nonexistent)
+  # and no Wayback snapshot exists for any ES details page or guessed asset
+  # URL. The only ES A&P text found is LibreTexts Español's hosted
+  # "Libro: Anatomía y Fisiología 1e (OpenStax)" — a LibreTexts derivative
+  # (per-book audit surface; LibreTexts lane deferred per the research
+  # file). ES science coverage stands on who-guidelines-es + wikibooks-es +
+  # khan-es. Findings recorded in the task report; the test file asserts the
+  # drop is deliberate.
+  - name: ocw-immunology
+    content_type: course
+    title: "MIT OCW: Cellular and Molecular Immunology"
+    payload: ocw-zip
+    license: cc-by-nc-sa-4.0
+    url: https://ocw.mit.edu/courses/hst-176-cellular-and-molecular-immunology-fall-2005/hst.176-fall-2005.zip
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      hst.176-fall-2005.zip: 924d20e8e877e7ed65cb84b64e5d10a1420101c6ffe42715fc7f6566cb222915
+    license_note: >-
+      MIT OCW HST.176 Cellular and Molecular Immunology (Fall 2005),
+      graduate course (instructor Dr. Shiv Pillai; MGH/Harvard lecturers
+      incl. Frederick W. Alt and many others — immune-system cells and
+      tissues, lymphocyte development, antigen receptors, antigen
+      processing and presentation). OCW terms
+      (https://ocw.mit.edu/pages/privacy-and-terms-of-use/, vetted
+      2026-12-05): CC BY-NC-SA 4.0 — "Share — copy and redistribute the
+      material in any medium or format ... Adapt — remix, transform, and
+      build upon the material"; NC is use-based ("Determination of
+      commercial vs. non-commercial purpose is based on the use, not the
+      user"); MIT name/logo trademark-restricted (attribution text only).
+      Course page JSON-LD license verified CC BY-NC-SA 4.0
+      (https://creativecommons.org/licenses/by-nc-sa/4.0/, in the served
+      page head, checked 2026-12-07) and the citation/credits block checked
+      2026-12-07: the only third-party credit is the course home page hero
+      image caption ("Image from U.S. National Library of Medicine") — a
+      JPG, not staged by this PDF-only lane. Videos are not in OCW zips
+      (upstream policy) — PDFs only. Zip verified live 2026-12-07: HTTP 200
+      full-byte fetch, PK magic, 15288617 bytes (52 lecture-note/exam PDFs
+      under static_resources/ with the standard 32-hex content-hash name
+      prefixes). Download page checked live 2026-12-07 (HTTP 200):
+      https://ocw.mit.edu/courses/hst-176-cellular-and-molecular-immunology-fall-2005/download/

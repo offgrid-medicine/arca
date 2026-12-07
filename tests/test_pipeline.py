@@ -1198,6 +1198,168 @@ def test_ocw_lane_downloads_zip_through_fetcher(tmp_path, monkeypatch):
     assert input_result.sha256 == hashlib.sha256(fixture_zip).hexdigest()
 
 
+# --- Content tranche 1, Task 1: FEMA Independent Study course-zip lane ---------
+
+FEMA_SOURCE_YAML = """\
+
+  - name: fema-is-test
+    title: "FEMA IS-TEST: Test Course"
+    payload: fema-is
+    content_type: course
+    license: public-domain-us-gov
+    url: https://training.fema.gov/programs/independent-study/_course-files/is-test/IS-TEST_Complete.zip
+    languages: [en]
+    tiers: [1, 2]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+"""
+
+FEMA_ZIP_NAME = "IS-TEST_Complete.zip"
+FEMA_PDF_A = b"%PDF-1.7 fake fema student manual"
+FEMA_PDF_B = b"%PDF-1.7 fake fema handout"
+
+
+def _fema_fixture_zip(path):
+    import zipfile
+
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("03 SM/IS-TEST_SM.pdf", FEMA_PDF_A)
+        zf.writestr("06 Handouts/IS-TEST_handout.pdf", FEMA_PDF_B)
+        zf.writestr("05 Visuals/intro.mp4", b"\x00\x00\x00\x18ftypmp42")
+        zf.writestr("../evil.pdf", b"%PDF-1.7 must never be extracted")
+    return path
+
+
+@pytest.fixture
+def fema_content_dir(content_dir):
+    content, manifest_path = content_dir
+    manifest_path.write_text(manifest_path.read_text() + FEMA_SOURCE_YAML)
+    # The course zip is already staged (a previous run downloaded it), so
+    # the zims stage works from cache under --skip-fetch.
+    staged = content / "staging" / "fema-is-test"
+    staged.mkdir(parents=True)
+    _fema_fixture_zip(staged / FEMA_ZIP_NAME)
+    return content, manifest_path
+
+
+def test_zims_stage_builds_fema_zim(fema_content_dir, monkeypatch, capsys):
+    content, manifest_path = fema_content_dir
+    built = {}
+
+    def fake_build(pdf_paths, title, lang, out_path, **kwargs):
+        built["pdf_paths"] = [Path(p) for p in pdf_paths]
+        built["title"] = title
+        built["lang"] = lang
+        built["out_path"] = Path(out_path)
+        Path(out_path).write_bytes(b"fake built fema zim")
+        return Path(out_path)
+
+    monkeypatch.setattr("compendium.zim.build_pdf_zim", fake_build)
+
+    assert run_without_skip_zim(content, manifest_path) == 0
+    out = capsys.readouterr().out
+
+    # The staged zip was extracted (flattened to basenames, mp4 and the
+    # unsafe entry dropped) and built into one ZIM per course edition.
+    assert [p.name for p in built["pdf_paths"]] == [
+        "IS-TEST_SM.pdf",
+        "IS-TEST_handout.pdf",
+    ]
+    assert built["out_path"].name == "fema_is_test_en_2026-12.zim"
+    assert built["out_path"].parent == content / "zims"
+    assert built["title"] == "FEMA IS-TEST: Test Course"
+    assert built["lang"] == "en"
+    assert "fema-is-test" in out
+
+    # One zims.json entry (schema v3) for the built course ZIM.
+    catalog = json.loads((content / "zims" / "zims.json").read_text())
+    by_name = {entry["name"]: entry for entry in catalog}
+    assert by_name["fema_is_test_en_2026-12"] == {
+        "name": "fema_is_test_en_2026-12",
+        "title": "FEMA IS-TEST: Test Course",
+        "lang": "en",
+        "tiers": [1, 2],
+        "source": "fema-is-test",
+        "license_name": "Public domain (US government work)",
+        "type": "course",
+        "kind": "zim",
+    }
+
+    # The bundle manifest records the built ZIM with provenance.
+    bundle = json.loads((content / "bundle-manifest.json").read_text())
+    entries = [a for a in bundle["artifacts"] if "fema_is_test" in a["path"]]
+    assert len(entries) == 1
+    assert "fema-is-test" in entries[0]["provenance"]
+
+
+def test_fema_skip_fetch_with_missing_staged_zip_fails(fema_content_dir, capsys):
+    # Offline mode is strict for the fema lane too: a missing staged zip is
+    # a loud stage failure, never a download, never a silent skip.
+    content, manifest_path = fema_content_dir
+    shutil.rmtree(content / "staging" / "fema-is-test")
+
+    assert run_without_skip_zim(content, manifest_path) == 1
+    err = capsys.readouterr().err
+    assert "zims" in err
+    assert "fema-is-test" in err
+
+
+def test_fema_lane_downloads_zip_through_fetcher(tmp_path, monkeypatch):
+    # A live (mock-transport) run fetches the zip through fetch_source —
+    # sha256-pin verified, provenance recorded — then extracts and builds.
+    import httpx
+
+    from compendium.manifest import Source, load_licenses
+    from compendium.pipeline import _build_fema_source_zims
+
+    fixture_zip = _fema_fixture_zip(tmp_path / "fixture.zip").read_bytes()
+    source = Source(
+        name="fema-is-test",
+        title="FEMA IS-TEST: Test Course",
+        license="public-domain-us-gov",
+        url=f"https://training.fema.gov/programs/independent-study/_course-files/is-test/{FEMA_ZIP_NAME}",
+        languages=["en"],
+        tiers=[1, 2],
+        fetch_method="http",
+        expected_sha256=None,
+        redistributable=True,
+        payload="fema-is",
+        content_type="course",
+        sha256={FEMA_ZIP_NAME: hashlib.sha256(fixture_zip).hexdigest()},
+    )
+
+    def fake_build(pdf_paths, title, lang, out_path, **kwargs):
+        out_path = Path(out_path)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(b"fake zim")
+        return out_path
+
+    monkeypatch.setattr("compendium.zim.build_pdf_zim", fake_build)
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200, content=fixture_zip)
+    )
+
+    record = _build_fema_source_zims(
+        source,
+        staging_root=tmp_path / "staging",
+        zims_dir=tmp_path / "zims",
+        license_map=load_licenses(LICENSES),
+        skip_fetch=False,
+        transport=transport,
+    )
+
+    assert (tmp_path / "staging" / "fema-is-test" / FEMA_ZIP_NAME).is_file()
+    assert record["path"].name == "fema_is_test_en_2026-12.zim"
+    assert record["source"] == "fema-is-test"
+    assert record["lang"] == "en"
+    assert record["type"] == "course"
+    assert len(record["sha256"]) == 64
+    (input_result,) = record["inputs"]
+    assert input_result.served_url == source.url
+    assert input_result.sha256 == hashlib.sha256(fixture_zip).hexdigest()
+
+
 # --- Content-quality wave, Task 3: OCW lane builds structured course ZIMs -----
 
 

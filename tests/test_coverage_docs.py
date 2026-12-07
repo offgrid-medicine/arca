@@ -385,3 +385,42 @@ def test_smoke_test_goes_through_the_hub_proxy():
     # No direct-kiwix check survives: kiwix is loopback-only on the
     # appliance and the VM has no 8080 host forward anymore.
     assert ":8080" not in text
+
+
+# --- Content tranche 1 coverage docs (2026-12-07, live rebuild) --------------
+#
+# The tranche-1 runbook section must name every new source family (FEMA
+# Independent Study EN+ES, the WHO iris batch, the CDC batch, the OCW
+# immunology course), record the validated post-rebuild bundle total
+# against the 64 GB budget, and carry the tranche's considered-and-dropped
+# entries with their reasons.
+
+
+def test_runbook_documents_the_tranche1_library():
+    text = RUNBOOK.read_text(encoding="utf-8")
+    low = text.lower()
+
+    # Source families.
+    assert "fema" in low and "incident command system" in low
+    assert "is-100" in low and "is-242" in low
+    assert "managing epidemics" in low
+    assert "emt" in low and "blue book" in low
+    assert "community health worker" in low
+    assert "emergency response guide" in low
+    assert "bmbl" in low or "biosafety in microbiological" in low
+    assert "immunology" in low
+
+    # The validated post-rebuild total against the 64 GB budget.
+    assert "33.6 gib" in low
+    assert "64 gb" in low
+
+
+def test_runbook_documents_tranche1_drops_with_reasons():
+    text = RUNBOOK.read_text(encoding="utf-8")
+    low = text.lower()
+
+    # The OpenStax ES pair: dropped after the research citation was found
+    # to be confabulated (no live source exists).
+    assert "openstax" in low
+    assert "nih" in low and "biosafety" in low
+    assert "dropped" in low

@@ -832,6 +832,7 @@ def test_repo_manifest_payloads_set_on_every_entry():
             "xml",
             "html",
             "ocw-zip",
+            "fema-is",
             "video",
             "borden-books",
             "tool",
@@ -1000,3 +1001,221 @@ def test_university_kolibri_tool_entry_present_with_evidence():
     note = tool.license_note or ""
     assert "MIT" in note
     assert "0.19.5" in note
+
+
+# --- Content tranche 1, Task 2: WHO emerging-illness batch (EN + ES) --------
+
+TRANCHE1_WHO_SOURCES = {
+    "who-managing-epidemics": (["en"], [2, 3, 4]),
+    "who-emt-blue-book": (["en"], [1, 2, 3]),
+    "who-quality-health-services": (["en"], [3, 4]),
+    "who-quality-health-services-es": (["es"], [3, 4]),
+    "who-chw-curriculum": (["en"], [1, 2]),
+    "who-chw-curriculum-es": (["es"], [1, 2]),
+}
+
+# WHO iris (and the WHO EMT extranet) are the only hosts the batch ships
+# from; every URL was a live 200 PDF probe on 2026-12-07.
+TRANCHE1_WHO_HOSTS = ("iris.who.int", "iris.paho.org", "extranet.who.int")
+
+
+def test_tranche1_who_sources_present_and_gated():
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    for name, (languages, tiers) in TRANCHE1_WHO_SOURCES.items():
+        source = by_name[name]
+        assert source.payload == "pdf", name
+        assert source.fetch_method == "http", name
+        assert source.license == "cc-by-nc-sa-3.0-igo", name
+        assert source.languages == languages, name
+        assert source.tiers == tiers, name
+        assert source.redistributable is True, name
+        assert source.placeholder is False, name
+        assert source.content_type == "guideline", name
+
+
+def test_tranche1_who_urls_are_live_probed_iris_bitstreams():
+    # The batch's URLs must be live-probed bitstreams, not invented paths:
+    # https scheme, a known WHO host, and an explicit PDF staging name
+    # (iris bitstream /content endpoints carry a #name.pdf fragment).
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    for name in TRANCHE1_WHO_SOURCES:
+        for url in by_name[name].urls:
+            assert url.startswith("https://"), f"{name}: {url} must be https"
+            host = url.split("/", 3)[2]
+            assert host in TRANCHE1_WHO_HOSTS, f"{name}: unexpected host {host}"
+            assert url.endswith(".pdf") or "#" in url and url.split("#", 1)[
+                1
+            ].endswith(".pdf"), f"{name}: no .pdf staging name in {url}"
+
+
+def test_tranche1_who_license_notes_carry_verbatim_evidence():
+    # Every license_note records the verbatim CC BY-NC-SA 3.0 IGO evidence,
+    # the live-probe date, and the sha256 pins from the 2026-12-07 fetch.
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    for name in TRANCHE1_WHO_SOURCES:
+        source = by_name[name]
+        note = source.license_note or ""
+        assert "CC BY-NC-SA 3.0 IGO" in note, name
+        assert "2026-12-07" in note, name
+        assert "URL verified live 2026-12-07" in note, (
+            f"{name}: license_note must record the live verification line"
+        )
+        assert len(source.sha256 or {}) == len(source.urls), (
+            f"{name}: sha256 pins recorded at first live fetch"
+        )
+
+
+# --- Content tranche 1, Task 3: CDC + biosafety batch (EN + ES) --------------
+
+TRANCHE1_CDC_SOURCES = {
+    "cdc-emergency-response-guide": (["en"], [1, 2, 3, 4], "reference"),
+    "cdc-emergency-response-guide-es": (["es"], [1, 2, 3, 4], "reference"),
+    "cdc-bmbl-6e": (["en"], [2, 3, 4], "guideline"),
+}
+# nih-biosafety-manual was DROPPED at probe time 2026-12-07 (no live
+# official PDF; findings recorded in the manifest section header comment
+# and the task report) — its absence here is deliberate.
+
+
+def test_tranche1_cdc_sources_present_and_gated():
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    for name, (languages, tiers, content_type) in TRANCHE1_CDC_SOURCES.items():
+        source = by_name[name]
+        assert source.payload == "pdf", name
+        assert source.fetch_method == "http", name
+        assert source.license == "public-domain-us-gov", name
+        assert source.languages == languages, name
+        assert source.tiers == tiers, name
+        assert source.redistributable is True, name
+        assert source.placeholder is False, name
+        assert source.content_type == content_type, name
+
+
+def test_tranche1_cdc_usgov_entries_carry_wayback_id_fallback():
+    # Preservation standing rule (wave-1 pattern): every US-gov entry ships
+    # the official URL first and a timestamp-pinned Wayback `id_` URL
+    # second (raw-bytes replay, sha256-compatible).
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    for name in TRANCHE1_CDC_SOURCES:
+        urls = by_name[name].urls
+        assert len(urls) == 2, f"{name}: official URL + one Wayback fallback"
+        official, fallback = urls
+        assert fallback.startswith("https://web.archive.org/web/"), (
+            f"{name}: fallback must be a timestamped Wayback URL"
+        )
+        assert "id_" in fallback.split("web.archive.org/web/", 1)[1].split("/", 1)[0] or "id_/" in fallback, (
+            f"{name}: fallback must be a raw-bytes id_ replay"
+        )
+        assert official.split("/", 3)[2] != "web.archive.org", (
+            f"{name}: first URL must be the official host"
+        )
+        staged = official.split("#", 1)[1] if "#" in official else official.rsplit("/", 1)[1]
+        assert staged.endswith(".pdf"), f"{name}: no .pdf staging name in {official}"
+
+
+def test_tranche1_cdc_urls_are_live_probed_hosts():
+    # All URLs must be live-probed, https, and on a US-gov/Wayback host —
+    # never invented paths.
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    for name in TRANCHE1_CDC_SOURCES:
+        for url in by_name[name].urls:
+            assert url.startswith("https://"), f"{name}: {url} must be https"
+            host = url.split("/", 3)[2]
+            assert host in TRANCHE1_CDC_HOSTS, f"{name}: unexpected host {host}"
+
+
+TRANCHE1_CDC_HOSTS = (
+    "www.cdc.gov",
+    "stacks.cdc.gov",
+    "web.archive.org",
+)
+
+
+def test_tranche1_cdc_license_notes_carry_verbatim_evidence():
+    # Every license_note records the verbatim public-domain evidence, the
+    # CDC attribution requirement, the live-probe date, and the sha256 pin
+    # from the 2026-12-07 full-byte fetch.
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    for name in TRANCHE1_CDC_SOURCES:
+        source = by_name[name]
+        note = source.license_note or ""
+        assert "public domain" in note.lower(), name
+        assert "attribution" in note.lower() or "attribute" in note.lower(), name
+        assert "2026-12-07" in note, name
+        assert "URL verified live 2026-12-07" in note, (
+            f"{name}: license_note must record the live verification line"
+        )
+        pins = source.sha256 or {}
+        assert len(pins) >= 1, f"{name}: sha256 pin recorded at full-byte fetch"
+        assert all(len(digest) == 64 for digest in pins.values()), (
+            f"{name}: sha256 pins must be full 64-hex digests"
+        )
+
+
+# --- Content tranche 1, Task 4: OpenStax ES editions — DROPPED ---------------
+# The brief's OpenStax ES pair (openstax-anatomy-physiology-es,
+# openstax-biology-2e-es) was DROPPED at probe time 2026-12-07 — no live
+# official source exists (probe evidence in the manifest section header
+# comment and the task report):
+#   1. The host the research file cites (es.openstax.org) does not resolve
+#      in public DNS (8.8.8.8 / 1.1.1.1 / 9.9.9.9 all empty) and has ZERO
+#      Wayback snapshots — the citation is not reproducible.
+#   2. OpenStax's current Spanish catalog (openstax.org/es/, the site's own
+#      Wagtail CMS API, locale=es — the data source the SPA renders from)
+#      contains exactly 11 books, all math/physics/chemistry/statistics: NO
+#      Anatomía y fisiología, NO Biología 2e.
+#   3. The full 130-title EN catalog API contains no Spanish-language titles.
+#   4. Plausible assets.openstax.org filenames for the ES editions all
+#      return S3 AccessDenied (nonexistent), and no Wayback snapshot exists
+#      for any ES details page or guessed asset URL.
+# The only ES A&P text in the wild is LibreTexts Español's hosted
+# "Libro: Anatomía y Fisiología 1e (OpenStax)" — a LibreTexts derivative
+# (per-book license audit surface), and the LibreTexts lane is deferred per
+# the research file. ES science-textbook coverage stands on who-guidelines-es
+# + wikibooks-es + khan-es until another ES-native source is vetted.
+# The absence of the two entries below is deliberate.
+
+TRANCHE1_OPENSTAX_ES_DROPPED = {
+    "openstax-anatomy-physiology-es",
+    "openstax-biology-2e-es",
+}
+
+
+def test_tranche1_openstax_es_drop_recorded():
+    # The drop must be RECORDED, not just implied by absence: locate the
+    # tranche-1 Task 4 section header in the manifest text and assert the
+    # drop record (both dropped names + the DROPPED marker + the evidence
+    # summary) is there. Absence alone would pass if the header comment
+    # were silently deleted, and would false-positive if a future tranche
+    # legitimately ships an ES source under one of these names.
+    text = (REPO_ROOT / "manifest.yaml").read_text()
+    header = text.index("Content tranche 1, Task 4")
+    section = text[header:]
+    for name in TRANCHE1_OPENSTAX_ES_DROPPED:
+        assert name in section, f"drop record must name {name}"
+    assert "DROPPED" in section, "drop record must carry the DROPPED marker"
+    assert "es.openstax.org" in section, "drop record must cite the probe evidence"
+
+    # The EN counterparts stay untouched EN-only.
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    for name in ("openstax-anatomy-physiology", "openstax-biology-2e"):
+        source = by_name[name]
+        assert source.languages == ["en"], name
+        assert source.payload == "pdf", name
+        assert source.license == "cc-by-nc-sa-4.0", name
+        assert source.sha256, f"{name}: EN pin untouched"
+
+    # Absence of the dropped names as manifest SOURCES. This assertion
+    # must be EDITED (not just deleted) if a future tranche legitimately
+    # ships an ES source under one of these names — the section-header
+    # record above documents why the drop happened.
+    for name in TRANCHE1_OPENSTAX_ES_DROPPED:
+        assert name not in by_name, f"{name}: dropped entry must stay absent"

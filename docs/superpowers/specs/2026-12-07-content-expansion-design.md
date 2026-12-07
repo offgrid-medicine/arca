@@ -1,8 +1,9 @@
 # Content Expansion Wave (Tranche 1) — Design
 
 Date: 2026-12-07
-Status: DRAFT (controller-drafted under the owner's 2026-12-07 autonomy
-mandate; pending owner review before planning)
+Status: IMPLEMENTED (2026-12-07; live rebuild + VM validation per plan
+`docs/superpowers/plans/2026-12-07-content-tranche1.md`; owner review at
+check-in)
 Parent: `2026-12-05-offline-medical-compendium-design.md` (library spec)
 Evidence base: `docs/research/2026-12-07-source-expansion.md`
 
