@@ -30,7 +30,13 @@ runs the whole content build in stage order:
     compliance filter against the official Khan Academy (Español) channel
     database; each topic's kept lessons render into their own
     ``khan_academy_es_<topic-slug>_<edition>.zim`` and their media stage
-    under ``media/khan-es/`` capped at its own 8 GiB budget) -> media stage
+    under ``media/khan-es/`` capped at its own 8 GiB budget) -> university
+    stage (university pack, Task 4: the appliance's Kolibri payload —
+    license-filtered, integrity-verified channel dbs re-emitted from the
+    khan lanes' cached Studio databases, per-language needed-checksum
+    lists, the pinned Kolibri runtime (the manifest's
+    ``university-kolibri`` source, payload ``tool`` — an appliance input,
+    never cataloged), and the guest import manifest) -> media stage
     (every ``payload: video`` source's lecture-video collection is staged
     under ``media/<course-slug>/`` with per-file pins and a 20 GB budget —
     NO ZIM is built and zims.json is untouched: store now, serve later,
@@ -122,6 +128,11 @@ KHAN_ES_CHANNEL_DB_URL = (
     f"https://studio.learningequality.org/content/databases/{KHAN_ES_CHANNEL_ID}.sqlite3"
 )
 KHAN_ES_BUDGET_BYTES = 8 * 1024**3
+
+# University pack (Task 4): the pinned Kolibri runtime filename staged
+# into data/university/ (the manifest's `university-kolibri` source,
+# payload: tool — an appliance INPUT, never cataloged).
+UNIVERSITY_PEX_NAME = "kolibri-0.19.5.pex"
 
 # Manifest source name -> ES channel topic_path prefix selector, verified
 # present in the live ES channel v14 database 2026-12-06 (note the
@@ -1309,6 +1320,192 @@ def _stage_khan_lane(
     return [zim_record], [media_record]
 
 
+def _stage_university(
+    sources,
+    *,
+    cache_root: Path,
+    content_dir: Path,
+    skip_fetch: bool,
+    skip_zim: bool,
+    transport=None,
+) -> list[dict]:
+    """University pack stage (Task 4): the appliance's Kolibri payload.
+
+    Emits ``data/university/`` for provisioning to push:
+
+    - ``channels/<channel_id>.sqlite3`` — one license-filtered,
+      integrity-verified channel db per khan lane, emitted by
+      :func:`compendium.channel_emit.emit_filtered_channel` from the SAME
+      cached Studio database the khan lanes used (never re-downloaded)
+      and the SAME selectors the lanes used (:data:`KHAN_TOPIC_SELECTORS`
+      / :data:`KHAN_ES_TOPIC_SELECTORS` — the single source of truth),
+      one channel per lane with active khan sources. The selector values,
+      not pack.yaml's public topic names, drive the emit. A missing
+      cached db is a loud :class:`StageError` (the khan lanes populate
+      the cache earlier in the run).
+    - ``needed-<lang>.txt`` — the filtered channel's remaining checksums,
+      sorted, one per line (the guest hardlinks exactly these files).
+    - ``kolibri-0.19.5.pex`` — the pinned runtime (the manifest's
+      ``university-kolibri`` source, payload ``tool``), fetched once
+      through the pipeline cache; the sha256 pin is backfilled into the
+      manifest at first live fetch (Task 6), same discipline as the
+      channel dbs. ``--skip-fetch`` without a staged pex fails loudly.
+    - ``import-manifest.tsv`` + ``media-sources.txt`` — the guest-side
+      import plan (:mod:`compendium.university`). Needed files the khan
+      lanes never staged (budget cutoffs, stale-checksum 404s) are
+      logged and omitted — the import proceeds without them, the same
+      posture as the khan lane's 404 skips.
+
+    Without an active ``university-kolibri`` source the stage is inert.
+    ``--skip-zim`` skips the whole stage (its inputs are the khan lanes'
+    caches, which skip too). Nothing here touches zims.json — the tool
+    payload and the channel dbs are appliance INPUTS, like the borden
+    build input. Returns one record per emitted artifact: ``path``,
+    ``provenance``, and ``sha256`` where already computed.
+    """
+    from compendium.channel_emit import emit_filtered_channel
+    from compendium.university import build_import_plan, write_import_script
+
+    tool = next(
+        (s for s in sources if s.name == "university-kolibri" and not s.placeholder),
+        None,
+    )
+    if tool is None:
+        _log(
+            "university",
+            "no active 'university-kolibri' source in the manifest; skipped",
+        )
+        return []
+    if skip_zim:
+        _log("university", "channel emit + runtime staging skipped (--skip-zim)")
+        return []
+
+    content_dir = Path(content_dir)
+    university_dir = content_dir / "university"
+    channels_dir = university_dir / "channels"
+    channels_dir.mkdir(parents=True, exist_ok=True)
+
+    artifacts = []
+    media_dirs = {}
+    lanes = (
+        ("en", KHAN_CHANNEL_ID, KHAN_TOPIC_SELECTORS, "khan"),
+        ("es", KHAN_ES_CHANNEL_ID, KHAN_ES_TOPIC_SELECTORS, "khan-es"),
+    )
+    for lang, channel_id, selectors, media_subdir in lanes:
+        # The same selectors the khan lane used: the selector of every
+        # active lane source, in manifest (priority) order.
+        lane_selectors = [
+            selectors[source.name]
+            for source in sources
+            if source.name in selectors and not source.placeholder
+        ]
+        if not lane_selectors:
+            _log(
+                "university",
+                f"{lang}: no active khan lane sources in the manifest; "
+                "channel skipped",
+            )
+            continue
+        db_name = f"{channel_id}.sqlite3"
+        cached_db = cache_root / media_subdir / db_name
+        if not cached_db.is_file():
+            raise StageError(
+                "university",
+                f"{lang}: cached channel database missing: {cached_db}; "
+                "the khan lanes populate it — run once without "
+                "--skip-fetch/--skip-zim",
+            )
+        dest_db = channels_dir / db_name
+        report = emit_filtered_channel(cached_db, lane_selectors, dest_db)
+        _log(
+            "university",
+            f"{lang}: filtered channel {channel_id} — kept {report.kept_nodes} "
+            f"nodes, dropped {report.dropped_nodes} (partner/Special "
+            f"Permissions never ship), {len(report.needed_checksums)} "
+            f"checksum(s) needed -> {dest_db}",
+        )
+        needed_path = university_dir / f"needed-{lang}.txt"
+        needed_path.write_text("\n".join(report.needed_checksums) + "\n")
+        media_dirs[lang] = content_dir / "media" / media_subdir
+        artifacts.append(
+            {
+                "path": dest_db,
+                "provenance": (
+                    f"license-filtered emit of Kolibri Studio channel "
+                    f"{channel_id} (CC BY-NC-SA only, ruling W3-R4)"
+                ),
+            }
+        )
+        artifacts.append(
+            {
+                "path": needed_path,
+                "provenance": "built by the university stage",
+            }
+        )
+
+    # The pinned Kolibri runtime (payload: tool), through the fetch cache
+    # like any other artifact.
+    pex_path = university_dir / UNIVERSITY_PEX_NAME
+    if skip_fetch and not pex_path.is_file():
+        raise StageError(
+            "university",
+            f"--skip-fetch but the Kolibri runtime is not staged: {pex_path}; "
+            "run once without --skip-fetch",
+        )
+    pex_result = fetch_source(
+        dataclasses.replace(tool, name=UNIVERSITY_PEX_NAME),
+        university_dir,
+        transport=transport,
+    )
+    pin_status = (
+        "pin verified"
+        if tool.sha256 and UNIVERSITY_PEX_NAME in tool.sha256
+        else "UNPINNED (digest recorded; backfill into the manifest's "
+        "'sha256:' map)"
+    )
+    _log(
+        "university",
+        f"{UNIVERSITY_PEX_NAME} sha256:{pex_result.sha256[:12]} {pin_status} "
+        f"provenance:{'cached' if pex_result.from_cache else pex_result.served_url} "
+        f"({_human(pex_result.bytes)})",
+    )
+    artifacts.append(
+        {
+            "path": pex_result.path,
+            "provenance": "cached" if pex_result.from_cache else pex_result.served_url,
+            "sha256": pex_result.sha256,
+        }
+    )
+
+    plan = build_import_plan(university_dir, media_dirs)
+    if plan.missing:
+        _log(
+            "university",
+            f"{len(plan.missing)} needed file(s) missing from the staged media "
+            "trees (logged above) — the import proceeds without them "
+            "(Kolibri shows the lesson without that file)",
+        )
+    manifest_path = write_import_script(plan, university_dir / "import-manifest.tsv")
+    _log(
+        "university",
+        f"import manifest: {len(plan.entries)} file(s), "
+        f"{len(plan.missing)} missing -> {manifest_path}",
+    )
+    artifacts.append(
+        {"path": manifest_path, "provenance": "built by the university stage"}
+    )
+    # Provisioning's generic pack hook reads this list to know which media
+    # trees (content-dir-relative) the appliance needs.
+    media_sources = university_dir / "media-sources.txt"
+    media_sources.write_text(
+        "".join(f"media/{media_dir.name}\n" for media_dir in media_dirs.values())
+    )
+    artifacts.append(
+        {"path": media_sources, "provenance": "built by the university stage"}
+    )
+    return artifacts
+
+
 def _build_ocw_source_zims(
     source: Source,
     *,
@@ -1959,6 +2156,19 @@ def run_pipeline(args) -> int:
     )
     built_zims.extend(khan_es_records)
 
+    # --- university (university pack, Task 4: appliance Kolibri payload) ---
+    university_artifacts = _stage(
+        "university",
+        lambda: _stage_university(
+            sources,
+            cache_root=cache_dir,
+            content_dir=content_dir,
+            skip_fetch=args.skip_fetch,
+            skip_zim=args.skip_zim,
+            transport=transport,
+        ),
+    )
+
     # --- media (OCW lecture videos: staged files, NO ZIM — ruling W2-R11) ---
     media_records = _stage(
         "media",
@@ -1998,6 +2208,11 @@ def run_pipeline(args) -> int:
             )
         else:
             source_versions[record["source"]] = record["detail"]
+    for artifact in university_artifacts:
+        if "sha256" in artifact:
+            source_versions[artifact["path"].stem] = (
+                f"sha256:{artifact['sha256']}{cached_suffix}"
+            )
     db_path = content_dir / "formulary.db"
     db_path.unlink(missing_ok=True)  # rebuild from scratch
     _stage(
@@ -2080,6 +2295,7 @@ def run_pipeline(args) -> int:
         *[result.path for _, result in zim_results],
         *[record["path"] for record in built_zims],
         *[result.path for record in media_records for result in record["files"]],
+        *[artifact["path"] for artifact in university_artifacts],
     ]
     digests = {result.path: result.sha256 for _, result in zim_results}
     digests.update({record["path"]: record["sha256"] for record in built_zims})
@@ -2117,6 +2333,21 @@ def run_pipeline(args) -> int:
                 "source": record["source"],
                 "provenance": "cached" if result.from_cache else result.served_url,
             }
+    # University payload (Task 4): appliance inputs — filtered channel
+    # dbs, needed lists, import manifest, pinned runtime. No `kind`: they
+    # are neither zims nor media, and zims.json never sees them.
+    digests.update(
+        {
+            artifact["path"]: artifact["sha256"]
+            for artifact in university_artifacts
+            if "sha256" in artifact
+        }
+    )
+    for artifact in university_artifacts:
+        extras[artifact["path"]] = {
+            "provenance": artifact["provenance"],
+            "kind": "university",
+        }
     within = _stage(
         "bundle",
         lambda: _write_bundle_manifest(

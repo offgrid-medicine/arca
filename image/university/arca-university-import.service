@@ -1,0 +1,15 @@
+[Unit]
+Description=ARCA university first-boot import (Kolibri channels, media, facility provisioning)
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=true
+# Runs as root: it hardlinks into KOLIBRI_HOME and writes /etc/arca.
+ExecStart=/opt/compendium/university/import-university.sh
+# The first import hardlinks GiB of media and imports two channels;
+# re-runs short-circuit on the import marker (Review Focus 3).
+TimeoutStartSec=3600
+
+[Install]
+WantedBy=multi-user.target

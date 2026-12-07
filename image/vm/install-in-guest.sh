@@ -308,6 +308,20 @@ install_units() {
     systemctl restart kiwix-serve.service compendium-hub.service arca-update.timer
 }
 
+install_packs() {
+    local payload="$1"
+    # Generic content-pack hook: provision-vm.sh stages each pack the
+    # pipeline emitted under <payload>/<pack>/ together with the pack's
+    # own guest installer; the base installer just runs it and stays
+    # pack-agnostic.
+    local hook
+    for hook in "${payload}"/*/install-*.sh; do
+        [[ -e "${hook}" ]] || continue
+        log "running pack installer: $(basename "${hook}")"
+        bash "${hook}" "$(dirname "${hook}")"
+    done
+}
+
 cleanup() {
     local payload="$1"
     # Content was moved out; what remains is the wheel, the kiwix tarball,
@@ -326,6 +340,7 @@ main() {
     install_app "${payload}"
     install_content "${payload}"
     install_units "${payload}"
+    install_packs "${payload}"
     cleanup "${payload}"
     log "done"
 }

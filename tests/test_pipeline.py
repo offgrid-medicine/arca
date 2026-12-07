@@ -2468,3 +2468,308 @@ def test_khan_es_selector_miss_fails_loudly(tmp_path):
             skip_zim=False,
             transport=_khan_es_storage_transport(),
         )
+
+
+# --- University pack, Task 4: appliance Kolibri payload -----------------------
+
+UNIVERSITY_PEX_NAME = "kolibri-0.19.5.pex"
+KOLIBRI_PEX_BYTES = b"#!/usr/bin/env python3\n# fake pinned pex for tests\n"
+
+UNIVERSITY_KOLIBRI_YAML = f"""\
+
+  - name: university-kolibri
+    title: Kolibri Learning Platform 0.19.5 (pinned runtime)
+    content_type: reference
+    license: mit
+    url: https://github.com/learningequality/kolibri/releases/download/v0.19.5/{UNIVERSITY_PEX_NAME}
+    languages: [en]
+    tiers: [1, 2]
+    fetch_method: http
+    payload: tool
+    expected_sha256: null
+    redistributable: true
+    update_policy: pinned
+"""
+
+
+def _university_tool_source():
+    from compendium.manifest import Source
+
+    return Source(
+        name="university-kolibri",
+        title="Kolibri Learning Platform 0.19.5 (pinned runtime)",
+        license="mit",
+        url=(
+            "https://github.com/learningequality/kolibri/releases/download/"
+            f"v0.19.5/{UNIVERSITY_PEX_NAME}"
+        ),
+        languages=["en"],
+        tiers=[1, 2],
+        fetch_method="http",
+        expected_sha256=None,
+        redistributable=True,
+        payload="tool",
+    )
+
+
+def _khan_lane_source(name):
+    from compendium.manifest import Source
+
+    lang = "es" if name.startswith("khan-es-") else "en"
+    return Source(
+        name=name,
+        title=f"Khan Academy — {name}",
+        license="cc-by-nc-sa-4.0",
+        url="https://www.khanacademy.org/",
+        languages=[lang],
+        tiers=[1, 2],
+        fetch_method="http",
+        expected_sha256=None,
+        redistributable=True,
+        payload="api",
+    )
+
+
+@pytest.fixture
+def university_content_dir(khan_content_dir, khan_es_content_dir):
+    # Both khan fixtures extend the same content_dir (EN + ES sources,
+    # cached channel dbs, staged media); the university stage adds the
+    # tool source and the pinned pex already sitting in its cache spot.
+    content, manifest_path = khan_content_dir
+    manifest_path.write_text(manifest_path.read_text() + UNIVERSITY_KOLIBRI_YAML)
+    pex = content / "university" / UNIVERSITY_PEX_NAME
+    pex.parent.mkdir(parents=True)
+    pex.write_bytes(KOLIBRI_PEX_BYTES)
+    return content, manifest_path
+
+
+def _channel_node_ids(db_path):
+    conn = sqlite3.connect(db_path)
+    try:
+        return {
+            row[0] for row in conn.execute("SELECT id FROM content_contentnode")
+        }
+    finally:
+        conn.close()
+
+
+def test_university_stage_emits_filtered_channels_needed_lists_and_pex(
+    university_content_dir, capsys
+):
+    from compendium.channel_emit import verify_channel_integrity
+
+    content, manifest_path = university_content_dir
+    assert run_without_skip_zim(content, manifest_path) == 0
+    out = capsys.readouterr().out
+    university_lines = [line for line in out.splitlines() if "[university]" in line]
+    assert any("dropped" in line for line in university_lines)
+
+    university = content / "university"
+
+    # Filtered, integrity-verified channel dbs: only CC BY-NC-SA content
+    # (plus license-less topics) survives; partner and Special-Permissions
+    # nodes never reach the appliance (ruling W3-R4).
+    en_db = university / "channels" / KHAN_DB_NAME
+    es_db = university / "channels" / KHAN_ES_DB_NAME
+    for db in (en_db, es_db):
+        assert db.is_file()
+        verify_channel_integrity(db)
+        conn = sqlite3.connect(db)
+        licenses = {
+            row[0] or "" for row in conn.execute(
+                "SELECT DISTINCT license_name FROM content_contentnode"
+            )
+        }
+        conn.close()
+        assert licenses <= {"", "CC BY-NC-SA"}
+    en_ids = _channel_node_ids(en_db)
+    assert {"vid-a", "vid-b", "vid-c"} <= en_ids
+    assert "vid-d" not in en_ids
+    assert "ex-a" not in en_ids
+    es_ids = _channel_node_ids(es_db)
+    assert {"vid-es-a", "vid-es-c", "vid-es-e", "vid-es-f"} <= es_ids
+    assert "vid-es-d" not in es_ids
+    assert "ex-es-a" not in es_ids
+
+    # Needed-checksum lists: sorted, one per line, exactly the checksums
+    # the filtered channels still reference.
+    needed_en = (university / "needed-en.txt").read_text().splitlines()
+    assert needed_en == sorted(
+        {
+            _khan_md5(KHAN_MP4_A),
+            KHAN_VTT_EN_CHECKSUM,
+            _khan_md5(KHAN_MP4_B),
+            _khan_md5(KHAN_MP4_C),
+        }
+    )
+    needed_es = (university / "needed-es.txt").read_text().splitlines()
+    assert needed_es == sorted(
+        {
+            _khan_md5(KHAN_ES_MP4_A),
+            KHAN_VTT_EN_CHECKSUM,
+            _khan_md5(KHAN_ES_MP4_C),
+            _khan_md5(KHAN_ES_MP4_E),
+            _khan_md5(KHAN_ES_MP4_F),
+        }
+    )
+
+    # The pinned runtime rides the fetch cache; the sha256 is recorded in
+    # the bundle manifest (backfilled into manifest.yaml at first live
+    # fetch, Task 6).
+    pex = university / UNIVERSITY_PEX_NAME
+    assert pex.read_bytes() == KOLIBRI_PEX_BYTES
+
+    # The import manifest maps every staged needed file to its Kolibri
+    # storage relpath; the media trees are named for provisioning.
+    manifest_lines = [
+        line
+        for line in (university / "import-manifest.tsv").read_text().splitlines()
+        if not line.startswith("#")
+    ]
+    checksum_a = _khan_md5(KHAN_MP4_A)
+    assert (
+        f"media/khan/science-engineering-biology/{checksum_a}.mp4"
+        f"\t{checksum_a[0]}/{checksum_a[1]}/{checksum_a}.mp4"
+    ) in manifest_lines
+    checksum_es = _khan_md5(KHAN_ES_MP4_F)
+    assert any(
+        line.endswith(f"\t{checksum_es[0]}/{checksum_es[1]}/{checksum_es}.mp4")
+        and line.startswith("media/khan-es/")
+        for line in manifest_lines
+    )
+    assert (university / "media-sources.txt").read_text() == (
+        "media/khan\nmedia/khan-es\n"
+    )
+
+    # zims.json stays a content catalog: the tool payload is never
+    # cataloged (same posture as the borden build input).
+    catalog = json.loads((content / "zims" / "zims.json").read_text())
+    assert not any(
+        "kolibri" in entry["name"] or "university" in entry["name"]
+        for entry in catalog
+    )
+
+    # The payload is covered by the bundle manifest with real digests.
+    bundle = json.loads((content / "bundle-manifest.json").read_text())
+    pex_entry = next(a for a in bundle["artifacts"] if UNIVERSITY_PEX_NAME in a["path"])
+    assert pex_entry["sha256"] == hashlib.sha256(KOLIBRI_PEX_BYTES).hexdigest()
+    assert pex_entry.get("kind") not in ("zim", "media")
+    channel_entry = next(
+        a for a in bundle["artifacts"] if KHAN_DB_NAME in a["path"]
+    )
+    assert "channel" in channel_entry["provenance"]
+
+
+def test_university_stage_skipped_without_tool_source(khan_content_dir):
+    # No university-kolibri source -> the stage is inert and demands
+    # nothing (not even the ES channel db).
+    content, manifest_path = khan_content_dir
+    assert run_without_skip_zim(content, manifest_path) == 0
+    assert not (content / "university").exists()
+
+
+def test_university_stage_missing_cached_channel_db_fails(tmp_path):
+    # The stage reuses the khan lanes' fetch cache and never re-downloads:
+    # a missing cached db is a loud StageError.
+    from compendium import pipeline
+    from compendium.pipeline import StageError
+
+    _build_khan_channel_db(tmp_path / "cache" / "khan" / KHAN_DB_NAME)
+    sources = [
+        _university_tool_source(),
+        _khan_lane_source("khan-biology"),
+        _khan_lane_source("khan-es-biology"),
+    ]
+    with pytest.raises(StageError, match="c1f2b7e6"):
+        pipeline._stage_university(
+            sources,
+            cache_root=tmp_path / "cache",
+            content_dir=tmp_path,
+            skip_fetch=True,
+            skip_zim=False,
+        )
+
+
+def test_university_stage_skip_zim_skips(tmp_path):
+    from compendium import pipeline
+
+    assert (
+        pipeline._stage_university(
+            [_university_tool_source()],
+            cache_root=tmp_path / "cache",
+            content_dir=tmp_path,
+            skip_fetch=True,
+            skip_zim=True,
+        )
+        == []
+    )
+
+
+def test_university_stage_missing_pex_offline_fails(tmp_path):
+    # Offline mode is strict for the runtime too: no staged pex, no
+    # network -> loud StageError, never a silent download.
+    from compendium import pipeline
+    from compendium.pipeline import StageError
+
+    _build_khan_channel_db(tmp_path / "cache" / "khan" / KHAN_DB_NAME)
+    _build_khan_es_channel_db(tmp_path / "cache" / "khan-es" / KHAN_ES_DB_NAME)
+    sources = [
+        _university_tool_source(),
+        _khan_lane_source("khan-biology"),
+        _khan_lane_source("khan-es-biology"),
+    ]
+    with pytest.raises(StageError, match="skip-fetch"):
+        pipeline._stage_university(
+            sources,
+            cache_root=tmp_path / "cache",
+            content_dir=tmp_path,
+            skip_fetch=True,
+            skip_zim=False,
+        )
+
+
+def test_university_stage_missing_media_collected_not_fatal(tmp_path, capsys):
+    # Media-budget cutoffs and stale-checksum 404s leave needed files
+    # unstaged: the import manifest simply omits them (Kolibri shows the
+    # lesson without that file), and the omission is logged.
+    from compendium import pipeline
+
+    _build_khan_channel_db(tmp_path / "cache" / "khan" / KHAN_DB_NAME)
+    _build_khan_es_channel_db(tmp_path / "cache" / "khan-es" / KHAN_ES_DB_NAME)
+    pex = tmp_path / "university" / UNIVERSITY_PEX_NAME
+    pex.parent.mkdir(parents=True)
+    pex.write_bytes(KOLIBRI_PEX_BYTES)
+    # Only one EN media file is staged; everything else is missing.
+    checksum_a = _khan_md5(KHAN_MP4_A)
+    staged = tmp_path / "media" / "khan" / "science-engineering-biology"
+    staged.mkdir(parents=True)
+    (staged / f"{checksum_a}.mp4").write_bytes(KHAN_MP4_A)
+
+    artifacts = pipeline._stage_university(
+        [
+            _university_tool_source(),
+            _khan_lane_source("khan-biology"),
+            _khan_lane_source("khan-es-biology"),
+        ],
+        cache_root=tmp_path / "cache",
+        content_dir=tmp_path,
+        skip_fetch=True,
+        skip_zim=False,
+    )
+    out = capsys.readouterr().out
+    assert "missing" in out
+
+    manifest_lines = [
+        line
+        for line in (tmp_path / "university" / "import-manifest.tsv")
+        .read_text()
+        .splitlines()
+        if not line.startswith("#")
+    ]
+    assert manifest_lines == [
+        (
+            f"media/khan/science-engineering-biology/{checksum_a}.mp4"
+            f"\t{checksum_a[0]}/{checksum_a[1]}/{checksum_a}.mp4"
+        )
+    ]
+    assert any(a["path"].name == "import-manifest.tsv" for a in artifacts)

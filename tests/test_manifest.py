@@ -415,6 +415,7 @@ sources:
         ("xml", "zim-download"),
         ("html", "zim-download"),
         ("ocw-zip", "zim-download"),
+        ("tool", "zim-download"),
     ):
         manifest_path, licenses_path = write_files(
             tmp_path, manifest_with(payload, fetch_method)
@@ -429,6 +430,7 @@ sources:
         ("html", "http"),
         ("ocw-zip", "http"),
         ("api", "http"),
+        ("tool", "http"),
     ):
         manifest_path, licenses_path = write_files(
             tmp_path, manifest_with(payload, fetch_method)
@@ -823,7 +825,17 @@ def test_repo_manifest_payloads_set_on_every_entry():
     by_name = {source.name: source for source in sources}
     assert all(
         source.payload
-        in {"pdf", "zim", "api", "xml", "html", "ocw-zip", "video", "borden-books"}
+        in {
+            "pdf",
+            "zim",
+            "api",
+            "xml",
+            "html",
+            "ocw-zip",
+            "video",
+            "borden-books",
+            "tool",
+        }
         for source in sources
     )
     assert by_name["wikipedia-en-medicine"].payload == "zim"
@@ -963,3 +975,28 @@ def test_khan_es_entries_present_with_evidence():
         assert "7,933" in note  # Special Permissions census (dropped)
         assert "CC BY-NC-ND" in note  # no-derivatives census (dropped)
         assert "2026-12-06" in note
+
+
+# --- University pack, Task 4: pinned Kolibri runtime (payload: tool) ---------
+
+
+def test_university_kolibri_tool_entry_present_with_evidence():
+    # The pinned Kolibri runtime is a tool payload: staged for the
+    # appliance, never cataloged, MIT-licensed (Kolibri is open source).
+    from compendium.manifest import load_licenses
+
+    licenses = load_licenses(REPO_ROOT / "licenses.yaml")
+    assert licenses["mit"]["redistribution"] is True
+
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    tool = by_name["university-kolibri"]
+    assert tool.payload == "tool"
+    assert tool.fetch_method == "http"
+    assert tool.license == "mit"
+    assert "kolibri-0.19.5.pex" in tool.url
+    assert tool.update_policy == "pinned"
+    assert tool.placeholder is False
+    note = tool.license_note or ""
+    assert "MIT" in note
+    assert "0.19.5" in note

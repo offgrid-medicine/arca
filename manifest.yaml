@@ -698,6 +698,33 @@ sources:
       7,933 Special Permissions, 7 CC BY-NC-ND, 6,074 topic nodes).
       Accessed 2026-12-06.
 
+  # --- University pack, Task 4: pinned Kolibri runtime (payload: tool) ---
+  # payload: tool — an appliance INPUT, not content: the pinned Kolibri
+  # 0.19.5 pex the appliance's kolibri.service runs. The university stage
+  # fetches it once through the pipeline cache into data/university/ and
+  # provisioning pushes it to the guest; it is never a ZIM and never
+  # enters zims.json (same posture as the borden build input). The sha256
+  # pin is backfilled into a `sha256:` map at the first live fetch
+  # (Task 6), same discipline as the channel databases.
+  - name: university-kolibri
+    content_type: reference
+    title: Kolibri Learning Platform 0.19.5 (pinned runtime)
+    payload: tool
+    license: mit
+    url: https://github.com/learningequality/kolibri/releases/download/v0.19.5/kolibri-0.19.5.pex
+    languages: [en]
+    tiers: [1, 2]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    update_policy: pinned
+    license_note: >-
+      Kolibri is free/open-source software under the MIT license
+      (github.com/learningequality/kolibri, LICENSE file, verified
+      2026-12-06); MIT permits redistribution. The pinned v0.19.5 pex
+      release artifact (105.4 MB) is fetched once through the fetch
+      cache; its sha256 is backfilled here at first live fetch (Task 6).
+
   # --- Wave 2, Task 2: Kiwix catalog wave (ready-made ZIM downloads) ---
   # Every entry here is a ready-made ZIM from download.kiwix.org (the
   # canonical host; it 301-redirects to a load balancer, then to a mirror —

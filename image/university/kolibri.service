@@ -1,0 +1,21 @@
+[Unit]
+Description=Kolibri learning platform (university pack) — loopback :8082, reached through the hub's /learn/ proxy
+After=network.target arca-university-import.service
+Wants=arca-university-import.service
+
+[Service]
+Type=simple
+User=kolibri
+Group=kolibri
+Environment=KOLIBRI_HOME=/var/lib/kolibri
+# UP-R1 (binding): loopback bind. Task 5's spike may switch this ONE
+# line to the LAN bind (0.0.0.0) if the /learn/ subpath proxy fails.
+Environment=KOLIBRI_BIND=127.0.0.1
+# Port from packs/university/pack.yaml (kolibri: 8082). The pinned pex
+# runs on the system python3; T6 verifies the start flags live.
+ExecStart=/usr/bin/python3 /opt/compendium/university/kolibri-0.19.5.pex start --host ${KOLIBRI_BIND} --port 8082
+Restart=on-failure
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
