@@ -1,0 +1,248 @@
+"""OCW course-structure parser tests (content-quality wave, Task 1).
+
+``parse_course_structure`` reads an OCW course zip's ``data.json``
+metadata into a :class:`CourseStructure`: course title/description from
+the root ``data.json``, resources grouped into sections by
+``parent_title`` and natural-sorted, PDFs/transcripts/info pages typed,
+and lecture transcripts folded into their lecture PDF. Fixture zips are
+built in-test with :mod:`zipfile` (the ``test_ocw.py`` pattern),
+mirroring the real OCW layout: root ``data.json``,
+``resources/<slug>/data.json``, and files under ``static_resources/``
+with 32-hex content-hash prefixes (stray transcripts may carry a
+non-hex prefix instead).
+"""
+
+import json
+import logging
+import zipfile
+
+from compendium.ocw_structure import natural_key, parse_course_structure
+
+HASH1 = "0a6e1af21c6654caac02ec9d98edc667"
+HASH2 = "1b7f2bf32d7765dbbd13fd0a09fed778"
+# Real OCW stray transcripts carry a non-hex prefix, not a 32-hex hash.
+TRANSCRIPT_NAME = "1uPv6pWVh68QBXK3cQ0C-lszadvX9E9Bj_transcript.webvtt"
+
+VTT = """WEBVTT
+
+00:00:01.000 --> 00:00:04.000
+Welcome to lecture one.
+
+00:00:04.500 --> 00:00:08.000
+Today we study cells.
+"""
+
+PDF = b"%PDF-1.7\nfake\n%%EOF\n"
+
+
+def make_course_zip(path, root_data, resources, static):
+    with zipfile.ZipFile(path, "w") as zf:
+        if root_data is not None:
+            zf.writestr("data.json", json.dumps(root_data))
+        for slug, data in resources.items():
+            zf.writestr(f"resources/{slug}/data.json", json.dumps(data))
+        for name, payload in static.items():
+            zf.writestr(f"static_resources/{name}", payload)
+    return path
+
+
+def resource(
+    title,
+    parent=None,
+    file=None,
+    resourcetype="Lecture Notes",
+    content="",
+    body="",
+):
+    data = {
+        "title": title,
+        "file_type": "",
+        "learning_resource_types": [],
+        "resourcetype": resourcetype,
+        "content": content,
+        "body": body,
+    }
+    if parent is not None:
+        data["parent_title"] = parent
+    if file is not None:
+        data["file"] = file
+    return data
+
+
+def happy_zip(tmp_path):
+    return make_course_zip(
+        tmp_path / "course.zip",
+        {
+            "course_title": "7.016 Introductory Biology",
+            "course_description": "<p>Study of <b>life</b> at all scales.</p>",
+        },
+        {
+            "lec1": resource(
+                "Lecture 1: Cells", "Lectures", f"/courses/7-016/{HASH1}_lec1.pdf"
+            ),
+            "lec1-transcript": resource(
+                "Lecture 1 Transcript",
+                "Lectures",
+                f"/courses/7-016/{TRANSCRIPT_NAME}",
+                resourcetype="Transcript",
+            ),
+            "lec2": resource(
+                "Lecture 2: Proteins", "Lectures", f"/courses/7-016/{HASH2}_lec2.pdf"
+            ),
+            "lec10": resource("Lecture 10: DNA", "Lectures", "/courses/7-016/lec10.pdf"),
+            "syllabus": resource(
+                "Syllabus",
+                "Syllabus",
+                content=(
+                    '<p>See <a href="https://ocw.mit.edu/pages/about/">'
+                    "the OCW site</a> for details.</p>"
+                ),
+                resourcetype="Course Home",
+            ),
+        },
+        {
+            f"{HASH1}_lec1.pdf": PDF,
+            TRANSCRIPT_NAME: VTT,
+            f"{HASH2}_lec2.pdf": PDF,
+            "lec10.pdf": PDF,
+        },
+    )
+
+
+def test_happy_path_sections_ordering_and_transcript_folding(tmp_path):
+    structure = parse_course_structure(happy_zip(tmp_path))
+
+    assert structure.title == "7.016 Introductory Biology"
+    assert structure.description == "Study of life at all scales."
+    # Sections are ordered by the natural key of their first item, and
+    # items are natural-sorted within a section (Lecture 2 before 10).
+    assert [section.title for section in structure.sections] == [
+        "Lectures",
+        "Syllabus",
+    ]
+    lectures = structure.sections[0].items
+    assert [item.title for item in lectures] == [
+        "Lecture 1: Cells",
+        "Lecture 2: Proteins",
+        "Lecture 10: DNA",
+    ]
+    # The Lecture 1 transcript is folded into its PDF, not listed alone.
+    assert [item.kind for item in lectures] == ["pdf", "pdf", "pdf"]
+    assert lectures[0].file == "lec1.pdf"  # 32-hex prefix stripped
+    assert lectures[0].text == "Welcome to lecture one.\nToday we study cells."
+    assert lectures[1].file == "lec2.pdf"
+    assert lectures[1].text is None
+    assert lectures[0].resource_type == "Lecture Notes"
+
+
+def test_natural_key_orders_digit_runs_numerically():
+    assert natural_key("Lecture 2") < natural_key("Lecture 10")
+    assert natural_key("lecture 2") == natural_key("Lecture 2")
+
+
+def test_zip_without_resource_entries_returns_none(tmp_path):
+    zip_path = make_course_zip(
+        tmp_path / "course.zip",
+        {"course_title": "X", "course_description": ""},
+        {},
+        {"lec1.pdf": PDF},
+    )
+
+    assert parse_course_structure(zip_path) is None
+
+
+def test_resource_file_missing_from_zip_is_skipped_with_warning(tmp_path, caplog):
+    zip_path = make_course_zip(
+        tmp_path / "course.zip",
+        {"course_title": "T", "course_description": ""},
+        {
+            "lec1": resource("Lecture 1", "Lectures", f"/courses/t/{HASH1}_lec1.pdf"),
+            "lec2": resource(
+                "Lecture 2", "Lectures", f"/courses/t/{HASH2}_missing.pdf"
+            ),
+        },
+        {f"{HASH1}_lec1.pdf": PDF},
+    )
+
+    with caplog.at_level(logging.WARNING, logger="compendium.ocw_structure"):
+        structure = parse_course_structure(zip_path)
+
+    assert [item.title for item in structure.sections[0].items] == ["Lecture 1"]
+    assert any("missing" in record.getMessage() for record in caplog.records)
+
+
+def test_info_page_keeps_anchor_text_without_urls(tmp_path):
+    structure = parse_course_structure(happy_zip(tmp_path))
+
+    syllabus = structure.sections[1].items[0]
+    assert syllabus.kind == "info"
+    assert syllabus.file is None
+    assert syllabus.text == "See the OCW site for details."
+    assert "http" not in syllabus.text
+
+
+def test_unmatched_transcript_stays_standalone_with_non_hex_name_intact(tmp_path):
+    zip_path = make_course_zip(
+        tmp_path / "course.zip",
+        {"course_title": "T", "course_description": ""},
+        {
+            "lec1": resource(
+                "Lecture 1: Cells", "Lectures", f"/courses/t/{HASH1}_lec1.pdf"
+            ),
+            "t99": resource(
+                "Lecture 99 Transcript",
+                "Lectures",
+                f"/courses/t/{TRANSCRIPT_NAME}",
+                resourcetype="Transcript",
+            ),
+        },
+        {f"{HASH1}_lec1.pdf": PDF, TRANSCRIPT_NAME: VTT},
+    )
+
+    structure = parse_course_structure(zip_path)
+
+    items = structure.sections[0].items
+    assert [item.kind for item in items] == ["pdf", "transcript"]
+    assert items[0].text is None
+    # No lecture 99 PDF exists, so the transcript stays a standalone item
+    # and its non-hex prefix is not mangled by hash-prefix stripping.
+    assert items[1].title == "Lecture 99 Transcript"
+    assert items[1].file == TRANSCRIPT_NAME
+    assert items[1].text == "Welcome to lecture one.\nToday we study cells."
+
+
+def test_txt_transcript_keeps_raw_text(tmp_path):
+    zip_path = make_course_zip(
+        tmp_path / "course.zip",
+        {"course_title": "T", "course_description": ""},
+        {
+            "talk": resource(
+                "Guest Talk Transcript",
+                "Extras",
+                "/courses/t/talk.txt",
+                resourcetype="Transcript",
+            ),
+        },
+        {"talk.txt": "Raw transcript text.\nSecond line.\n"},
+    )
+
+    structure = parse_course_structure(zip_path)
+
+    item = structure.sections[0].items[0]
+    assert item.kind == "transcript"
+    assert item.file == "talk.txt"
+    assert item.text == "Raw transcript text.\nSecond line.\n"
+
+
+def test_missing_parent_title_groups_under_course_materials(tmp_path):
+    zip_path = make_course_zip(
+        tmp_path / "course.zip",
+        {"course_title": "T", "course_description": ""},
+        {"notes": resource("Lecture Notes", file=f"/courses/t/{HASH1}_notes.pdf")},
+        {f"{HASH1}_notes.pdf": PDF},
+    )
+
+    structure = parse_course_structure(zip_path)
+
+    assert [section.title for section in structure.sections] == ["Course Materials"]
+    assert structure.sections[0].items[0].title == "Lecture Notes"
