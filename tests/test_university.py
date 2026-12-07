@@ -182,12 +182,15 @@ def test_import_script_password_never_reaches_logs():
     ), "the credential file must be installed 0600 root:root"
     assert 'ADMIN_CRED="/etc/arca/university-admin"' in text
     # The only lines that may carry the password variable are the
-    # credential-file printf block and the environment hand-off to the
-    # provisioning command — never an echo/log.
+    # credential-file printf block, the environment hand-off to the
+    # provisioning command, and the non-empty check on a reused stored
+    # credential — never an echo/log.
     for line in text.splitlines():
         if "${password}" in line:
             stripped = line.strip()
-            assert stripped.startswith(("printf", "ARCA_ADMIN_PASSWORD=")), line
+            assert stripped.startswith(("printf", "ARCA_ADMIN_PASSWORD=", "[[ -n")), (
+                line
+            )
     assert '} >> "${ADMIN_CRED}"' in text, (
         "the password printf block must append into the credential file"
     )
@@ -252,6 +255,58 @@ def test_import_script_enables_learner_self_signup():
     assert 'ADMIN_USER="arca-admin"' in text
 
 
+def test_import_script_reprovisions_admin_after_partial_failure():
+    # Fix round 1, Critical 1: the provisioning gate is the admin USER's
+    # existence in Kolibri's db, never the credential file's — a run that
+    # died between writing the credential and creating the user must
+    # re-provision (or the appliance ships a green marker with no
+    # facility/admin/self-signup at all), REUSING the stored password so
+    # the operator-facing credential never silently rotates.
+    text = IMPORT_SCRIPT.read_text(encoding="utf-8")
+
+    present_fn = text.split("admin_user_present()", 1)[1].split("\n}", 1)[0]
+    assert "manage shell" in present_fn
+    assert "FacilityUser" in present_fn
+
+    body = text.split("provision_facility()", 1)[1].split("\n}", 1)[0]
+    guard = body.index("if admin_user_present; then")
+    file_check = body.index('if [[ -f "${ADMIN_CRED}" ]]')
+    reuse = body.index("sed -n 's/^password: //p'")
+    generate = body.index("openssl rand -base64 24")
+    # Gate on the user first; reuse the stored password when the file
+    # exists; generate (and write the file) only when it does not.
+    assert guard < file_check < reuse < generate
+    assert body.index("install -m 0600") > generate
+
+
+def test_import_script_ownership_correct_by_construction():
+    # Fix round 1, Critical 2: every root-side path under KOLIBRI_HOME —
+    # the media storage AND content/databases with its channel-db links —
+    # exists before the recursive chown, and the first kolibri write
+    # (import_channels) runs after it, so the service user can create
+    # SQLite journal files no matter where a previous run stopped.
+    text = IMPORT_SCRIPT.read_text(encoding="utf-8")
+
+    link_fn = text.split("link_channel_dbs()", 1)[1].split("\n}", 1)[0]
+    assert "content/databases" in link_fn
+    assert "mkdir -p" in link_fn
+    # Minor 1: the drive-db copy fallback is logged like the media one.
+    fallback_at = link_fn.index("cp --reflink=auto")
+    assert "log " in link_fn[:fallback_at]
+
+    main_fn = text.split("main()", 1)[1]
+    order = [
+        main_fn.index("stage_media"),
+        main_fn.index("link_channel_dbs"),
+        main_fn.index('chown -R "${KOLIBRI_USER}:${KOLIBRI_USER}" "${KOLIBRI_HOME}"'),
+        main_fn.index("import_channels"),
+        main_fn.index("provision_facility"),
+    ]
+    assert order == sorted(order), (
+        "main must prepare all root-side paths, chown, then run kolibri"
+    )
+
+
 # --- systemd units -------------------------------------------------------------
 
 
@@ -284,10 +339,18 @@ def test_import_oneshot_unit():
     # Runs as root (it hardlinks into KOLIBRI_HOME and writes /etc/arca).
     assert not re.search(r"^User=", unit, re.MULTILINE)
     assert "WantedBy=multi-user.target" in unit
-    # kolibri.service must order after the import.
+    # kolibri.service must REQUIRE a successful import: a failed import
+    # must never expose Kolibri's first-run setup wizard (the first LAN
+    # comer would claim superuser). The designed failure posture is
+    # kolibri down + the hub's university link erroring, library open.
     kolibri_unit = KOLIBRI_SERVICE.read_text(encoding="utf-8")
-    assert "After=" in kolibri_unit
-    assert "arca-university-import.service" in kolibri_unit
+    assert re.search(
+        r"^Requires=arca-university-import\.service$", kolibri_unit, re.MULTILINE
+    )
+    assert re.search(
+        r"^After=.*arca-university-import\.service", kolibri_unit, re.MULTILINE
+    )
+    assert "Wants=arca-university-import.service" not in kolibri_unit
 
 
 # --- pack guest installer + generic base hooks ---------------------------------

@@ -1,7 +1,12 @@
 [Unit]
 Description=Kolibri learning platform (university pack) — loopback :8082, reached through the hub's /learn/ proxy
+# Requires (not Wants): a failed first-boot import must NOT start Kolibri
+# against an empty KOLIBRI_HOME — its first-run setup wizard would be
+# reachable by any LAN client and the first comer would claim superuser.
+# The designed failure posture is: import failed -> kolibri down -> the
+# hub's university link 502s; the rest of the library is unaffected.
+Requires=arca-university-import.service
 After=network.target arca-university-import.service
-Wants=arca-university-import.service
 
 [Service]
 Type=simple
