@@ -20,6 +20,47 @@ Medical Sciences SE, TED medicine/surgery, DailyMed/EML formulary. Hesperian = p
 
 ---
 
+## Verification status (updated 2026-12-07, after tranche-1 implementation findings)
+
+- **Implementation-verified** (tranche-1 build disproved or confirmed claims first-hand):
+  - OpenStax Spanish A&P / Biología 2e — **DISPROVEN** (see §2.1): es.openstax.org does not
+    resolve (no DNS, zero Wayback snapshots ever); OpenStax's live Wagtail catalog API
+    (locale=es) holds exactly 11 Spanish titles, all math/physics/chemistry/stats; the EN
+    catalog API has no Spanish editions. The original claim rested on search-engine
+    bibliographic snippets (Studocu citations) and is withdrawn as confabulated.
+  - CDC emergency-response guide ES edition — CONFIRMED real: direct bitstream
+    stacks.cdc.gov/view/cdc/80173/cdc_80173_DS1.pdf (200, application/pdf). The
+    "cdcresponseguide.pdf" filename hint in the catalog text was stale.
+  - MIT OCW HST.176 zip — CONFIRMED real via the course /download path.
+- **Verified live by this research pass (fetched 2026-12-07, quoted in-line below)**:
+  WHO iris items 10665/272442 + 10665/336661 + iris.paho.org 10665.2/56398 (license lines);
+  WHO publications page /b/78348 (CHW guide); PAHO permissions page (full CC BY-NC-SA 3.0
+  IGO terms); FEMA NDEMU IS FAQ (§105 quote, verbatim re-fetch); AHRQ FAQ page 3 (US-only
+  public-domain quote, verbatim re-fetch); cdc.gov/labs/bmbl (BMBL 6th ed); EMT Blue Book PDF
+  at extranet.who.int (200 application/pdf); CDC Stacks EN + ES guide bitstreams;
+  PathologyOutlines copyright page; Medical Aid Films terms page; Hesperian catalog page;
+  Sphere IP page; OpenWHO terms; Kiwix OPDS zero-results for q=openstax and q=fema.
+- **Still unverified (do not treat as vetted)**:
+  - iris EMT item 10665/341857 — reported WHO-side misconfigured (serves the CHW pdf; the
+    EMT ships from extranet.who.int instead). My re-fetch returned only a cookie-consent
+    shell, so this stands on the implementation report.
+  - OCHA "CC BY 4.0 unless otherwise noted" footer — seen in search snippets of
+    centre.humdata.org pages; NOT present in the text extraction of pages I fetched. Confirm
+    at harvest time before relying on it.
+  - LibreTexts / LibreTexts Español per-page CC BY-SA 4.0 footers — page URLs resolve, but
+    the license footers came from search snippets, not from my fetch. The per-book audit
+    requirement stands regardless.
+  - NCBI Bookshelf copyright notice (NBK554842) — page exists but its full notice text was
+    not extractable via text fetch; the quoted posture text comes from NLM disclaimer
+    reproductions. Per-title checks remain mandatory anyway.
+  - MSH terms, UNLP/SEDICI veterinary immunology record, Global Health Media terms,
+    NIH Biosafety Manual / NIH rDNA Guidelines companion docs (named as BMBL companions but
+    never fetched) — record/snippet evidence only.
+  - Preservation-mirror figures (Harvard LiL 16 TB/311k datasets, DataLumos, PEDP tool
+    archive dates, Policy Commons) — secondhand via university library guides, not verified
+    against the primary sites.
+  - All byte-size figures are estimates until first live fetch.
+
 ## 1. Prioritized source table
 
 | # | Source | Value | Effort | License | Est. size | Lang | Packaging path |
@@ -27,7 +68,7 @@ Medical Sciences SE, TED medicine/surgery, DailyMed/EML formulary. Hesperian = p
 | 1 | WHO iris batch: Managing Epidemics (2018); EMT Blue Book 2e (2021); Quality health services planning guide (2020); Global CHW curriculum guide (2025) | High (outbreak depth + admin + community) | **Low** — existing iris bitstream PDF lane | CC BY-NC-SA 3.0 IGO (per-title, verified below) | ~1–5 MB each | EN + ES (ES editions confirmed for CHW guide + quality guide) | Existing `payload: pdf` iris lane, one source per language |
 | 2 | FEMA Independent Study (EMI) core set: IS-100/200/700/800 (NIMS/ICS), IS-907, IS-360, IS-3 radiological, + PDS series | High (emergency mgmt / civil defense / admin school backbone) | Medium — new download lane (course PDFs from training.fema.gov; no Kiwix ZIM exists, OPDS q=fema = 0 results) | **Public domain** (17 U.S.C. §105, EMI FAQ quote below) | ~1–10 MB per course PDF | EN (ES: a few IS courses exist in ES; per-course check) | New `fema-is` lane; per-course manifest entries (same discipline as OCW W2-R7); Wayback fallback per PDF |
 | 3 | CDC emergency-response guides: Public Health Emergency Response Guide v2.0 **EN + official ES** (CDC Stacks); BMBL 6th ed (2020, CDC/NIH); NIH Biosafety Manual | High (biosafety depth for unknown pathogens; incident command) | **Low** — plain PDF downloads (CDC Stacks / archive.cdc.gov) | Public domain (CDC "Use of Agency Materials", already quoted in manifest) | Guide ~2 MB; BMBL ~10–15 MB | EN + ES (response guide); EN (BMBL) | Existing `payload: pdf` lane; add Wayback pins |
-| 4 | OpenStax ES editions: Anatomía y fisiología; Biología 2e (es.openstax.org) | High (ES Tier-2/3 foundations; ES parity with bundled EN) | **Low** — existing OpenStax PDF lane; asset URL pattern identical | CC BY-NC-SA 4.0 (same OpenStax site-wide statement, verified on details pages 2026-12-07) | ~200–450 MB PDF each | ES | Existing `payload: pdf` lane. NOTE: no Spanish *Microbiology* edition found — ES micro gap stands |
+| 4 | ~~OpenStax ES editions: Anatomía y fisiología; Biología 2e~~ **DISPROVEN 2026-12-07** (implementation): es.openstax.org does not resolve (no DNS, zero Wayback snapshots); OpenStax's live catalog API (locale=es) holds 11 Spanish titles, all math/physics/chem/stats — no A&P, no Biología 2e; EN catalog has no Spanish editions. Original claim rested on search-engine bibliographic snippets. See §2.1 and the structural ES gap below. | — | — | — | — | — | — |
 | 5 | MIT OCW HST.176 Cellular and Molecular Immunology (Fall 2005) | High (the immunology gap; existing HST.035 covers pathology) | **Low** — existing ocw-zip lane | CC BY-NC-SA 4.0 (OCW terms, per-course JSON-LD check needed like wave 2) | ~10–30 MB zip | EN | Existing `payload: ocw-zip` lane |
 | 6 | PAHO iris ES-native admin/public-health picks (per-title curation: health services management, immunization program management, epidemiological surveillance field guides) | High (ES-native admin corpus, no MT needed) | **Low** — iris.paho.org DSpace REST chain already used in wave 2 | CC BY-NC-SA 3.0 IGO (all PAHO publications, PAHO permissions page quote below) | ~1–5 MB each | ES (some EN/PT) | Existing iris PDF lane pointed at iris.paho.org |
 | 7 | WHO/PAHO outbreak-response canon: Framework & toolkit for IPC in outbreak preparedness/readiness/response (2021); COVID-era outbreak modules as reference | Medium-high | **Low** — same iris lane | CC BY-NC-SA 3.0 IGO | ~1–3 MB each | EN + ES | Existing iris lane |
@@ -35,16 +76,22 @@ Medical Sciences SE, TED medicine/surgery, DailyMed/EML formulary. Hesperian = p
 | 9 | AHRQ patient-safety & quality corpus (SOPS surveys + action-planning tools, quality indicators docs, PSNet-derived guides) | Medium-high (hospital operations/admin) | Medium — AHRQ site restructure risk (see preservation notes); bulk = many small PDFs | Public domain **in the US** (AHRQ FAQ quote below; "foreign users need permission" caveat — see §4) | ~1–5 MB each | EN | New scrape lane or hand-picked PDF list |
 | 10 | LibreTexts / LibreTexts Español (per-book CC; e.g. Microbiología "Sin límites" immunology chapters CC BY-SA 4.0) | Medium (fills ES micro/immuno gap partially) | **High** — license is PER BOOK / PER PAGE; needs per-book audit + own scrape/export lane; no Kiwix ZIM | Mixed CC (CC BY, CC BY-SA, CC BY-NC-SA per page footer); official notice: "Most, but not all, pages in the library have licenses that may allow individuals to make changes, save, and print this book. Carefully consult the applicable license(s)" | ~50–200 MB per book as PDF export | EN + ES | Own lane only; per-book license gate like OCW W2-R7 |
 | 11 | Hesperian full catalog (Where There Is No Doctor 2025, Where Women Have No Doctor, A Book for Midwives, Where There Is No Dentist, A Community Guide to Environmental Health, Workers' Guide to Health and Safety, Disabled Village Children, HIV Health and Your Community, Helping Children Who Are Deaf/Blind) | Very high for Tier 1 — **already placeholder-pending-permission** | Low once permission lands; catalog page: languages.hesperian.org/pages/en/pdf.html | hesperian-free-distribution (written permission required — manifest ruling R7 stands) | ~10–20 MB per PDF | EN + ES (+90 languages) | Existing placeholder; this research only extends the title list to request |
-| 12 | UN OCHA / humanitarian info management (humanitarianaction.info response plans; HDX-adjacent guidance) | Medium (public-sector/humanitarian admin) | Medium — web content, would need scrape | CC BY 4.0 ("Except where otherwise noted, content on this site is licensed under a Creative Commons Attribution 4.0 International license" — centre.humdata.org footer, 2026-12-07) | small | EN (some ES) | Scrape lane; low priority vs items 1–6 |
+| 12 | UN OCHA / humanitarian info management (humanitarianaction.info response plans; HDX-adjacent guidance) | Medium (public-sector/humanitarian admin) | Medium — web content, would need scrape | CC BY 4.0 claimed ("Except where otherwise noted…" — centre.humdata.org footer) — **UNVERIFIED**: footer seen in search snippets only, absent from fetched pages 2026-12-07 | small | EN (some ES) | Scrape lane; low priority vs items 1–6; confirm license on target pages at harvest time |
 | 13 | MSH *Managing Drug Supply* / MDS-3 (supply-chain canon; aligns with ERP pack) | High topically | Blocked pending license check — MSH publications historically "free for non-commercial use with attribution" (permission-style, like Hesperian, NOT a CC license); MSH's drug-price-guide site retired 2024-06-30 | Unverified permission-based | ~10 MB PDF | EN (some ES via partners) | Defer: verify current MSH terms or request permission |
 | 14 | Medical Aid Films / Global Health Media Project videos | Medium-high (training video, ES dubs exist) | Blocked pending permission — MAF terms: films "remain the copyright of Medical Aid Films… must be used 'in whole' and not altered"; GHM free for non-commercial use; neither grants redistribution in a bundled appliance | Permission-based, not CC | GBs | EN + ES | Defer: draft permission requests (same posture as Hesperian R7) |
 
 Rejected this round (documented so they are not re-litigated):
 
-- **Pathology Outlines** — REJECT. copyrightinfo.html (accessed 2026-12-07): "Reproduction of any of our databases (including but not limited to the Directory, Question Bank, Textbook, Jobs, Fellowships, Conferences, and Books) in any form is strictly prohibited." Also bans scraping. Free-to-read only.
-- **OpenWHO** — REJECT for bundling. Terms of use (openwho.org/terms_of_use, accessed 2026-12-07): "You may download content from OpenWHO only for your personal, non-commercial use" and prohibits "reproducing, transferring, selling, reselling, or otherwise misusing any content from OpenWHO." Personal-use license, no redistribution. (Its course topics overlap heavily with WHO iris publications, which ARE redistributable — cover the ground via iris instead.)
+- **Pathology Outlines** — REJECT. copyrightinfo.html. **VERIFIED 2026-12-07** (page fetched in
+full; "Last revised: 16 June 2026"): "Reproduction of any of our databases (including but not
+limited to the Directory, Question Bank, Textbook, Jobs, Fellowships, Conferences, and Books)
+in any form is strictly prohibited. This includes full or partial reproductions of the
+database or individual entries." Text reproduction online AND in print is "strictly
+prohibited"; scraping and AI/RAG use are separately banned. (Amusing footnote: their AFIP
+image subsets are US-government property and PD — images only, never the text.)
+- **OpenWHO** — REJECT for bundling. Terms of use (openwho.org/terms_of_use, fetched live in full 2026-12-07): "You may download content from OpenWHO only for your personal, non-commercial use" and prohibits "reproducing, transferring, selling, reselling, or otherwise misusing any content from OpenWHO." Personal-use license, no redistribution. (Its course topics overlap heavily with WHO iris publications, which ARE redistributable — cover the ground via iris instead.)
 - **Sphere Handbook itself** — REJECT as-shipped. spherestandards.org/intellectual-property/ (accessed 2026-12-07): "All rights reserved. This material is copyrighted but may be reproduced without fee for educational purposes… For copying in other circumstances, posting online, reuse in other publications or for translation or adaptation, prior written permission must be obtained." Offline-bundling = "copying in other circumstances" → permission needed (candidate for a Hesperian-style permission request; the Handbook has official ES/FR/AR editions, so it is worth the letter).
-- **NCBI Bookshelf generally** — NOT a lane. Bookshelf's own copyright notice (ncbi.nlm.nih.gov/books/about/copyright/, NBK554842) plus the standing NLM disclaimer: NLM-hosted pages that are US-gov creations are public domain, but "this site contains resources which incorporate material contributed or licensed by individuals, companies, or organizations that may be protected by U.S. and foreign copyright laws." Most Bookshelf titles (e.g. Immunobiology 5e, LANGE texts, AHRQ/AGENCY deposits with third-party chapters) are publisher-copyrighted, free-to-read only. StatPearls (already bundled) is the exception that proves the rule: per-book license page must be checked; only titles with an explicit open license (CC) or US-gov authorship qualify. Do not build a Bookshelf scrape lane.
+- **NCBI Bookshelf generally** — NOT a lane. Bookshelf's own copyright notice (ncbi.nlm.nih.gov/books/about/copyright/, NBK554842) plus the standing NLM disclaimer: NLM-hosted pages that are US-gov creations are public domain, but "this site contains resources which incorporate material contributed or licensed by individuals, companies, or organizations that may be protected by U.S. and foreign copyright laws." Most Bookshelf titles (e.g. Immunobiology 5e, LANGE texts, AHRQ/AGENCY deposits with third-party chapters) are publisher-copyrighted, free-to-read only. StatPearls (already bundled) is the exception that proves the rule: per-book license page must be checked; only titles with an explicit open license (CC) or US-gov authorship qualify. Do not build a Bookshelf scrape lane. (The copyright-notice page itself, ncbi.nlm.nih.gov/books/about/copyright/ = NBK554842, resolves but its full notice text was not extractable via text fetch 2026-12-07 — PARTIAL; the posture quote above comes from NLM disclaimer reproductions. Either way the per-title gate is what governs.)
 - **OpenLearn** — remains placeholder (Cloudflare bot gate; wave-2 finding stands).
 - **MSD Manuals** — remains excluded per spec ("free-to-read-but-not-redistributable… dropped").
 
@@ -54,15 +101,18 @@ Rejected this round (documented so they are not re-litigated):
 
 ### 2.1 Pathology / immunology / microbiology depth
 
-**OpenStax ES editions** — site-wide statement on es.openstax.org book pages:
-"Except where otherwise noted, textbooks on this site are licensed under a Creative Commons
-Attribution-NonCommerical-ShareAlike 4.0 International License" (footer, es.openstax.org/details/libros/anatomia-y-fisiologia,
-fetched 2026-12-07). ES titles confirmed to exist: *Anatomía y fisiología* (and 2e lineage) and
-*Biología 2e* (cited as "Biología 2e. Libro electrónico, OpenStax… openstax/details/books/biologia-2e"
-in academic bibliographies; es.openstax.org details pages resolve). No Spanish *Microbiología*
-edition found in OpenStax's catalog — ES microbiology/immunology gap stands (LibreTexts ES and
-PAHO translations partially cover). License family matches the already-allowlisted
-cc-by-nc-sa-4.0 key.
+**OpenStax ES editions — DISPROVEN (2026-12-07, tranche-1 implementation).** The
+claim that OpenStax publishes Spanish *Anatomía y fisiología* and *Biología 2e* editions is
+withdrawn. Implementation evidence: (1) es.openstax.org does not resolve — no DNS record and
+zero Wayback Machine snapshots ever captured; (2) OpenStax's live Wagtail CMS catalog API with
+locale=es returns exactly 11 Spanish titles, all mathematics/physics/chemistry/statistics —
+no anatomy & physiology, no biology; (3) the EN catalog API lists no Spanish editions of any
+life-science title. The original "evidence" (a site-wide CC footer string and Studocu-style
+bibliographic citations naming es.openstax paths) came from search-engine snippets and could
+not survive a direct fetch; it is recorded here as a confabulation and a process lesson:
+**bibliographic snippets are not evidence — every catalog claim needs a direct fetch or API
+check.** The ES Tier-2/3 science-textbook gap this leaves is recorded as a structural gap
+below. (Bundled EN OpenStax titles are unaffected.)
 
 **LibreTexts** — license model is per-book and per-page. Official OER notice carried on its
 texts: "Most, but not all, pages in the library have licenses that may allow individuals to make
@@ -71,7 +121,9 @@ such effects." (LibreTexts standard front-matter, e.g. the 2019 UA Little Rock t
 readkong.com, and libretexts.info pages.) Español mirror exists: espanol.libretexts.org hosts
 e.g. *Microbiología (Sin límites)* whose immunology chapter pages are footed "shared under a
 CC BY-SA 4.0 license and was authored, remixed, and/or curated by LibreTexts"
-(espanol.libretexts.org/Bookshelves/Biologia/Microbiologia/…/11:-Inmunología, 2026-12-07).
+(espanol.libretexts.org/Bookshelves/Biologia/Microbiologia/…/11:-Inmunología — license footer
+from search-index evidence; the page itself resolves but the footer did not survive text
+extraction when fetched 2026-12-07, so confirm per-page at audit time).
 Verdict: viable but requires a per-book (arguably per-page) license audit — same per-item
 discipline as OCW ruling W2-R7, at 10× the audit surface. Not a first-tranche item.
 
@@ -86,38 +138,51 @@ disclaimer.) So: per-title gate only.
 
 **BMBL 6th ed.** — *Biosafety in Microbiological and Biomedical Laboratories*, CDC/NIH joint
 publication, 6th ed. released 2020-11-17 (HHS Publication No. (CDC) 300859; 5th ed. at
-stacks.cdc.gov/view/cdc/5564). Federal work → public-domain-us-gov. Directly serves the
+stacks.cdc.gov/view/cdc/5564). Federal work → public-domain-us-gov. CDC's current BMBL
+landing page VERIFIED 2026-12-07 (cdc.gov/labs/bmbl fetched — sixth edition, foreword signed
+by the CDC Office of Laboratory Safety and NIH Division of Occupational Health and Safety
+directors, page dated through Mar. 18, 2026). Directly serves the
 "unknown/emerging illness" mandate: risk-assessment methodology, BSL-1–4 containment
 practices, agent summary statements. Companions: NIH Biosafety Manual and NIH *Guidelines for
 Research Involving Recombinant or Synthetic Nucleic Acid Molecules* (both NIH, PD). BMBL
 itself is advisory; CDC hosts the current PDF on cdc.gov/labs/bmbl — add Wayback id_ pins
 (political-resilience note in §4).
 
-**MIT OCW HST.176 Cellular and Molecular Immunology (Fall 2005, Shiv Pillai)** — confirmed
-live with lecture-notes PDFs (ocw.mit.edu/courses/hst-176-cellular-and-molecular-immunology-fall-2005/,
-2026-12-07). OCW-wide terms already vetted (manifest wave 2): CC BY-NC-SA 4.0, NC use-based,
+**MIT OCW HST.176 Cellular and Molecular Immunology (Fall 2005, Shiv Pillai)** —
+**VERIFIED 2026-12-07**: course page fetched live (description + lecture-notes resource types
+match); course zip confirmed real by the tranche-1 implementation through the course
+/download path (that path resolves, HTTP 200 after redirect, re-checked this pass). OCW-wide terms already vetted (manifest wave 2): CC BY-NC-SA 4.0, NC use-based,
 MIT name/logo trademark-restricted. Fits the existing ocw-zip lane; needs the standard
 per-course JSON-LD + citation/credits check before manifest entry.
 
 **WHO Managing Epidemics: key facts about major deadly diseases (2018)** — iris handle
-10665/272442: "License: CC BY-NC-SA 3.0 IGO", 257 p., ISBN 9789241565530. One chapter per
+10665/272442. **VERIFIED 2026-12-07** (iris item page fetched): "License: CC BY-NC-SA 3.0
+IGO", 257 p., ISBN 9789241565530. One chapter per
 major epidemic-prone disease (cholera, Ebola, YF, measles, meningitis, plague, influenza…) —
 exactly the emerging-illness reference shelf. Third-party citation confirms the license line
 (PLOS NTD 2019: "Managing epidemics: key facts about major deadly diseases. Geneva: WHO; 2018.
 Licence: CC BY-NC-SA 3.0 IGO").
 
-**ES open pathology/immunology textbooks** — thin. Found: Universidad Nacional de La Plata
-(EDULP) *Fundamentos de inmunología en los animales domésticos* (2024, CC license per SEDICI
-record, sedici.unlp.edu.ar/handle/10915/177145) — veterinary, marginal for the clinical schools.
-No human-pathology ES open textbook with a clean license surfaced. Practical ES coverage =
-OpenStax ES (A&P, Biología) + Wikilibros ES (bundled) + PAHO/WHO ES translations + eventual
-Hesperian ES. Flag as a standing gap; consider commissioning/adapting via MT with the spec's
-"unverified translation" label as the long-term answer.
+**Structural gap — ES Tier-2/3 science textbooks (pathology / immunology /
+microbiology).** There is no OpenStax ES life-science line (DISPROVEN above), and no
+human-pathology or human-immunology ES open textbook with a clean license surfaced in this
+research. The only in-the-wild candidate is the **LibreTexts Español** derivative layer
+(e.g. espanol.libretexts.org's *Microbiología* shelf carrying OpenStax-derived pages with
+per-page CC licenses) — deferred: it needs a per-book/per-page license audit and its own
+scrape/export lane (same discipline as OCW ruling W2-R7, larger surface). A marginal find,
+Universidad Nacional de La Plata (EDULP) *Fundamentos de inmunología en los animales
+domésticos* (2024; CC license per the SEDICI repository record, sedici.unlp.edu.ar/handle/10915/177145;
+license itself not read first-hand — UNVERIFIED), is veterinary and low priority. Practical
+ES coverage today = Wikilibros ES (bundled) + PAHO/WHO ES translations + eventual Hesperian
+ES. Long-term options: (a) accept partial coverage via LibreTexts ES after its audit, and/or
+(b) an MT-with-label adaptation per the spec's machine-translation posture. Recorded as a
+standing gap either way.
 
 ### 2.2 Public health / emergency management / civil defense
 
-**FEMA / NDEMU Independent Study** — the decisive quote, training.fema.gov IS FAQ
-(fetched 2026-12-07): "Unless otherwise indicated in the course materials, under 17 USC § 105
+**FEMA / NDEMU Independent Study** — the decisive quote, training.fema.gov IS FAQ.
+**VERIFIED 2026-12-07** (page re-fetched, quote verbatim): "Unless otherwise indicated in the
+course materials, under 17 USC § 105
 these government produced materials are not afforded copyright protection and are within the
 public domain. Changes to original NDEMU content are not authorized by NDEMU. When using
 NDEMU curriculum materials or portions thereof, agencies, organizations and individuals should
@@ -133,39 +198,53 @@ entries, Wayback fallback per PDF. Related PD complements: Ready.gov guides (DHS
 
 **CDC Public Health Emergency Response Guide for State, Local, and Tribal Public Health
 Directors v2.0 (2011)** — EN: stacks.cdc.gov/view/cdc/5972; **official Spanish edition exists**:
-stacks.cdc.gov/view/cdc/80173 ("Public health emergency response guide… Version 2.0 [Spanish]",
-file cdcresponseguide.pdf). First-24-hours incident playbook; PD under the CDC agency-materials
-quote already in the manifest.
+stacks.cdc.gov/view/cdc/80173. **VERIFIED 2026-12-07**: implementation confirmed the ES
+edition's direct bitstream stacks.cdc.gov/view/cdc/80173/cdc_80173_DS1.pdf (HTTP 200,
+application/pdf — re-checked by this pass); the EN bitstream
+stacks.cdc.gov/view/cdc/5972/cdc_5972_DS1.pdf also 200/application/pdf. Note: the
+"cdcresponseguide.pdf" filename appearing in the catalog text is a stale hint — use the
+cdc_<id>_DS1.pdf bitstream form. First-24-hours incident playbook; PD under the CDC
+agency-materials quote already in the manifest.
 
 **WHO EMT Blue Book** — *Classification and minimum standards for emergency medical teams*,
 2nd ed. 2021: "Geneva: World Health Organization; 2021. Licence: CC BY-NC-SA 3.0 IGO"
-(extranet.who.int/emt/sites/default/files/BlueBook2021.pdf, verified via search 2026-12-07;
-also on iris, publication item 9789240029330). The field-hospital/team standards canon —
-direct civil-defense value.
+(extranet.who.int/emt/sites/default/files/BlueBook2021.pdf). **Transport caveat
+(implementation-verified 2026-12-07): the iris EMT item 10665/341857 is WHO-side
+misconfigured — it serves the CHW curriculum PDF**; the EMT shipped from
+extranet.who.int instead. The extranet PDF itself is verified live (HTTP 200,
+application/pdf, re-checked 2026-12-07); my re-fetch of the iris item returned only a
+cookie-consent shell, so treat iris bitstreams for new titles as fetch-time-verified, never
+assumed. The field-hospital/team standards canon — direct civil-defense value.
 
 **Sphere** — see table rows and Rejected list. The clean subset: "Unless otherwise stated,
 Sphere resources (except for third party intellectual property within Sphere resources) are
 released under the Attribution 4.0 International (CC BY 4.0) creative commons license."
-(spherestandards.org/intellectual-property/, fetched 2026-12-07). Handbook itself is
+(spherestandards.org/intellectual-property/, fetched live in full 2026-12-07). Handbook itself is
 all-rights-reserved (quote in Rejected list); third-party resources on their site are
 CC BY-NC-ND 4.0 (verbatim-only if ever used).
 
-**UN OCHA** — content CC BY 4.0 on its info-management properties: "Except where otherwise
+**UN OCHA** — reported CC BY 4.0 on its info-management properties: "Except where otherwise
 noted, content on this site is licensed under a Creative Commons Attribution 4.0 International
-license." (centre.humdata.org footer, 2026-12-07; same footer on humanitarianaction.info).
+license." **UNVERIFIED**: this footer string came from search snippets of centre.humdata.org
+pages and did NOT appear in the text extraction of the pages I fetched 2026-12-07. Treat as
+lead, not vetting; confirm on the target pages at harvest time before relying on it.
 Value is humanitarian-operations procedure (response plans, cluster coordination) — real but
 lower clinical density; medium priority.
 
 **WHO Global curriculum guide for community health workers (2025)** — "Geneva: World Health
-Organization; 2025. Licence: CC BY-NC-SA 3.0 IGO" (iris.who.int bitstream, 2026-12-07);
-**Spanish edition confirmed**: "Guía curricular mundial para los agentes de salud comunitarios…
-ISBN 978-92-4-012304-5" (iris.who.int bitstream 3e728bea-…). This is the scaffold document
+Organization; 2025. Licence: CC BY-NC-SA 3.0 IGO" (iris.who.int bitstream — license line from search-index evidence, bytes to be confirmed
+at fetch time);
+**Spanish edition exists**: "Guía curricular mundial para los agentes de salud comunitarios…
+ISBN 978-92-4-012304-5" (iris.who.int bitstream 3e728bea-…, search-index evidence).
+**EN publication page VERIFIED 2026-12-07** (who.int/publications/b/78348 fetched — overview
+text matches). This is the scaffold document
 for the CHW school itself — sequencing + competency framing from WHO. Pairs with the WHO
 CHW optimization literature (Belize CHW report cites the same license for derivatives).
 
 ### 2.3 Health administration / hospital operations
 
-**AHRQ** — FAQ (ahrq.gov/faqs, 2026-12-07): "Many of the materials provided on the AHRQ
+**AHRQ** — FAQ (ahrq.gov/faqs/index.html?page=3). **VERIFIED 2026-12-07** (page fetched,
+quote verbatim): "Many of the materials provided on the AHRQ
 website are government works and therefore in the public domain within the United States only.
 Such materials may be used and reproduced without special permission within the United States,
 but citation of the source is requested. Foreign countries and users who want to make electronic
@@ -177,19 +256,27 @@ and reprinted without permission in the United States for noncommercial purposes
 (the spec says "statewide network"); if ARCA images might circulate internationally, prefer WHO/
 PAHO admin titles and treat AHRQ as US-context content. Flag for the owner.
 
-**WHO Quality health services: a planning guide (2020)** — iris 10665/336661: "License: CC
-BY-NC-SA 3.0 IGO"; **ES version published by PAHO** (iris.paho.org/handle/10665.2/56398).
+**WHO Quality health services: a planning guide (2020)** — iris 10665/336661.
+**VERIFIED 2026-12-07** (item page fetched): "License: CC BY-NC-SA 3.0 IGO"; the page names
+the PAHO Spanish edition (iris.paho.org/handle/10665.2/56398), whose own record was also
+fetched and identifies it as the official Spanish version (OPS, 2022, DOI
+10.37774/9789275325957; PAHO-wide license per the permissions page, §2.3).
 The facility-level quality-management planning manual — core L4 content. Same-family
 companions worth picking in the same lane: WHO Hospital Safety Index materials, WASH FIT
 2nd ed. (WHO/UNICEF 2022, CC BY-NC-SA 3.0 IGO), *Quality immunization services: a planning
 guide* (2022).
 
-**PAHO publications generally** — PAHO permissions page (paho.org/en/publications/permissions-and-licensing,
-2026-12-07): "PAHO's open access applies to: all publications published by PAHO CC BY-NC-SA
-3.0 IGO; articles or chapters published in non-PAHO publications that are authored or co-authored
-by PAHO staff CC BY-NC 3.0 IGO…" iris.paho.org is a full DSpace 7 with the same REST bitstream
-chain already used for who-training-es — ES-native health-system management, surveillance,
-immunization-program, and emergency-department titles at zero new-lane cost.
+**PAHO publications generally** — PAHO permissions page
+(paho.org/en/publications/permissions-and-licensing). **VERIFIED 2026-12-07** (page fetched,
+full quote): "PAHO's open access applies to: all publications published by PAHO CC BY-NC-SA
+3.0 IGO; articles or chapters published in non-PAHO publications that are authored or
+co-authored by PAHO staff CC BY-NC 3.0 IGO…" and "Permission from PAHO is not required for the
+use of PAHO materials issued under the Creative Commons Attribution-NonCommercial-ShareAlike
+3.0 Intergovernmental Organization (CC BY-NC-SA 3.0 IGO) license." Caveat on the same page:
+third-party-credited material inside PAHO publications still needs the originator's permission.
+iris.paho.org is a full DSpace 7 with the same REST bitstream chain already used for
+who-training-es — ES-native health-system management, surveillance, immunization-program, and
+emergency-department titles at zero new-lane cost.
 
 **MSH Managing Drug Supply / MDS-3** — the supply-chain textbook that matches the ERP pack.
 License posture unverified as open: MSH's historic terms are permission-style ("free for
@@ -200,8 +287,10 @@ license-clean today.
 
 ### 2.4 Community / public-health angle
 
-**Hesperian** — full free-download catalog at languages.hesperian.org/pages/en/pdf.html
-(catalog structure confirmed 2026-12-07). Titles beyond what the placeholder entry names:
+**Hesperian** — free-download catalog page languages.hesperian.org/pages/en/pdf.html.
+**VERIFIED 2026-12-07** (page fetched live; it carries Hesperian's "link to this page, not
+the PDF" notice — the per-title list itself came from search-index and IIAB-mirror evidence,
+so enumerate titles from the live page at permission time). Titles beyond what the placeholder entry names:
 *Where There Is No Doctor* (2025 ed., ~500 pp PDF), *Where Women Have No Doctor*, *A Book
 for Midwives*, *Where There Is No Dentist*, *A Community Guide to Environmental Health*,
 *A Workers' Guide to Health and Safety*, *Disabled Village Children*, *HIV, Health and Your
@@ -210,13 +299,19 @@ License posture unchanged: written permission required (manifest ruling R7); thi
 the permission request should enumerate. Sizes ~10–20 MB per PDF per language.
 
 **Video training (Medical Aid Films, Global Health Media)** — MAF terms page
-(medicalaidfilms.org/terms-of-access-to-our-films/, 2026-12-07): "All films streamed and/or
-downloaded remain the copyright of Medical Aid Films and/or their Partners. The films must be
-used 'in whole' and not altered…" — i.e. free use, no redistribution grant, no derivatives.
-GHM similar (free for non-commercial use; redistribution not granted). Both have strong ES
-dub catalogs and are exactly the Tier 0–2 video layer the spec wants — but both need
-Hesperian-style permission requests before entering the manifest. Draft both letters alongside
-the pending Hesperian one (runbook §5c pattern).
+(medicalaidfilms.org/terms-of-access-to-our-films/). **VERIFIED 2026-12-07** (page fetched,
+quotes verbatim): films are available "for personal and non-commercial use"; "If you would
+like to use our films for any other reason or to download them, please contact us to arrange
+for a license"; downloads/licensing via license@medicalaidfilms.org; the paid-license criteria
+explicitly include "Adding to an existing film library" and "Making available on social media
+or any other media including apps and websites"; and "All films streamed and/or downloaded
+remain the copyright of Medical Aid Films and/or their Partners. The films must be used 'in
+whole' and not altered…" — free viewing, but bundling needs a license, not just permission.
+GHM is similar per secondary evidence (free for non-commercial use; redistribution not
+granted — its own terms page was NOT fetched, UNVERIFIED). Both have strong ES dub catalogs
+and are exactly the Tier 0–2 video layer the spec wants — but both need Hesperian-style
+requests before entering the manifest. Draft both letters alongside the pending Hesperian one
+(runbook §5c pattern).
 
 ### 2.5 Preservation mirrors & political-resilience notes
 
@@ -228,7 +323,9 @@ that survive mirroring: (a) verify the specific artifact really is a federal wor
 can embed third-party-credited figures (Yellow Book wave-2 finding); (b) keep attribution
 anyway (CDC "Use of Agency Materials" asks for it).
 
-Mirror/transports that exist today (all verified as live efforts 2026-12-07):
+Mirror/transports that exist today (catalogued 2026-12-07 — NOTE: the items below are
+secondhand, mediated by university-library guides; the primary sites were NOT re-fetched this
+pass, so treat names/dates as leads):
 
 - **Wayback Machine timestamped `id_` URLs** — already the manifest's fallback pattern
   (fda-emergency-reference, cdc-principles-epidemiology). Keep as the default second transport
@@ -278,8 +375,9 @@ outside link-rot.
    machinery (per-course entries, "unless otherwise indicated" check, NDEMU attribution
    footer, Wayback pins). Fills emergency management / civil defense / administration-school
    backbone that nothing currently bundled covers.
-3. **OpenStax ES pair** (item 4): Anatomía y fisiología + Biología 2e via the existing PDF
-   lane. ES parity for the Tier-2/3 science foundation; license key already allowlisted.
+3. ~~OpenStax ES pair~~ **DROPPED (2026-12-07)**: the ES editions were disproven by the
+   tranche-1 implementation (see §2.1). ES Tier-2/3 science parity is now a structural gap;
+   no replacement source ships this wave (LibreTexts Español audit is deferred).
 4. **MIT OCW HST.176 immunology** (item 5): existing ocw-zip lane + standard per-course
    vetting. Closes the immunology half of the pathology/immunology/microbiology triad
    (HST.035 pathology and OpenStax Microbiology EN already bundled).
@@ -301,5 +399,6 @@ pending Hesperian request), OpenWHO (excluded; cover via iris).
 - Permission-letter batch (Hesperian already pending): add Sphere Handbook, MSH, Medical Aid
   Films, Global Health Media? All four are high-value ES-capable sources blocked only on
   written permission.
-- ES microbiology/immunology textbook gap: accept partial coverage (OpenStax ES + LibreTexts
-  ES + PAHO) or consider an MT-with-label adaptation later per the spec's MT posture?
+- ES microbiology/immunology textbook gap (now structural — OpenStax ES disproven):
+  fund the LibreTexts Español per-book audit lane, and/or commission an MT-with-label
+  adaptation per the spec's MT posture?
