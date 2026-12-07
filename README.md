@@ -22,8 +22,10 @@ PDFs, and four bilingual schools curricula. Wave 3 grew the catalog to
 wave then rebuilt the eight MIT OCW courses as structured course pages
 (real lecture titles in course order) and re-sourced the Borden
 Institute scrape as fully-offline per-book ZIMs, guarded by a build-time
-link audit — see `docs/pilot-runbook.md` §9–§12 and §15 for the full
-coverage report, per-source provenance, license conditions, and the
+link audit. The university wave added a Kolibri LMS (Khan Academy EN +
+ES, license-filtered) on the appliance LAN — the hub's University card
+links to it — see `docs/pilot-runbook.md` §9–§12, §15, and §16 for the
+full coverage report, per-source provenance, license conditions, and the
 considered-and-excluded list.
 
 ## Quickstart

@@ -11,6 +11,15 @@ client-facing origin). All UI copy lives in :data:`STRINGS`; the medical
 disclaimer renders in both languages on every page, and drug/label pages
 additionally carry the trained-personnel warning.
 
+The optional University destination (``university_url``) is the one
+deliberate exception to same-origin serving: the Task 5 spike rejected a
+``/learn/`` subpath proxy (Kolibri serves zip lesson content from a
+separate alternate-origin port that a single-origin proxy cannot
+capture), so Kolibri binds the appliance LAN and the hub links out — a
+card + nav entry (rendered only when enabled) and a ``/learn/`` 302 to
+Kolibri on the host the client is already talking to. The card is static
+markup with no upstream check, so a down Kolibri never breaks the hub.
+
 kiwix cross-ZIM fulltext search is queried server-side at kiwix's
 ROOT-level ``/search`` endpoint (never proxied through ``/content/``).
 Contract verified live against the shipped kiwix-tools 3.8.2 build on
@@ -38,7 +47,12 @@ from urllib.parse import quote, urlencode, urlsplit
 import httpx
 from bs4 import BeautifulSoup, NavigableString
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, Response, StreamingResponse
+from fastapi.responses import (
+    HTMLResponse,
+    RedirectResponse,
+    Response,
+    StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup, escape
@@ -364,6 +378,18 @@ STRINGS: dict[str, dict[str, str]] = {
     "nav_search": {"en": "Search", "es": "Buscar"},
     "nav_library": {"en": "Library", "es": "Biblioteca"},
     "nav_formulary": {"en": "Formulary", "es": "Formulario"},
+    "nav_university": {"en": "University", "es": "Universidad"},
+    "university_card_title": {"en": "Khan Academy", "es": "Khan Academy"},
+    "university_card_desc": {
+        "en": "Video lessons and exercises in English and Spanish — "
+        "fully offline, no internet needed.",
+        "es": "Lecciones en vídeo y ejercicios en inglés y español — "
+        "totalmente sin conexión, sin necesidad de internet.",
+    },
+    "university_card_link": {
+        "en": "Open the university",
+        "es": "Abrir la universidad",
+    },
     "library_down_heading": {
         "en": "The library server is not responding",
         "es": "El servidor de la biblioteca no responde",
@@ -852,6 +878,7 @@ def create_app(
     zim_meta: dict[str, dict] | None = None,
     curriculum_path: Path | None = None,
     kiwix_transport: httpx.AsyncBaseTransport | httpx.BaseTransport | None = None,
+    university_url: str | None = None,
 ) -> FastAPI:
     app = FastAPI(title="compendium-hub")
     db_path = Path(db_path)
@@ -860,6 +887,13 @@ def create_app(
     # /content/ URLs. kiwix_transport exists so tests can stub the
     # upstream with httpx.MockTransport (no network in tests).
     kiwix_base_url = kiwix_base_url.rstrip("/")
+    # university_url enables the University destination (Kolibri). It is
+    # the server-side upstream the appliance runs (loopback); Kolibri
+    # itself binds the appliance LAN (Task 5 spike's port fallback), so
+    # /learn/ redirects clients to its scheme+port on the REQUEST's host
+    # — clients never see the loopback origin.
+    university_url = university_url.rstrip("/") if university_url else None
+    university_parts = urlsplit(university_url) if university_url else None
     # Library links go only to ZIMs actually present; with no set provided
     # (e.g. --zims-dir not given) no kiwix links are rendered at all.
     zim_names = list(zim_names or [])
@@ -940,6 +974,7 @@ def create_app(
             "t": lambda key: STRINGS[key][lang],
             "toggle_url": topbar_toggle_url(request, lang),
             "active_section": active_section,
+            "university_enabled": university_url is not None,
             "sources": sources,
             "built_at": meta.get("built_at", "unknown"),
             "disclaimer_version": DISCLAIMER_VERSION,
@@ -1124,6 +1159,29 @@ def create_app(
             }
         )
         return templates.TemplateResponse(request, "library.html", context)
+
+    @app.get("/learn/")
+    def university_redirect(request: Request):
+        """Send the client to Kolibri on the appliance's LAN address.
+
+        Kolibri binds the guest LAN (Task 5 spike's port fallback — a
+        single-origin /learn/ proxy cannot capture its alternate-origin
+        zip-content port), so the redirect reuses the scheme+port of the
+        configured upstream on the HOST the client is already talking
+        to. Kolibri down or still importing is the client's connection
+        error on :8082 — the hub itself never calls upstream, so the
+        home page is unaffected. Disabled (no --university-url) is a
+        plain 404.
+        """
+        if university_parts is None:
+            return Response(status_code=404)
+        host = request.url.hostname or university_parts.hostname or "127.0.0.1"
+        target = "{}://{}:{}/".format(
+            university_parts.scheme or "http",
+            host,
+            university_parts.port or 8082,
+        )
+        return RedirectResponse(target, status_code=302)
 
     @app.get("/formulary", response_class=HTMLResponse)
     def formulary(request: Request, q: str = "", lang: str = "en"):

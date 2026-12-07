@@ -8,6 +8,16 @@ authority for the library itself; this spec governs how ARCA grows beyond it).
 
 ## Intent and the why
 
+**The wraparound model (user articulation, 2026-12-07):** the point of the
+university-hospital-in-a-box is the resiliency of the wraparound cycle —
+the system *produces the next generation of talent, heals the sick, and
+researches emerging ailments; the cycle continues and the system is
+self-improving.* Every pack serves one or more legs of that cycle:
+university trains, EMR/ERP deliver care and logistics, the library and
+(later) research/pathology coverage feed the loop back on itself. When a
+design choice is ambiguous, prefer the option that strengthens the cycle
+over the one that merely adds a feature.
+
 ARCA today is an offline medical library appliance. The goal it was built
 for — a complete medical system of any scale surviving extreme
 circumstances for years — needs more than a library: training delivery,

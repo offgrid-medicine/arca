@@ -12,6 +12,8 @@ the VM layout:
 Host port forwards (user-mode networking, localhost only):
     127.0.0.1:2222 -> guest 22   (ssh)
     127.0.0.1:8081 -> guest 80   (hub)
+    127.0.0.1:8082 -> guest 8082 (Kolibri university — binds the guest LAN
+                                  per the Task 5 spike's port fallback)
 
 kiwix-serve binds the guest's loopback (the hub's /content/ proxy is the
 only reading path), so there is deliberately NO 8080 forward — a slirp
@@ -107,11 +109,14 @@ def test_build_vm_pins_and_verifies_sha256():
 def test_build_vm_hostfwd_and_boot_shape():
     text = BUILD_VM.read_text(encoding="utf-8")
 
-    # Localhost-only user-mode forwards: ssh and the hub. kiwix-serve
-    # binds the guest's loopback, so no 8080 forward can work (slirp
-    # forwards to the guest's external address, which refuses).
+    # Localhost-only user-mode forwards: ssh, the hub, and Kolibri (which
+    # binds the guest LAN per the Task 5 spike's port fallback, so the
+    # slirp forward reaches it). kiwix-serve binds the guest's loopback,
+    # so no 8080 forward can work (slirp forwards to the guest's external
+    # address, which refuses).
     assert "hostfwd=tcp:127.0.0.1:2222-:22" in text
     assert "hostfwd=tcp:127.0.0.1:8081-:80" in text
+    assert "hostfwd=tcp:127.0.0.1:8082-:8082" in text
     assert "hostfwd=tcp:127.0.0.1:8080-:8080" not in text
 
     # Headless, KVM-accelerated, 2 vCPU / 4 GiB.
@@ -128,13 +133,17 @@ def test_build_vm_hostfwd_and_boot_shape():
     assert re.search(r"ssh .*-p 2222", text), "build-vm.sh must print the ssh command"
 
 
-def test_build_vm_disk_size_has_wave2_headroom():
-    # Wave 2 grows the content payload well past the wave-1 ~2.2 GiB; the
-    # overlay disk is sized 40G so re-provisions and new ZIM lanes fit.
+def test_build_vm_disk_size_has_university_headroom():
+    # The university pack (Khan EN+ES media + Kolibri storage hardlinks)
+    # left the 40G overlay without headroom; the overlay is sized 60G
+    # (qcow2 sparse, so the host pays only for bytes written).
     text = BUILD_VM.read_text(encoding="utf-8")
-    assert re.search(r'^VM_DISK_SIZE="40G"', text, re.MULTILINE), (
-        "build-vm.sh must size the VM overlay disk at 40G"
+    assert re.search(r'^VM_DISK_SIZE="60G"', text, re.MULTILINE), (
+        "build-vm.sh must size the VM overlay disk at 60G"
     )
+    # An existing smaller overlay is grown in place, never silently reused.
+    overlay = text.split("create_overlay()", 1)[1]
+    assert "qemu-img resize" in overlay
 
 
 def test_build_vm_ssh_key_and_stop_path():
@@ -587,6 +596,18 @@ def test_appliance_ships_and_serves_the_schools_curriculum():
     ), "install-in-guest.sh must install curriculum.yaml under /opt/compendium"
 
 
+def test_appliance_hub_unit_enables_the_university_destination():
+    # University pack Task 5: the appliance's hub unit opts into the
+    # University card/nav (bare --university-url = the default loopback
+    # upstream; /learn/ 302s clients to Kolibri on the appliance's LAN
+    # address per the spike's port fallback).
+    unit = HUB_UNIT.read_text(encoding="utf-8")
+    execstart = re.search(r"^ExecStart=(.*)$", unit, re.MULTILINE).group(1)
+    assert "--university-url http://127.0.0.1:8082" in execstart, (
+        "compendium-hub.service must enable the hub's University destination"
+    )
+
+
 # --- Bare-appliance variant (sources-wave3 Task 9) ---------------------------
 
 BARE_MARKER = "/etc/arca/bare"
@@ -749,3 +770,50 @@ def test_runbook_documents_the_two_distribution_shapes():
     # the §3 content smoke need a pre-sourced image (or the future
     # own-lane update wave), not just "the first apply".
     assert "never arrives via apply" in text
+
+
+def test_build_vm_preflight_checks_numfmt_and_validates_the_appliance():
+    text = BUILD_VM.read_text(encoding="utf-8")
+
+    # numfmt is used in create_overlay's size comparison; it must be in the
+    # preflight tool list, not discovered missing mid-build.
+    preflight = text.split("preflight()", 1)[1].split("\n}\n", 1)[0]
+    assert "numfmt" in preflight
+
+    # Preflight runs the pack validator against the repo's appliance.yaml +
+    # packs/ and refuses to build on refusals (port conflicts, hardware
+    # floor overruns, bare shape vs a content pack).
+    assert "compendium.packs validate appliance.yaml packs/" in preflight
+    assert "refusing to build" in preflight
+
+
+def test_build_vm_warns_loudly_when_overlay_size_is_unparseable():
+    text = BUILD_VM.read_text(encoding="utf-8")
+
+    # An empty qemu-img size parse must NOT silently reuse the overlay:
+    # fail-open (refusing would break existing workflows) but loud on
+    # stderr so an undersized disk is never reused quietly.
+    overlay = text.split("create_overlay()", 1)[1].split("\n}\n", 1)[0]
+    empty_branch = re.search(
+        r'if \[\[ -z "\$\{current\}" \]\]; then(.*?)\n\s*elif ', overlay, re.DOTALL
+    )
+    assert empty_branch, "no explicit empty-size branch in create_overlay()"
+    assert "WARNING" in empty_branch.group(1)
+    assert ">&2" in empty_branch.group(1)
+
+
+def test_smoke_test_skips_kolibri_checks_when_the_port_is_unreachable():
+    text = SMOKE_TEST.read_text(encoding="utf-8")
+
+    # A bare appliance enables the university pack flag but ships no
+    # Kolibri — the kolibri block must skip-with-note on connection
+    # refused, same posture as the borden/ocw guards, never fail.
+    assert "unreachable" in text
+    assert re.search(r"skip +kolibri checks", text)
+    # The skip is gated on a reachability probe of the Kolibri port.
+    university = text.split("University pack: Kolibri checks", 1)[1]
+    probe_at = university.index('curl -s -o /dev/null --max-time 10 "${KOLIBRI_BASE}/"')
+    strict_at = university.index("kolibri_page=")
+    assert probe_at < strict_at, (
+        "the reachability probe must guard the strict kolibri login check"
+    )

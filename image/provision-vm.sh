@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Provision the running ARCA x86 VM (built by image/build-vm.sh) into a
 # working appliance: pushes the built compendium wheel, the pilot content
-# (formulary.db + ZIMs), the sha256-verified kiwix-tools x86_64 tarball, and
+# (formulary.db + ZIMs), any content-pack payloads the pipeline emitted
+# (data/<pack>/ + the pack's image-side files, e.g. the university pack),
+# the sha256-verified kiwix-tools x86_64 tarball, and
 # the systemd units over SSH, then runs image/vm/install-in-guest.sh in the
 # guest via the arca user's passwordless sudo.
 #
@@ -154,6 +156,12 @@ remote_size() {
     guest_ssh "stat -c %s '$1' 2>/dev/null || echo 0"
 }
 
+# Directory analogue of remote_size for size-gating pack media trees
+# (empty output when the directory does not exist).
+remote_size_dir() {
+    guest_ssh "du -sb '$1' 2>/dev/null | cut -f1"
+}
+
 # A payload file counts as present if it is still staged OR a previous run
 # already installed it under /opt/compendium (the installer moves content
 # out of the staging dir, so the staged copy is gone after a successful run).
@@ -169,6 +177,64 @@ copy_if_changed() {
     fi
     log "  > ${base} (${size} bytes)"
     scp "${SCP_OPTS[@]}" "${src}" "${SSH_TARGET}:${GUEST_STAGE}/${base}"
+}
+
+# Generic content-pack hook (university pack, Task 4): a pack ships when
+# the pipeline emitted data/<pack>/ AND the repo carries the pack's
+# guest-side installer image/<pack>/install-<pack>.sh. Everything
+# pack-specific — units, import scripts, which media trees — lives in the
+# pack's own files (image/<pack>/, data/<pack>/); this function only moves
+# bytes and knows nothing about any particular pack.
+push_pack_payloads() {
+    local payload_dir pack hook rel name size
+    for payload_dir in "${CONTENT_DIR}"/*/; do
+        pack="$(basename "${payload_dir}")"
+        hook="${SCRIPT_DIR}/${pack}/install-${pack}.sh"
+        [[ -f "${hook}" ]] || continue
+        log "staging pack payload '${pack}' in guest"
+        guest_ssh "mkdir -p '${GUEST_STAGE}/${pack}/payload' '${GUEST_STAGE}/${pack}/media'"
+        # The pack's image-side files (guest installer, units, scripts)
+        # are small: always refresh so edits take effect. Convention: the
+        # pack's image dir is flat.
+        scp "${SCP_OPTS[@]}" "${SCRIPT_DIR}/${pack}/"* \
+            "${SSH_TARGET}:${GUEST_STAGE}/${pack}/"
+        # The pipeline payload (filtered channel dbs, manifests, the
+        # pinned runtime) is a few hundred MB over localhost: always
+        # refresh, like formulary.db, so a rebuilt payload never goes
+        # stale in the guest.
+        tar -C "${payload_dir}" -cf - . |
+            guest_ssh "tar -C '${GUEST_STAGE}/${pack}/payload' -xf -"
+        # Media trees are GiB: size-gated like the ZIMs — a tree the guest
+        # already holds (same byte count, staged or installed) is skipped.
+        if [[ -f "${payload_dir}/media-sources.txt" ]]; then
+            # mapfile into an array, NOT `while read < file`: every
+            # guest_ssh call in the loop body reads stdin, and with the
+            # list file redirected as the loop's stdin the first ssh
+            # swallows all remaining lines (T6 live-run finding: only
+            # the first media tree was ever pushed).
+            local rels=()
+            mapfile -t rels <"${payload_dir}/media-sources.txt"
+            local rel
+            for rel in "${rels[@]}"; do
+                [[ -n "${rel}" ]] || continue
+                name="$(basename "${rel}")"
+                if [[ ! -d "${CONTENT_DIR}/${rel}" ]]; then
+                    log "  ! ${rel}/ listed in media-sources.txt but missing on the host — skipped"
+                    continue
+                fi
+                size="$(du -sb "${CONTENT_DIR}/${rel}" | cut -f1)"
+                if [[ "$(remote_size_dir "/opt/compendium/${pack}/media/${name}")" == "${size}" ]] ||
+                    [[ "$(remote_size_dir "${GUEST_STAGE}/${pack}/media/${name}")" == "${size}" ]]; then
+                    log "  = media/${name} (already in guest, ${size} bytes)"
+                    continue
+                fi
+                log "  > media/${name} (${size} bytes)"
+                guest_ssh "mkdir -p '${GUEST_STAGE}/${pack}/media/${name}'"
+                tar -C "${CONTENT_DIR}/${rel}" -cf - . |
+                    guest_ssh "tar -C '${GUEST_STAGE}/${pack}/media/${name}' -xf -"
+            done
+        fi
+    done
 }
 
 copy_payload() {
@@ -222,6 +288,10 @@ copy_payload() {
         scp "${SCP_OPTS[@]}" "${expected_list}" \
             "${SSH_TARGET}:${GUEST_STAGE}/zims.expected"
         rm -f "${expected_list}"
+        # Content packs (university pack, Task 4): push each pack payload
+        # the pipeline emitted; the guest installer's generic hook runs
+        # the pack's own installer.
+        push_pack_payloads
     fi
     # Small files: always refresh so edits to units/installer and the
     # updater's license-gated inputs (manifest + licenses map) take effect.

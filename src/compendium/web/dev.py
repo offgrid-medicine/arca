@@ -13,6 +13,9 @@ before exec'ing uvicorn:
 - ``ARCA_KIWIX_URL`` — kiwix base URL (default ``http://localhost:8080``).
 - ``ARCA_CURRICULUM`` — path to ``curriculum.yaml`` for the schools
   learning paths.
+- ``ARCA_UNIVERSITY_URL`` — Kolibri upstream URL; enables the University
+  card/nav and the ``/learn/`` redirect, same semantics as
+  ``--university-url``.
 """
 
 import os
@@ -39,6 +42,7 @@ def _app_from_env() -> FastAPI:
         zim_names=zim_names_from_dir(Path(zims_dir)) if zims_dir else None,
         zim_meta=zim_metadata_from_dir(Path(zims_dir)) if zims_dir else None,
         curriculum_path=Path(curriculum) if curriculum else None,
+        university_url=os.environ.get("ARCA_UNIVERSITY_URL") or None,
     )
 
 

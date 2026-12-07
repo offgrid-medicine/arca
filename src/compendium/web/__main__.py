@@ -40,6 +40,18 @@ def main() -> None:
         "startup and refuses to start on an invalid curriculum.",
     )
     parser.add_argument(
+        "--university-url",
+        nargs="?",
+        const="http://127.0.0.1:8082",
+        default=None,
+        help="enable the University destination (Kolibri): a bare flag "
+        "uses the default upstream http://127.0.0.1:8082, a value "
+        "overrides it. The hub renders the University card and nav entry, "
+        "and /learn/ redirects clients to Kolibri on the appliance host "
+        "at that URL's port. Omit on appliances without the university "
+        "pack.",
+    )
+    parser.add_argument(
         "--reload",
         action="store_true",
         help="live-reload dev server: uvicorn watches the web package "
@@ -64,6 +76,8 @@ def main() -> None:
             os.environ["ARCA_ZIMS_DIR"] = str(args.zims_dir)
         if curriculum_path is not None:
             os.environ["ARCA_CURRICULUM"] = str(curriculum_path)
+        if args.university_url:
+            os.environ["ARCA_UNIVERSITY_URL"] = args.university_url
         uvicorn.run(
             "compendium.web.dev:app",
             host=args.host,
@@ -83,6 +97,7 @@ def main() -> None:
         zim_names=zim_names,
         zim_meta=zim_meta,
         curriculum_path=curriculum_path,
+        university_url=args.university_url,
     )
     uvicorn.run(app, host=args.host, port=args.port)
 

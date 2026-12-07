@@ -11,7 +11,11 @@ Group=compendium
 # reading path (kiwix-serve binds localhost), so the base URL is the
 # server-side loopback target, identical on Pi and VM. Client-facing links
 # are same-origin /content/ URLs; no per-site host override is needed.
-ExecStart=/opt/compendium/venv/bin/python -m compendium.web --db /opt/compendium/formulary.db --port 80 --host 0.0.0.0 --kiwix-base-url http://127.0.0.1:8080 --zims-dir /opt/compendium/zims --curriculum /opt/compendium/curriculum.yaml
+# --university-url enables the University card/nav (university pack); its
+# loopback value is the upstream Kolibri runs at — /learn/ redirects
+# clients to that port on the appliance's LAN address, where Kolibri
+# binds (kolibri.service).
+ExecStart=/opt/compendium/venv/bin/python -m compendium.web --db /opt/compendium/formulary.db --port 80 --host 0.0.0.0 --kiwix-base-url http://127.0.0.1:8080 --zims-dir /opt/compendium/zims --curriculum /opt/compendium/curriculum.yaml --university-url http://127.0.0.1:8082
 Restart=on-failure
 # Bind port 80 without running as root.
 AmbientCapabilities=CAP_NET_BIND_SERVICE

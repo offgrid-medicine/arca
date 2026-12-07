@@ -18,7 +18,17 @@ FETCH_METHODS = {"http", "zim-download"}
 
 UPDATE_POLICIES = {"track", "pinned"}
 
-PAYLOADS = {"pdf", "zim", "api", "xml", "html", "ocw-zip", "video", "borden-books"}
+PAYLOADS = {
+    "pdf",
+    "zim",
+    "api",
+    "xml",
+    "html",
+    "ocw-zip",
+    "video",
+    "borden-books",
+    "tool",
+}
 
 # Hub-UX wave (Task 1): the content-type vocabulary the hub's library
 # facets and search grouping key on; emitted into zims.json as `type`.
@@ -91,7 +101,10 @@ class Source:
     # ruling W2-R11: store now, serve later), "borden-books" (a pinned
     # Kiwix zimit ZIM of medcoe.army.mil staged as a build INPUT — never
     # shipped, never cataloged — whose book pages are re-packaged into
-    # one ZIM per book, the Borden lane, content-quality Task 4), or
+    # one ZIM per book, the Borden lane, content-quality Task 4),
+    # "tool" (a pinned appliance runtime binary — the Kolibri pex — staged
+    # by the university stage as an appliance INPUT: never a ZIM, never in
+    # zims.json; university pack, Task 4), or
     # "api" (a
     # bespoke lane: REST/SPARQL APIs, web pages — anything the generic
     # pdf/zim/xml/html/ocw-zip staging does not consume).
@@ -276,6 +289,8 @@ def _parse_source(entry: object, allowed: set[str]) -> Source:
         raise fail("'payload: video' requires 'fetch_method: http'")
     if payload == "borden-books" and fetch_method != "zim-download":
         raise fail("'payload: borden-books' requires 'fetch_method: zim-download'")
+    if payload == "tool" and fetch_method != "http":
+        raise fail("'payload: tool' requires 'fetch_method: http'")
     link_regex = entry.get("link_regex")
     if link_regex is not None and not isinstance(link_regex, str):
         raise fail("'link_regex' must be a string or null")

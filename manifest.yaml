@@ -494,6 +494,11 @@ sources:
     fetch_method: http
     payload: api
     expected_sha256: null
+    # Channel-db integrity pin (T6 first live fetch, 2026-12-07): the
+    # lane's single input — the khan stage fetches it as this source's
+    # first entry, so the pin is verified on download AND on cache reuse.
+    sha256:
+      c9d7f950ab6b5a1199e3d6c10d7f0103.sqlite3: 42e79466478baeade33e1b816db859bc89601b384a3621bbe7cc81952ad89c21
     redistributable: true
     update_policy: pinned
     license_note: >-
@@ -579,6 +584,162 @@ sources:
       www.khanacademy.org". Content consumed from the official Kolibri
       Studio channel c9d7f950ab6b5a1199e3d6c10d7f0103 (v5, published
       2026-01-23). Accessed 2026-12-06.
+
+  # --- University pack, Task 3: Khan Academy (Español) channel lane ---
+  # payload: api — the ES twin of the wave-3 khan lane above: the
+  # pipeline's khan-es stage downloads the official Kolibri Studio ES
+  # channel database once through the fetch cache (unpinned at first
+  # fetch — digest logged for backfill, same discipline as the EN lane),
+  # keeps ONLY nodes whose denormalized license_name is exactly
+  # "CC BY-NC-SA" (THE compliance filter — partner "Special Permissions"
+  # content, including ALL exercises, is dropped), renders offline lesson
+  # pages into one khan_academy_es_<topic>_<YYYY-MM>.zim per topic, and
+  # stages verified video/subtitle files under data/media/khan-es/
+  # capped at KHAN_ES_BUDGET_BYTES (8 GiB). Topic selectors (source name
+  # -> channel topic_path prefix) live in pipeline.KHAN_ES_TOPIC_SELECTORS,
+  # verified present in the live ES channel v14 database 2026-12-06, in
+  # priority order: Biología, Aritmética, Preálgebra, Álgebra I.
+  - name: khan-es-biology
+    content_type: course
+    title: Khan Academy (ES) — Biología
+    license: cc-by-nc-sa-4.0
+    url: https://es.khanacademy.org/science/biology-lessons
+    languages: [es]
+    tiers: [1, 2]
+    fetch_method: http
+    payload: api
+    expected_sha256: null
+    # Channel-db integrity pin (T6 first live fetch, 2026-12-07): the
+    # lane's single input — the khan-es stage fetches it as this source's
+    # first entry, so the pin is verified on download AND on cache reuse.
+    sha256:
+      c1f2b7e6ac9f56a2bb44fa7a48b66dce.sqlite3: deceba693f365b5e6e8ab433c8b99e14f08e3266f717571d55f1bda7b58885a2
+    redistributable: true
+    update_policy: pinned
+    license_note: >-
+      Khan Academy ToS (2026-01-30), section 8.3.2: items not otherwise
+      identified are "Creative Commons Attribution-NonCommercial-
+      ShareAlike 4.0"; section 8.3 default forbids redistribution, so the
+      lane filters to nodes whose channel license_name is exactly
+      "CC BY-NC-SA" (partner/"Special Permissions" content — including
+      ALL exercises — excluded; ruling W3-R4). Mandatory notice shipped
+      on every page: "All Khan Academy content is available for free at
+      www.khanacademy.org". Content consumed from the official Kolibri
+      Studio channel c1f2b7e6ac9f56a2bb44fa7a48b66dce ("Khan Academy
+      (Español)", v14; license census 2026-12-06: 16,055 CC BY-NC-SA,
+      7,933 Special Permissions, 7 CC BY-NC-ND, 6,074 topic nodes).
+      Accessed 2026-12-06.
+
+  - name: khan-es-arithmetic
+    content_type: course
+    title: Khan Academy (ES) — Aritmética
+    license: cc-by-nc-sa-4.0
+    url: https://es.khanacademy.org/math/arithmetic
+    languages: [es]
+    tiers: [1, 2]
+    fetch_method: http
+    payload: api
+    expected_sha256: null
+    redistributable: true
+    update_policy: pinned
+    license_note: >-
+      Khan Academy ToS (2026-01-30), section 8.3.2: items not otherwise
+      identified are "Creative Commons Attribution-NonCommercial-
+      ShareAlike 4.0"; section 8.3 default forbids redistribution, so the
+      lane filters to nodes whose channel license_name is exactly
+      "CC BY-NC-SA" (partner/"Special Permissions" content — including
+      ALL exercises — excluded; ruling W3-R4). Mandatory notice shipped
+      on every page: "All Khan Academy content is available for free at
+      www.khanacademy.org". Content consumed from the official Kolibri
+      Studio channel c1f2b7e6ac9f56a2bb44fa7a48b66dce ("Khan Academy
+      (Español)", v14; license census 2026-12-06: 16,055 CC BY-NC-SA,
+      7,933 Special Permissions, 7 CC BY-NC-ND, 6,074 topic nodes).
+      Accessed 2026-12-06.
+
+  - name: khan-es-pre-algebra
+    content_type: course
+    title: Khan Academy (ES) — Preálgebra
+    license: cc-by-nc-sa-4.0
+    url: https://es.khanacademy.org/math/pre-algebra
+    languages: [es]
+    tiers: [1, 2]
+    fetch_method: http
+    payload: api
+    expected_sha256: null
+    redistributable: true
+    update_policy: pinned
+    license_note: >-
+      Khan Academy ToS (2026-01-30), section 8.3.2: items not otherwise
+      identified are "Creative Commons Attribution-NonCommercial-
+      ShareAlike 4.0"; section 8.3 default forbids redistribution, so the
+      lane filters to nodes whose channel license_name is exactly
+      "CC BY-NC-SA" (partner/"Special Permissions" content — including
+      ALL exercises — excluded; ruling W3-R4). Mandatory notice shipped
+      on every page: "All Khan Academy content is available for free at
+      www.khanacademy.org". Content consumed from the official Kolibri
+      Studio channel c1f2b7e6ac9f56a2bb44fa7a48b66dce ("Khan Academy
+      (Español)", v14; license census 2026-12-06: 16,055 CC BY-NC-SA,
+      7,933 Special Permissions, 7 CC BY-NC-ND, 6,074 topic nodes).
+      Accessed 2026-12-06.
+
+  - name: khan-es-algebra-1
+    content_type: course
+    title: Khan Academy (ES) — Álgebra I
+    license: cc-by-nc-sa-4.0
+    url: https://es.khanacademy.org/math/algebra
+    languages: [es]
+    tiers: [1, 2]
+    fetch_method: http
+    payload: api
+    expected_sha256: null
+    redistributable: true
+    update_policy: pinned
+    license_note: >-
+      Khan Academy ToS (2026-01-30), section 8.3.2: items not otherwise
+      identified are "Creative Commons Attribution-NonCommercial-
+      ShareAlike 4.0"; section 8.3 default forbids redistribution, so the
+      lane filters to nodes whose channel license_name is exactly
+      "CC BY-NC-SA" (partner/"Special Permissions" content — including
+      ALL exercises — excluded; ruling W3-R4). Mandatory notice shipped
+      on every page: "All Khan Academy content is available for free at
+      www.khanacademy.org". Content consumed from the official Kolibri
+      Studio channel c1f2b7e6ac9f56a2bb44fa7a48b66dce ("Khan Academy
+      (Español)", v14; license census 2026-12-06: 16,055 CC BY-NC-SA,
+      7,933 Special Permissions, 7 CC BY-NC-ND, 6,074 topic nodes).
+      Accessed 2026-12-06.
+
+  # --- University pack, Task 4: pinned Kolibri runtime (payload: tool) ---
+  # payload: tool — an appliance INPUT, not content: the pinned Kolibri
+  # 0.19.5 pex the appliance's kolibri.service runs. The university stage
+  # fetches it once through the pipeline cache into data/university/ and
+  # provisioning pushes it to the guest; it is never a ZIM and never
+  # enters zims.json (same posture as the borden build input). The sha256
+  # pin is backfilled into a `sha256:` map at the first live fetch
+  # (Task 6), same discipline as the channel databases.
+  - name: university-kolibri
+    content_type: reference
+    title: Kolibri Learning Platform 0.19.5 (pinned runtime)
+    payload: tool
+    license: mit
+    url: https://github.com/learningequality/kolibri/releases/download/v0.19.5/kolibri-0.19.5.pex
+    languages: [en]
+    tiers: [1, 2]
+    fetch_method: http
+    expected_sha256: null
+    # Runtime integrity pin (T6 first live fetch, 2026-12-07): verified
+    # by the pipeline on download AND on cache reuse; the guest re-verifies
+    # the pushed pex against the same digest (KOLIBRI_PEX_SHA256 in
+    # image/university/install-university.sh) before anything runs it.
+    sha256:
+      kolibri-0.19.5.pex: 96b23180f33efeda60053960e31b254acf4fe90c4275ab944b18167fe3568d46
+    redistributable: true
+    update_policy: pinned
+    license_note: >-
+      Kolibri is free/open-source software under the MIT license
+      (github.com/learningequality/kolibri, LICENSE file, verified
+      2026-12-06); MIT permits redistribution. The pinned v0.19.5 pex
+      release artifact (105.4 MB) is fetched once through the fetch
+      cache; sha256 pinned 2026-12-07 at first live fetch (Task 6).
 
   # --- Wave 2, Task 2: Kiwix catalog wave (ready-made ZIM downloads) ---
   # Every entry here is a ready-made ZIM from download.kiwix.org (the

@@ -1,0 +1,34 @@
+[Unit]
+Description=Kolibri learning platform (university pack) — LAN :8082; the hub's University card (/learn/) redirects clients here
+# Requires (not Wants): a failed first-boot import must NOT start Kolibri
+# against an empty KOLIBRI_HOME — its first-run setup wizard would be
+# reachable by any LAN client and the first comer would claim superuser.
+# The designed failure posture is: import failed -> kolibri down -> the
+# hub's university link (/learn/ 302s to :8082) hits a client-side
+# connection refusal; the rest of the library is unaffected.
+Requires=arca-university-import.service
+After=network.target arca-university-import.service
+
+[Service]
+Type=simple
+User=kolibri
+Group=kolibri
+Environment=KOLIBRI_HOME=/var/lib/kolibri
+# UP-R1 resolved by the Task 5 spike (the spec's port fallback): the
+# /learn/ subpath proxy was rejected — Kolibri serves zip lesson content
+# from a separate alternate-origin port (kolibri start --zip-port /
+# ZIP_CONTENT_PORT) that a single-origin proxy cannot capture — so
+# Kolibri binds the guest LAN and the hub links out instead.
+# T6 live verification: 0.19.5's `kolibri start` has NO --host flag —
+# the bind address is the LISTEN_ADDRESS option (default 0.0.0.0),
+# pinned here via its environment override.
+Environment=KOLIBRI_LISTEN_ADDRESS=0.0.0.0
+# Port from packs/university/pack.yaml (kolibri: 8082). --foreground:
+# `kolibri start` daemonizes by default, which would defeat Type=simple
+# (the main process must stay in the foreground).
+ExecStart=/usr/bin/python3 /opt/compendium/university/kolibri-0.19.5.pex start --foreground --port 8082
+Restart=on-failure
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

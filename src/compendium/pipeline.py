@@ -25,7 +25,18 @@ runs the whole content build in stage order:
     official Kolibri Studio channel database; ONLY nodes licensed exactly
     CC BY-NC-SA survive the compliance filter, kept lessons render into
     ``khan_academy_en_all_<edition>.zim``, and their media stage under
-    ``media/khan/`` capped at an 8 GiB budget) -> media stage
+    ``media/khan/`` capped at an 8 GiB budget) -> khan-es stage
+    (university pack, Task 3: the manifest's ``khan-es-*`` entries, same
+    compliance filter against the official Khan Academy (Español) channel
+    database; each topic's kept lessons render into their own
+    ``khan_academy_es_<topic-slug>_<edition>.zim`` and their media stage
+    under ``media/khan-es/`` capped at its own 8 GiB budget) -> university
+    stage (university pack, Task 4: the appliance's Kolibri payload —
+    license-filtered, integrity-verified channel dbs re-emitted from the
+    khan lanes' cached Studio databases, per-language needed-checksum
+    lists, the pinned Kolibri runtime (the manifest's
+    ``university-kolibri`` source, payload ``tool`` — an appliance input,
+    never cataloged), and the guest import manifest) -> media stage
     (every ``payload: video`` source's lecture-video collection is staged
     under ``media/<course-slug>/`` with per-file pins and a 20 GB budget —
     NO ZIM is built and zims.json is untouched: store now, serve later,
@@ -104,6 +115,34 @@ KHAN_TOPIC_SELECTORS = {
     "khan-arithmetic": "Math/Arithmetic",
     "khan-pre-algebra": "Math/Pre-algebra",
     "khan-algebra-1": "Math/Algebra 1",
+}
+
+# Khan Academy (Español) lane (university pack, Task 3): the ES twin of
+# the EN lane — same compliance filter (only license_name exactly
+# "CC BY-NC-SA" survives), same 8 GiB media budget, but one ZIM per
+# topic. Channel verified against the live ES database 2026-12-06:
+# "Khan Academy (Español)", v14; license census 16,055 CC BY-NC-SA /
+# 7,933 Special Permissions / 7 CC BY-NC-ND / 6,074 topics (NULL).
+KHAN_ES_CHANNEL_ID = "c1f2b7e6ac9f56a2bb44fa7a48b66dce"
+KHAN_ES_CHANNEL_DB_URL = (
+    f"https://studio.learningequality.org/content/databases/{KHAN_ES_CHANNEL_ID}.sqlite3"
+)
+KHAN_ES_BUDGET_BYTES = 8 * 1024**3
+
+# University pack (Task 4): the pinned Kolibri runtime filename staged
+# into data/university/ (the manifest's `university-kolibri` source,
+# payload: tool — an appliance INPUT, never cataloged).
+UNIVERSITY_PEX_NAME = "kolibri-0.19.5.pex"
+
+# Manifest source name -> ES channel topic_path prefix selector, verified
+# present in the live ES channel v14 database 2026-12-06 (note the
+# capital I in "Álgebra I"). The stage walks the khan-es-* sources in
+# MANIFEST order, which is the media download priority.
+KHAN_ES_TOPIC_SELECTORS = {
+    "khan-es-biology": "Ciencia/Lecciones de biología",
+    "khan-es-arithmetic": "Matemáticas/Aritmética",
+    "khan-es-pre-algebra": "Matemáticas/Preálgebra",
+    "khan-es-algebra-1": "Matemáticas/Álgebra I",
 }
 
 # Human titles for pipeline-built ZIMs and the zims.json catalog; a
@@ -894,22 +933,133 @@ def _stage_khan(
 ) -> tuple[dict | None, list[dict]]:
     """Khan Academy lane (wave 3, Task 4, ruling W3-R4): one ZIM + media.
 
-    The manifest's ``khan-*`` entries (payload ``api`` — a bespoke lane
+    The EN wrapper over :func:`_stage_khan_lane`: the manifest's
+    ``khan-*`` entries select topic subtrees of the official Kolibri
+    Studio channel database (:data:`KHAN_TOPIC_SELECTORS`, channel
+    :data:`KHAN_CHANNEL_ID`); every kept lesson renders into the single
+    ``khan_academy_en_all_<edition>.zim`` and media stages under
+    ``media_root/khan/`` capped at ``budget_bytes`` (default
+    :data:`KHAN_BUDGET_BYTES` = 8 GiB). Returns ``(zim_record,
+    media_records)`` — the pre-generalization contract, unchanged.
+    """
+    zim_records, media_records = _stage_khan_lane(
+        sources,
+        stage="khan",
+        channel_id=KHAN_CHANNEL_ID,
+        channel_db_url=KHAN_CHANNEL_DB_URL,
+        channel_label="Khan Academy English - US curriculum",
+        selectors=KHAN_TOPIC_SELECTORS,
+        source_prefix="khan-",
+        media_subdir="khan",
+        zim_prefix="khan_academy_en",
+        lane_title="Khan Academy",
+        source_label="khan-academy",
+        per_topic=False,
+        cache_root=cache_root,
+        media_root=media_root,
+        zims_dir=zims_dir,
+        licenses_path=licenses_path,
+        skip_fetch=skip_fetch,
+        skip_zim=skip_zim,
+        transport=transport,
+        budget_bytes=budget_bytes if budget_bytes is not None else KHAN_BUDGET_BYTES,
+    )
+    return (zim_records[0] if zim_records else None), media_records
+
+
+def _stage_khan_es(
+    sources,
+    *,
+    cache_root: Path,
+    media_root: Path,
+    zims_dir: Path,
+    licenses_path,
+    skip_fetch: bool,
+    skip_zim: bool,
+    transport=None,
+    budget_bytes: int | None = None,
+) -> tuple[list[dict], list[dict]]:
+    """Khan Academy (Español) lane (university pack, Task 3): ZIMs + media.
+
+    The ES wrapper over :func:`_stage_khan_lane`: the manifest's
+    ``khan-es-*`` entries select topic subtrees of the official ES
+    Kolibri Studio channel database (:data:`KHAN_ES_TOPIC_SELECTORS`,
+    channel :data:`KHAN_ES_CHANNEL_ID`); each topic's kept lessons build
+    their own ``khan_academy_es_<topic-slug>_<edition>.zim`` and media
+    stages under ``media_root/khan-es/`` capped at ``budget_bytes``
+    (default :data:`KHAN_ES_BUDGET_BYTES` = 8 GiB). Returns
+    ``(zim_records, media_records)``.
+    """
+    return _stage_khan_lane(
+        sources,
+        stage="khan-es",
+        channel_id=KHAN_ES_CHANNEL_ID,
+        channel_db_url=KHAN_ES_CHANNEL_DB_URL,
+        channel_label="Khan Academy Español",
+        selectors=KHAN_ES_TOPIC_SELECTORS,
+        source_prefix="khan-es-",
+        media_subdir="khan-es",
+        zim_prefix="khan_academy_es",
+        lane_title="Khan Academy (Español)",
+        source_label="khan-academy-es",
+        per_topic=True,
+        cache_root=cache_root,
+        media_root=media_root,
+        zims_dir=zims_dir,
+        licenses_path=licenses_path,
+        skip_fetch=skip_fetch,
+        skip_zim=skip_zim,
+        transport=transport,
+        budget_bytes=budget_bytes if budget_bytes is not None else KHAN_ES_BUDGET_BYTES,
+    )
+
+
+def _stage_khan_lane(
+    sources,
+    *,
+    stage: str,
+    channel_id: str,
+    channel_db_url: str,
+    channel_label: str,
+    selectors: dict[str, str],
+    source_prefix: str,
+    media_subdir: str,
+    zim_prefix: str,
+    lane_title: str,
+    source_label: str,
+    per_topic: bool,
+    cache_root: Path,
+    media_root: Path,
+    zims_dir: Path,
+    licenses_path,
+    skip_fetch: bool,
+    skip_zim: bool,
+    transport=None,
+    budget_bytes: int,
+) -> tuple[list[dict], list[dict]]:
+    """Khan Academy channel lane (ruling W3-R4): ZIM(s) + staged media.
+
+    The manifest's lane sources (payload ``api`` — a bespoke lane
     the zims stage's generic dispatch does not consume) select topic
-    subtrees of the official Kolibri Studio channel database
-    (:data:`KHAN_TOPIC_SELECTORS`, fetched through the pipeline cache).
+    subtrees of the lane's official Kolibri Studio channel database
+    (``selectors``, fetched through the pipeline cache).
     THE compliance mechanism is :func:`compendium.khan.filter_redistributable`:
     only nodes whose channel ``license_name`` is exactly ``CC BY-NC-SA``
     are kept — partner "Special Permissions" content (ALL exercises) and
     no-derivatives nodes are dropped BEFORE any render or staging, and
-    the kept/dropped counts are logged. Kept lessons render to offline
-    pages (mandatory Khan notice verbatim on every page) and build into
-    ``khan_academy_en_all_<edition>.zim`` (date-stem convention);
+    the kept/dropped counts are logged. A selector matching zero nodes is
+    a loud :class:`StageError` naming the selector (Review Focus 2) —
+    never a silently empty ZIM. Kept lessons render to offline
+    pages (mandatory Khan notice verbatim on every page); with
+    ``per_topic=False`` they build into one
+    ``<zim_prefix>_all_<edition>.zim``, with ``per_topic=True`` each
+    topic builds its own ``<zim_prefix>_<topic-slug>_<edition>.zim``
+    (date-stem convention);
     kept nodes' media files (verified against their md5 storage
     checksums by :func:`compendium.khan.download_files`) stage under
-    ``media_root/khan/`` in manifest topic priority order, stopping
-    cleanly when the next node would push the staged total past
-    ``budget_bytes`` (default :data:`KHAN_BUDGET_BYTES` = 8 GiB) — the
+    ``media_root/<media_subdir>/`` in manifest topic priority order,
+    stopping cleanly when the next node would push the staged total past
+    ``budget_bytes`` — the
     cutoff is logged and the cap is never exceeded. The budget caps
     MEDIA only: every kept lesson page renders regardless.
 
@@ -917,8 +1067,8 @@ def _stage_khan(
     database must already sit in the pipeline cache and every selected
     media file must already be staged (a miss surfaces as a loud
     :class:`compendium.khan.KhanError` from the offline transport).
-    ``--skip-zim`` skips the lane entirely. Returns ``(zim_record,
-    media_records)``: the ZIM record has the same shape as the other
+    ``--skip-zim`` skips the lane entirely. Returns ``(zim_records,
+    media_records)``: each ZIM record has the same shape as the other
     lanes' (so zims.json and the bundle manifest pick it up unchanged);
     the single media record has the media stage's shape (``status:
     "staged"``, FetchResult files) so the bundle manifest covers the
@@ -933,27 +1083,25 @@ def _stage_khan(
     )
     from compendium.zim import build_html_zim
 
-    if budget_bytes is None:
-        budget_bytes = KHAN_BUDGET_BYTES
     khan_sources = [
         source
         for source in sources
-        if source.name in KHAN_TOPIC_SELECTORS and not source.placeholder
+        if source.name in selectors and not source.placeholder
     ]
     if not khan_sources:
-        _log("khan", "no active khan-* sources in the manifest; skipped")
-        return None, []
+        _log(stage, f"no active {source_prefix}* sources in the manifest; skipped")
+        return [], []
     if skip_zim:
-        _log("khan", "ZIM build + media staging skipped (--skip-zim)")
-        return None, []
+        _log(stage, "ZIM build + media staging skipped (--skip-zim)")
+        return [], []
 
     # The channel database is the lane's single input; it downloads
     # through the pipeline cache like any other fetched artifact.
-    db_name = f"{KHAN_CHANNEL_ID}.sqlite3"
-    khan_cache = cache_root / "khan"
+    db_name = f"{channel_id}.sqlite3"
+    khan_cache = cache_root / media_subdir
     if skip_fetch and not (khan_cache / db_name).is_file():
         raise StageError(
-            "khan",
+            stage,
             f"--skip-fetch but cached channel database missing: "
             f"{khan_cache / db_name}; run once without --skip-fetch",
         )
@@ -961,14 +1109,14 @@ def _stage_khan(
         dataclasses.replace(
             khan_sources[0],
             name=db_name,
-            url=KHAN_CHANNEL_DB_URL,
-            urls=[KHAN_CHANNEL_DB_URL],
+            url=channel_db_url,
+            urls=[channel_db_url],
         ),
         khan_cache,
         transport=transport,
     )
     _log(
-        "khan",
+        stage,
         f"channel db sha256:{db_result.sha256[:12]} "
         f"provenance:{'cached' if db_result.from_cache else db_result.served_url} "
         f"({_human(db_result.bytes)})",
@@ -978,9 +1126,17 @@ def _stage_khan(
     # Topic subtrees in manifest (priority) order; the license filter
     # runs BEFORE any render or staging (the compliance gate).
     kept = []
+    kept_by_source = []
     for source in khan_sources:
-        selector = KHAN_TOPIC_SELECTORS[source.name]
+        selector = selectors[source.name]
         subtree = select_topics(nodes, [selector])
+        if not subtree:
+            raise StageError(
+                stage,
+                f"{source.name}: topic selector {selector!r} matched zero "
+                f"nodes in channel {channel_id} — the channel layout "
+                "changed; re-verify the selector before shipping",
+            )
         seen_checksums = set()
         subtree_bytes = 0
         for node in subtree:
@@ -990,13 +1146,14 @@ def _stage_khan(
                     subtree_bytes += file.size
         topic_kept, dropped = filter_redistributable(subtree)
         _log(
-            "khan",
+            stage,
             f"{source.name}: topic {selector!r} — {len(subtree)} nodes, "
             f"{_human(subtree_bytes)} distinct files; kept {len(topic_kept)} "
             f"CC BY-NC-SA, dropped {dropped} (partner/Special Permissions "
             "never rendered or staged)",
         )
         kept.extend(topic_kept)
+        kept_by_source.append((source, topic_kept))
 
     # Media budget: stage kept nodes' files whole-node in topic priority
     # order; stop cleanly before the node that would exceed the cap.
@@ -1011,7 +1168,7 @@ def _stage_khan(
         if planned + new_bytes > budget_bytes:
             cutoff = True
             _log(
-                "khan",
+                stage,
                 f"budget cutoff: {_human(planned)} of {_human(budget_bytes)} "
                 f"planned; stopping before node {node.node_id} "
                 f"({node.title!r}) — lower-priority media not staged",
@@ -1022,7 +1179,11 @@ def _stage_khan(
         download_nodes.append(node)
 
     staged_paths = download_files(
-        download_nodes, KHAN_STORAGE_BASE_URL, media_root, transport=transport
+        download_nodes,
+        KHAN_STORAGE_BASE_URL,
+        media_root,
+        transport=transport,
+        media_subdir=media_subdir,
     )
     staged_results = []
     staged_bytes = 0
@@ -1045,14 +1206,15 @@ def _stage_khan(
         )
     if staged_bytes > budget_bytes:
         raise StageError(
-            "khan",
+            stage,
             f"staged media total {_human(staged_bytes)} exceeds the "
             f"{_human(budget_bytes)} budget (channel db sizes understated "
             "the downloads)",
         )
     _log(
-        "khan",
-        f"staged {len(staged_results)} media files -> {media_root / 'khan'} "
+        stage,
+        f"staged {len(staged_results)} media files -> "
+        f"{media_root / media_subdir} "
         f"({_human(staged_bytes)} of {_human(budget_bytes)} budget"
         f"{'; cutoff hit' if cutoff else ''})",
     )
@@ -1060,17 +1222,17 @@ def _stage_khan(
     license_name = _license_name(khan_sources[0], license_map)
     tiers = sorted({tier for source in khan_sources for tier in source.tiers})
     media_record = {
-        "source": "khan-academy",
-        "slug": "khan",
+        "source": source_label,
+        "slug": media_subdir,
         "status": "staged",
         "files": staged_results,
         "bytes": staged_bytes,
         "detail": (
-            f"Kolibri Studio channel {KHAN_CHANNEL_ID} (Khan Academy "
-            "English - US curriculum)" + ("; media budget cutoff hit" if cutoff else "")
+            f"Kolibri Studio channel {channel_id} ({channel_label})"
+            + ("; media budget cutoff hit" if cutoff else "")
         ),
         # zims.json (schema v3) catalog fields for the media/<slug> entry.
-        "title": "Khan Academy",
+        "title": lane_title,
         "lang": khan_sources[0].languages[0],
         "tiers": tiers,
         "license_name": license_name,
@@ -1083,37 +1245,265 @@ def _stage_khan(
     fetch_date = (
         datetime.fromtimestamp(db_result.path.stat().st_mtime, UTC).date().isoformat()
     )
-    pages = render_lessons(kept, fetch_date=fetch_date, media_dir=media_root)
-    out_path = build_html_zim(
-        name=f"khan_academy_en_all_{ZIM_EDITION}",
-        title="Khan Academy",
-        lang=khan_sources[0].languages[0],
-        pages=pages,
-        attribution=(
-            "All Khan Academy content is available for free at "
-            f"www.khanacademy.org. {_zim_attribution(khan_sources[0], license_map)}"
-        ),
-        license_name=license_name,
-        out_dir=zims_dir,
-        creator="Khan Academy",
+
+    def build_zim(name, title, pages, record_source, record_tiers, lang):
+        out_path = build_html_zim(
+            name=name,
+            title=title,
+            lang=lang,
+            pages=pages,
+            attribution=(
+                "All Khan Academy content is available for free at "
+                f"www.khanacademy.org. "
+                f"{_zim_attribution(khan_sources[0], license_map)}"
+            ),
+            license_name=license_name,
+            out_dir=zims_dir,
+            creator="Khan Academy",
+        )
+        _log(
+            stage,
+            f"built {out_path.name} ({len(pages)} pages, "
+            f"{_human(out_path.stat().st_size)})",
+        )
+        return {
+            "path": out_path,
+            "source": record_source,
+            "title": title,
+            "tiers": record_tiers,
+            "license_name": license_name,
+            "type": khan_sources[0].content_type,
+            "sha256": _sha256_file(out_path),
+            "lang": lang,
+            "inputs": [db_result],
+        }
+
+    if per_topic:
+        # One ZIM per topic source (university pack, Task 3): the topic
+        # slug is the source name minus its lane prefix
+        # (khan-es-pre-algebra -> khan_academy_es_pre_algebra_<edition>).
+        zim_records = []
+        for source, topic_kept in kept_by_source:
+            pages = render_lessons(
+                topic_kept,
+                fetch_date=fetch_date,
+                media_dir=media_root,
+                media_subdir=media_subdir,
+            )
+            topic_slug = source.name.removeprefix(source_prefix).replace("-", "_")
+            zim_records.append(
+                build_zim(
+                    f"{zim_prefix}_{topic_slug}_{ZIM_EDITION}",
+                    source_title(source),
+                    pages,
+                    source.name,
+                    source.tiers,
+                    source.languages[0],
+                )
+            )
+        return zim_records, [media_record]
+
+    pages = render_lessons(
+        kept,
+        fetch_date=fetch_date,
+        media_dir=media_root,
+        media_subdir=media_subdir,
+    )
+    zim_record = build_zim(
+        f"{zim_prefix}_all_{ZIM_EDITION}",
+        lane_title,
+        pages,
+        source_label,
+        tiers,
+        khan_sources[0].languages[0],
+    )
+    return [zim_record], [media_record]
+
+
+def _stage_university(
+    sources,
+    *,
+    cache_root: Path,
+    content_dir: Path,
+    skip_fetch: bool,
+    skip_zim: bool,
+    transport=None,
+) -> list[dict]:
+    """University pack stage (Task 4): the appliance's Kolibri payload.
+
+    Emits ``data/university/`` for provisioning to push:
+
+    - ``channels/<channel_id>.sqlite3`` — one license-filtered,
+      integrity-verified channel db per khan lane, emitted by
+      :func:`compendium.channel_emit.emit_filtered_channel` from the SAME
+      cached Studio database the khan lanes used (never re-downloaded)
+      and the SAME selectors the lanes used (:data:`KHAN_TOPIC_SELECTORS`
+      / :data:`KHAN_ES_TOPIC_SELECTORS` — the single source of truth),
+      one channel per lane with active khan sources. The selector values,
+      not pack.yaml's public topic names, drive the emit. A missing
+      cached db is a loud :class:`StageError` (the khan lanes populate
+      the cache earlier in the run).
+    - ``needed-<lang>.txt`` — the filtered channel's remaining checksums,
+      sorted, one per line (the guest hardlinks exactly these files).
+    - ``kolibri-0.19.5.pex`` — the pinned runtime (the manifest's
+      ``university-kolibri`` source, payload ``tool``), fetched once
+      through the pipeline cache; the sha256 pin is backfilled into the
+      manifest at first live fetch (Task 6), same discipline as the
+      channel dbs. ``--skip-fetch`` without a staged pex fails loudly.
+    - ``import-manifest.tsv`` + ``media-sources.txt`` — the guest-side
+      import plan (:mod:`compendium.university`). Needed files the khan
+      lanes never staged (budget cutoffs, stale-checksum 404s) are
+      logged and omitted — the import proceeds without them, the same
+      posture as the khan lane's 404 skips.
+
+    Without an active ``university-kolibri`` source the stage is inert.
+    ``--skip-zim`` skips the whole stage (its inputs are the khan lanes'
+    caches, which skip too). Nothing here touches zims.json — the tool
+    payload and the channel dbs are appliance INPUTS, like the borden
+    build input. Returns one record per emitted artifact: ``path``,
+    ``provenance``, and ``sha256`` where already computed.
+    """
+    from compendium.channel_emit import emit_filtered_channel
+    from compendium.university import build_import_plan, write_import_script
+
+    tool = next(
+        (s for s in sources if s.name == "university-kolibri" and not s.placeholder),
+        None,
+    )
+    if tool is None:
+        _log(
+            "university",
+            "no active 'university-kolibri' source in the manifest; skipped",
+        )
+        return []
+    if skip_zim:
+        _log("university", "channel emit + runtime staging skipped (--skip-zim)")
+        return []
+
+    content_dir = Path(content_dir)
+    university_dir = content_dir / "university"
+    channels_dir = university_dir / "channels"
+    channels_dir.mkdir(parents=True, exist_ok=True)
+
+    artifacts = []
+    media_dirs = {}
+    lanes = (
+        ("en", KHAN_CHANNEL_ID, KHAN_TOPIC_SELECTORS, "khan"),
+        ("es", KHAN_ES_CHANNEL_ID, KHAN_ES_TOPIC_SELECTORS, "khan-es"),
+    )
+    for lang, channel_id, selectors, media_subdir in lanes:
+        # The same selectors the khan lane used: the selector of every
+        # active lane source, in manifest (priority) order.
+        lane_selectors = [
+            selectors[source.name]
+            for source in sources
+            if source.name in selectors and not source.placeholder
+        ]
+        if not lane_selectors:
+            _log(
+                "university",
+                f"{lang}: no active khan lane sources in the manifest; "
+                "channel skipped",
+            )
+            continue
+        db_name = f"{channel_id}.sqlite3"
+        cached_db = cache_root / media_subdir / db_name
+        if not cached_db.is_file():
+            raise StageError(
+                "university",
+                f"{lang}: cached channel database missing: {cached_db}; "
+                "the khan lanes populate it — run once without "
+                "--skip-fetch/--skip-zim",
+            )
+        dest_db = channels_dir / db_name
+        report = emit_filtered_channel(cached_db, lane_selectors, dest_db)
+        _log(
+            "university",
+            f"{lang}: filtered channel {channel_id} — kept {report.kept_nodes} "
+            f"nodes, dropped {report.dropped_nodes} (partner/Special "
+            f"Permissions never ship), {len(report.needed_checksums)} "
+            f"checksum(s) needed -> {dest_db}",
+        )
+        needed_path = university_dir / f"needed-{lang}.txt"
+        needed_path.write_text("\n".join(report.needed_checksums) + "\n")
+        media_dirs[lang] = content_dir / "media" / media_subdir
+        artifacts.append(
+            {
+                "path": dest_db,
+                "provenance": (
+                    f"license-filtered emit of Kolibri Studio channel "
+                    f"{channel_id} (CC BY-NC-SA only, ruling W3-R4)"
+                ),
+            }
+        )
+        artifacts.append(
+            {
+                "path": needed_path,
+                "provenance": "built by the university stage",
+            }
+        )
+
+    # The pinned Kolibri runtime (payload: tool), through the fetch cache
+    # like any other artifact.
+    pex_path = university_dir / UNIVERSITY_PEX_NAME
+    if skip_fetch and not pex_path.is_file():
+        raise StageError(
+            "university",
+            f"--skip-fetch but the Kolibri runtime is not staged: {pex_path}; "
+            "run once without --skip-fetch",
+        )
+    pex_result = fetch_source(
+        dataclasses.replace(tool, name=UNIVERSITY_PEX_NAME),
+        university_dir,
+        transport=transport,
+    )
+    pin_status = (
+        "pin verified"
+        if tool.sha256 and UNIVERSITY_PEX_NAME in tool.sha256
+        else "UNPINNED (digest recorded; backfill into the manifest's "
+        "'sha256:' map)"
     )
     _log(
-        "khan",
-        f"built {out_path.name} ({len(pages)} pages, "
-        f"{_human(out_path.stat().st_size)})",
+        "university",
+        f"{UNIVERSITY_PEX_NAME} sha256:{pex_result.sha256[:12]} {pin_status} "
+        f"provenance:{'cached' if pex_result.from_cache else pex_result.served_url} "
+        f"({_human(pex_result.bytes)})",
     )
-    zim_record = {
-        "path": out_path,
-        "source": "khan-academy",
-        "title": "Khan Academy",
-        "tiers": tiers,
-        "license_name": license_name,
-        "type": khan_sources[0].content_type,
-        "sha256": _sha256_file(out_path),
-        "lang": khan_sources[0].languages[0],
-        "inputs": [db_result],
-    }
-    return zim_record, [media_record]
+    artifacts.append(
+        {
+            "path": pex_result.path,
+            "provenance": "cached" if pex_result.from_cache else pex_result.served_url,
+            "sha256": pex_result.sha256,
+        }
+    )
+
+    plan = build_import_plan(university_dir, media_dirs)
+    if plan.missing:
+        _log(
+            "university",
+            f"{len(plan.missing)} needed file(s) missing from the staged media "
+            "trees (logged above) — the import proceeds without them "
+            "(Kolibri shows the lesson without that file)",
+        )
+    manifest_path = write_import_script(plan, university_dir / "import-manifest.tsv")
+    _log(
+        "university",
+        f"import manifest: {len(plan.entries)} file(s), "
+        f"{len(plan.missing)} missing -> {manifest_path}",
+    )
+    artifacts.append(
+        {"path": manifest_path, "provenance": "built by the university stage"}
+    )
+    # Provisioning's generic pack hook reads this list to know which media
+    # trees (content-dir-relative) the appliance needs.
+    media_sources = university_dir / "media-sources.txt"
+    media_sources.write_text(
+        "".join(f"media/{media_dir.name}\n" for media_dir in media_dirs.values())
+    )
+    artifacts.append(
+        {"path": media_sources, "provenance": "built by the university stage"}
+    )
+    return artifacts
 
 
 def _build_ocw_source_zims(
@@ -1750,6 +2140,35 @@ def run_pipeline(args) -> int:
     if khan_record is not None:
         built_zims.append(khan_record)
 
+    # --- khan-es (university pack, Task 3: ES channel slice -> per-topic ZIMs) ---
+    khan_es_records, khan_es_media_records = _stage(
+        "khan-es",
+        lambda: _stage_khan_es(
+            sources,
+            cache_root=cache_dir,
+            media_root=content_dir / "media",
+            zims_dir=zims_dir,
+            licenses_path=args.licenses,
+            skip_fetch=args.skip_fetch,
+            skip_zim=args.skip_zim,
+            transport=transport,
+        ),
+    )
+    built_zims.extend(khan_es_records)
+
+    # --- university (university pack, Task 4: appliance Kolibri payload) ---
+    university_artifacts = _stage(
+        "university",
+        lambda: _stage_university(
+            sources,
+            cache_root=cache_dir,
+            content_dir=content_dir,
+            skip_fetch=args.skip_fetch,
+            skip_zim=args.skip_zim,
+            transport=transport,
+        ),
+    )
+
     # --- media (OCW lecture videos: staged files, NO ZIM — ruling W2-R11) ---
     media_records = _stage(
         "media",
@@ -1765,6 +2184,7 @@ def run_pipeline(args) -> int:
     # Khan media rides the same records list so the bundle manifest
     # covers the staged files as kind: media.
     media_records.extend(khan_media_records)
+    media_records.extend(khan_es_media_records)
 
     # --- db-build ---
     today = datetime.now(UTC).date().isoformat()
@@ -1788,6 +2208,11 @@ def run_pipeline(args) -> int:
             )
         else:
             source_versions[record["source"]] = record["detail"]
+    for artifact in university_artifacts:
+        if "sha256" in artifact:
+            source_versions[artifact["path"].stem] = (
+                f"sha256:{artifact['sha256']}{cached_suffix}"
+            )
     db_path = content_dir / "formulary.db"
     db_path.unlink(missing_ok=True)  # rebuild from scratch
     _stage(
@@ -1870,6 +2295,7 @@ def run_pipeline(args) -> int:
         *[result.path for _, result in zim_results],
         *[record["path"] for record in built_zims],
         *[result.path for record in media_records for result in record["files"]],
+        *[artifact["path"] for artifact in university_artifacts],
     ]
     digests = {result.path: result.sha256 for _, result in zim_results}
     digests.update({record["path"]: record["sha256"] for record in built_zims})
@@ -1907,6 +2333,21 @@ def run_pipeline(args) -> int:
                 "source": record["source"],
                 "provenance": "cached" if result.from_cache else result.served_url,
             }
+    # University payload (Task 4): appliance inputs — filtered channel
+    # dbs, needed lists, import manifest, pinned runtime. No `kind`: they
+    # are neither zims nor media, and zims.json never sees them.
+    digests.update(
+        {
+            artifact["path"]: artifact["sha256"]
+            for artifact in university_artifacts
+            if "sha256" in artifact
+        }
+    )
+    for artifact in university_artifacts:
+        extras[artifact["path"]] = {
+            "provenance": artifact["provenance"],
+            "kind": "university",
+        }
     within = _stage(
         "bundle",
         lambda: _write_bundle_manifest(

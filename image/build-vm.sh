@@ -20,11 +20,14 @@
 #   2 vCPU, 4 GiB RAM, user-mode networking, localhost-only forwards:
 #     127.0.0.1:2222 -> guest 22    (ssh: the printed ssh command)
 #     127.0.0.1:8081 -> guest 80    (hub)
+#     127.0.0.1:8082 -> guest 8082  (Kolibri university)
 #
 # kiwix-serve binds the GUEST's loopback (the hub's /content/ proxy is the
 # only reading path), so there is no 8080 forward — a slirp forward targets
 # the guest's external address, which refuses. To debug kiwix directly, ssh
-# in and curl http://127.0.0.1:8080/ inside the guest.
+# in and curl http://127.0.0.1:8080/ inside the guest. Kolibri instead
+# binds the guest LAN (the Task 5 spike's port fallback), so its 8082
+# forward works — the hub's University card 302s there.
 #
 # After boot + cloud-init, smoke-test from the host with:
 #   HUB_PORT=8081 image/smoke-test.sh 127.0.0.1
@@ -76,14 +79,16 @@ MONITOR_SOCK="${VM_DIR}/arca-vm.monitor"
 # provision-vm.sh — see record_shape().
 BARE=0
 
-# Room for the content payload (wave-1 ~2.2 GiB of ZIMs, growing with the
-# wave-2 lanes) plus packages and logs; cloud-init's growpart expands the
-# guest rootfs to fill it on first boot.
-VM_DISK_SIZE="40G"
+# Room for the content payload (ZIMs + the university pack's media trees)
+# plus packages and logs; cloud-init's growpart expands the guest rootfs
+# to fill it on first boot. 60G: the university payload (Khan EN+ES media
+# + Kolibri storage hardlinks) left the 40G overlay without headroom.
+# qcow2 is sparse, so the host only pays for bytes actually written.
+VM_DISK_SIZE="60G"
 
 preflight() {
     local missing=0
-    for tool in qemu-system-x86_64 qemu-img genisoimage ssh-keygen curl sha256sum sed; do
+    for tool in qemu-system-x86_64 qemu-img genisoimage ssh-keygen curl sha256sum sed numfmt uv; do
         if ! command -v "${tool}" >/dev/null 2>&1; then
             echo "preflight: missing required tool: ${tool}" >&2
             missing=1
@@ -95,6 +100,14 @@ preflight() {
         missing=1
     fi
     if ((missing > 0)); then
+        exit 1
+    fi
+    # Refuse to build an appliance whose pack declarations do not validate
+    # (unknown pack, port conflict, hardware floor overrun, bare shape vs a
+    # content pack) — the same validator the tests run, against the repo's
+    # appliance.yaml + packs/.
+    if ! (cd "${REPO_ROOT}" && uv run python -m compendium.packs validate appliance.yaml packs/); then
+        echo "preflight: appliance.yaml / packs validation failed — refusing to build" >&2
         exit 1
     fi
     mkdir -p "${VM_DIR}" "${SEED_DIR}"
@@ -127,7 +140,22 @@ generate_ssh_key() {
 
 create_overlay() {
     if [[ -f "${VM_DISK}" ]]; then
-        echo "reusing existing VM disk: ${VM_DISK} (delete it for a clean rebuild)"
+        # An existing overlay from a smaller VM_DISK_SIZE is grown in
+        # place (non-destructive: qcow2 sparse grow; growpart+resize2fs
+        # expand the guest rootfs on the next boot). For a clean rebuild
+        # (fresh first-boot import), stop the VM and delete data/vm/.
+        local current
+        current="$(qemu-img info --output=json "${VM_DISK}" | sed -n 's/.*"virtual-size": \([0-9]*\).*/\1/p')"
+        if [[ -z "${current}" ]]; then
+            # Fail open (refusing would break existing workflows) but LOUD:
+            # an undersized overlay reused silently would bite at import.
+            echo "WARNING: could not determine the existing overlay's virtual size — reusing ${VM_DISK} as-is; it may be smaller than ${VM_DISK_SIZE}. Delete data/vm/ for a clean rebuild if unsure." >&2
+        elif ((current < $(numfmt --from=iec "${VM_DISK_SIZE}"))); then
+            qemu-img resize "${VM_DISK}" "${VM_DISK_SIZE}" >/dev/null
+            echo "grew existing VM disk: ${VM_DISK} -> ${VM_DISK_SIZE} (guest rootfs grows on next boot)"
+        else
+            echo "reusing existing VM disk: ${VM_DISK} (delete it for a clean rebuild)"
+        fi
         return
     fi
     qemu-img create -f qcow2 -b "${BASE_IMAGE}" -F qcow2 "${VM_DISK}" >/dev/null
@@ -178,7 +206,7 @@ boot_vm() {
             -monitor unix:"${MONITOR_SOCK}",server,nowait \
             -drive file="${VM_DISK}",if=virtio,format=qcow2 \
             -drive file="${SEED_ISO}",format=raw,if=virtio \
-            -netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22,hostfwd=tcp:127.0.0.1:8081-:80 \
+            -netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22,hostfwd=tcp:127.0.0.1:8081-:80,hostfwd=tcp:127.0.0.1:8082-:8082 \
             -device virtio-net-pci,netdev=net0
         echo "VM booted (pid $(cat "${PIDFILE}"))"
     fi

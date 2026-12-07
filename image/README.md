@@ -18,6 +18,7 @@ appliance also runs as an x86 VM — see "The appliance as an x86 VM" below.
 |---|---|---|
 | `compendium-hub.service` | 80 | Hub web app (formulary search + the library at `/content/`) |
 | `kiwix-serve.service` | 8080 (localhost only) | Wikipedia EN/ES medicine ZIMs, proxied by the hub |
+| `kolibri.service` (university pack) | 8082 (LAN) | Khan Academy courses; the hub's University card (`/learn/`) redirects here |
 
 Content lives under `/opt/compendium/`: `formulary.db`, `zims/`, and
 `library.xml` (the kiwix catalog). Both services run as the unprivileged
@@ -102,7 +103,8 @@ image/provision-vm.sh         # provision over ssh (content dir: data/)
 ```
 
 Browse `http://localhost:8081/` (kiwix itself binds the guest's loopback —
-debug it over ssh), verify with
+debug it over ssh) and `http://localhost:8082/` for Kolibri (university
+pack), verify with
 `HUB_PORT=8081 image/smoke-test.sh 127.0.0.1`, and stop
 with `image/build-vm.sh --stop`. The guest needs outbound internet only
 during provisioning; the running appliance is fully offline, same as the

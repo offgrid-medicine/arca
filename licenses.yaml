@@ -62,3 +62,9 @@ cc-by-nc-nd-4.0:
   name: CC BY-NC-ND 4.0
   spdx_or_url: https://creativecommons.org/licenses/by-nc-nd/4.0/
   redistribution: true
+# University pack (Task 4): the pinned Kolibri runtime (payload: tool) is
+# MIT-licensed open source; MIT expressly permits redistribution.
+mit:
+  name: MIT License
+  spdx_or_url: MIT
+  redistribution: true

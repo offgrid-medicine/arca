@@ -415,6 +415,7 @@ sources:
         ("xml", "zim-download"),
         ("html", "zim-download"),
         ("ocw-zip", "zim-download"),
+        ("tool", "zim-download"),
     ):
         manifest_path, licenses_path = write_files(
             tmp_path, manifest_with(payload, fetch_method)
@@ -429,6 +430,7 @@ sources:
         ("html", "http"),
         ("ocw-zip", "http"),
         ("api", "http"),
+        ("tool", "http"),
     ):
         manifest_path, licenses_path = write_files(
             tmp_path, manifest_with(payload, fetch_method)
@@ -823,7 +825,17 @@ def test_repo_manifest_payloads_set_on_every_entry():
     by_name = {source.name: source for source in sources}
     assert all(
         source.payload
-        in {"pdf", "zim", "api", "xml", "html", "ocw-zip", "video", "borden-books"}
+        in {
+            "pdf",
+            "zim",
+            "api",
+            "xml",
+            "html",
+            "ocw-zip",
+            "video",
+            "borden-books",
+            "tool",
+        }
         for source in sources
     )
     assert by_name["wikipedia-en-medicine"].payload == "zim"
@@ -930,3 +942,61 @@ def test_repo_manifest_annotates_every_source():
     assert not missing, f"sources without content_type: {missing}"
     sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
     assert all(source.content_type in CONTENT_TYPES for source in sources)
+
+
+# --- University pack, Task 3: Khan Academy (Español) lane ---------------------
+
+KHAN_ES_CHANNEL_ID = "c1f2b7e6ac9f56a2bb44fa7a48b66dce"
+
+
+def test_khan_es_entries_present_with_evidence():
+    # The four ES topic sources pass the license gate on the shared
+    # cc-by-nc-sa-4.0 key, and each license_note carries the ES-specific
+    # evidence in the EN khan-* entries' shape: the ES channel id, the
+    # 2026-12-06 license census, and the access date.
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    for name in (
+        "khan-es-biology",
+        "khan-es-arithmetic",
+        "khan-es-pre-algebra",
+        "khan-es-algebra-1",
+    ):
+        source = by_name[name]
+        assert source.license == "cc-by-nc-sa-4.0"
+        assert source.languages == ["es"]
+        assert source.payload == "api"
+        assert source.content_type == "course"
+        assert source.redistributable is True
+        assert source.placeholder is False
+        note = source.license_note or ""
+        assert KHAN_ES_CHANNEL_ID in note
+        assert "16,055" in note  # CC BY-NC-SA census (kept)
+        assert "7,933" in note  # Special Permissions census (dropped)
+        assert "CC BY-NC-ND" in note  # no-derivatives census (dropped)
+        assert "2026-12-06" in note
+
+
+# --- University pack, Task 4: pinned Kolibri runtime (payload: tool) ---------
+
+
+def test_university_kolibri_tool_entry_present_with_evidence():
+    # The pinned Kolibri runtime is a tool payload: staged for the
+    # appliance, never cataloged, MIT-licensed (Kolibri is open source).
+    from compendium.manifest import load_licenses
+
+    licenses = load_licenses(REPO_ROOT / "licenses.yaml")
+    assert licenses["mit"]["redistribution"] is True
+
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    tool = by_name["university-kolibri"]
+    assert tool.payload == "tool"
+    assert tool.fetch_method == "http"
+    assert tool.license == "mit"
+    assert "kolibri-0.19.5.pex" in tool.url
+    assert tool.update_policy == "pinned"
+    assert tool.placeholder is False
+    note = tool.license_note or ""
+    assert "MIT" in note
+    assert "0.19.5" in note

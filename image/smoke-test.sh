@@ -228,6 +228,55 @@ else
     fi
 fi
 
+# --- University pack: Kolibri checks (skip-with-note on older bundles) -----
+# The hub renders the University card (a /learn/ link) only when the
+# appliance enables the pack; a bundle without it skips these checks with
+# a note, never fails — the same guard style as the crawl checks above.
+# Kolibri binds the guest LAN on :8082 (the Task 5 spike's port fallback);
+# the x86 VM forwards it to 127.0.0.1:8082 like the hub's 8081.
+KOLIBRI_PORT="${KOLIBRI_PORT:-8082}"
+KOLIBRI_BASE="http://${HOST}:${KOLIBRI_PORT}"
+
+hub_home="$(curl -fsS --max-time 20 "${HUB_BASE}/" 2>/dev/null || true)"
+if [[ "${hub_home}" != *'href="/learn/"'* ]]; then
+    echo "skip  university checks — hub renders no University card (bundle without the university pack)"
+else
+    echo "ok    university card on the hub home page (/learn/ link)"
+
+    # The library stays OPEN (no login on hub routes) — pinned globally.
+    check "hub library page open, no login" "${HUB_BASE}/library"
+
+    # /learn/ is a 302 to Kolibri on the request host's :8082.
+    learn_code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "${HUB_BASE}/learn/")"
+    if [[ "${learn_code}" == "302" ]]; then
+        echo "ok    /learn/ redirects to Kolibri (302)"
+    else
+        echo "FAIL  /learn/ redirects to Kolibri (302) — got ${learn_code}  (${HUB_BASE}/learn/)" >&2
+        failures=$((failures + 1))
+    fi
+
+    # Kolibri itself: the root redirects anonymous users to the login
+    # page; following it must land on a 200 Kolibri page. That proves the
+    # service is active AND that the device is provisioned (an
+    # unprovisioned device serves the first-run setup wizard instead —
+    # whose page would not carry the auth flow marker).
+    #
+    # A BARE appliance (a supported shape) enables the university pack flag
+    # but ships no Kolibri service at all — the port refuses connections.
+    # Same posture as the borden/ocw guards above: skip with a note, never
+    # fail. A reachable-but-broken Kolibri still fails the check below.
+    if ! curl -s -o /dev/null --max-time 10 "${KOLIBRI_BASE}/"; then
+        echo "skip  kolibri checks — :${KOLIBRI_PORT} unreachable (bare appliance ships no university service)"
+    elif kolibri_page="$(curl -fsSL --max-time 20 "${KOLIBRI_BASE}/")" &&
+        grep -qi 'kolibri' <<<"${kolibri_page}" &&
+        grep -q '/auth/' <<<"${kolibri_page}"; then
+        echo "ok    kolibri answers on :${KOLIBRI_PORT} (login page, no default credentials)"
+    else
+        echo "FAIL  kolibri login page via :${KOLIBRI_PORT}  (${KOLIBRI_BASE}/)" >&2
+        failures=$((failures + 1))
+    fi
+fi
+
 if ((failures > 0)); then
     echo "${failures} smoke check(s) FAILED" >&2
     exit 1
