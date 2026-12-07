@@ -1001,3 +1001,68 @@ def test_university_kolibri_tool_entry_present_with_evidence():
     note = tool.license_note or ""
     assert "MIT" in note
     assert "0.19.5" in note
+
+
+# --- Content tranche 1, Task 2: WHO emerging-illness batch (EN + ES) --------
+
+TRANCHE1_WHO_SOURCES = {
+    "who-managing-epidemics": (["en"], [2, 3, 4]),
+    "who-emt-blue-book": (["en"], [1, 2, 3]),
+    "who-quality-health-services": (["en"], [3, 4]),
+    "who-quality-health-services-es": (["es"], [3, 4]),
+    "who-chw-curriculum": (["en"], [1, 2]),
+    "who-chw-curriculum-es": (["es"], [1, 2]),
+}
+
+# WHO iris (and the WHO EMT extranet) are the only hosts the batch ships
+# from; every URL was a live 200 PDF probe on 2026-12-07.
+TRANCHE1_WHO_HOSTS = ("iris.who.int", "iris.paho.org", "extranet.who.int")
+
+
+def test_tranche1_who_sources_present_and_gated():
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    for name, (languages, tiers) in TRANCHE1_WHO_SOURCES.items():
+        source = by_name[name]
+        assert source.payload == "pdf", name
+        assert source.fetch_method == "http", name
+        assert source.license == "cc-by-nc-sa-3.0-igo", name
+        assert source.languages == languages, name
+        assert source.tiers == tiers, name
+        assert source.redistributable is True, name
+        assert source.placeholder is False, name
+        assert source.content_type == "guideline", name
+
+
+def test_tranche1_who_urls_are_live_probed_iris_bitstreams():
+    # The batch's URLs must be live-probed bitstreams, not invented paths:
+    # https scheme, a known WHO host, and an explicit PDF staging name
+    # (iris bitstream /content endpoints carry a #name.pdf fragment).
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    for name in TRANCHE1_WHO_SOURCES:
+        for url in by_name[name].urls:
+            assert url.startswith("https://"), f"{name}: {url} must be https"
+            host = url.split("/", 3)[2]
+            assert host in TRANCHE1_WHO_HOSTS, f"{name}: unexpected host {host}"
+            assert url.endswith(".pdf") or "#" in url and url.split("#", 1)[
+                1
+            ].endswith(".pdf"), f"{name}: no .pdf staging name in {url}"
+
+
+def test_tranche1_who_license_notes_carry_verbatim_evidence():
+    # Every license_note records the verbatim CC BY-NC-SA 3.0 IGO evidence,
+    # the live-probe date, and the sha256 pins from the 2026-12-07 fetch.
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    for name in TRANCHE1_WHO_SOURCES:
+        source = by_name[name]
+        note = source.license_note or ""
+        assert "CC BY-NC-SA 3.0 IGO" in note, name
+        assert "2026-12-07" in note, name
+        assert "URL verified live 2026-12-07" in note, (
+            f"{name}: license_note must record the live verification line"
+        )
+        assert len(source.sha256 or {}) == len(source.urls), (
+            f"{name}: sha256 pins recorded at first live fetch"
+        )

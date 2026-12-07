@@ -61,6 +61,9 @@
 - [ ] **Step 4: Run full suite.**
 - [ ] **Step 5: Commit** — `feat: WHO emerging-illness batch (Managing Epidemics, EMT, quality, CHW)`
 
+(Broader PAHO ES administration titles beyond the quality-services ES
+edition are a follow-up wave; the spec records them.)
+
 ### Task 3: CDC + biosafety batch (EN+ES)
 
 **Files:** Modify `manifest.yaml`, `licenses.yaml`; Test `tests/test_manifest.py`

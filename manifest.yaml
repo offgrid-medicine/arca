@@ -1889,3 +1889,184 @@ sources:
       https://training.fema.gov/programs/independent-study/courseMaterials.aspx?code=IS-242.b;
       no ES edition on that page (EN only). Verified live 2026-12-07: HTTP
       200 after 301 redirect, 117051931 bytes, PK zip magic.
+
+  # --- Content tranche 1, Task 2: WHO emerging-illness batch (EN + ES) ---
+  # Outbreak-depth + facility-quality + CHW-school canon through the wave-1
+  # iris pdf lane (DSpace 7 bitstream /content endpoints with #name.pdf
+  # staging fragments). Bitstream UUIDs resolved live 2026-12-07 via the
+  # pid/find -> bundles -> bitstreams REST chain; every URL fetched live
+  # (HTTP 200, %PDF magic, byte count and sha256 recorded below).
+  # Every iris item's dc.rights metadata AND the PDF copyright page carry
+  # CC BY-NC-SA 3.0 IGO. FINDING (probe 2026-12-07): the iris EMT item
+  # 10665/341857 (2nd ed, 2021, ISBN 9789240029330 electronic) has a
+  # WHO-side misconfigured ORIGINAL bundle that serves the CHW curriculum
+  # PDF, so the Blue Book ships from WHO's own extranet.who.int copy
+  # instead (fetched live, same edition, license page inside the PDF).
+  - name: who-managing-epidemics
+    content_type: guideline
+    title: "WHO Managing Epidemics: Key Facts about Major Deadly Diseases (2018)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.who.int/server/api/core/bitstreams/d638d1f8-68f2-4e78-adba-e4ad5990536d/content#who-managing-epidemics-en.pdf"
+    languages: [en]
+    tiers: [2, 3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      who-managing-epidemics-en.pdf: 09efb8bde79dc8160e95149fcee39730297c986e16d78c336a8c4e89a81b1708
+    license_note: >-
+      iris item 10665/272442 dc.rights: "License: CC BY-NC-SA 3.0 IGO";
+      PDF copyright page (checked 2026-12-07 on the fetched file): "Some
+      rights reserved. This work is available under the Creative Commons
+      Attribution-NonCommercial-ShareAlike 3.0 IGO licence (CC BY-NC-SA 3.0
+      IGO; https://creativecommons.org/licenses/by-nc-sa/3.0/igo)." WHO
+      copyright policy:
+      https://www.who.int/about/policies/publishing/copyright. Research
+      cross-check (2026-12-07-source-expansion.md): PLOS NTD 2019 citation
+      confirms "Licence: CC BY-NC-SA 3.0 IGO". Title: Managing epidemics:
+      key facts about major deadly diseases, Geneva: WHO; 2018, 257 p.,
+      ISBN 9789241565530. URL verified live 2026-12-07: HTTP 200, %PDF
+      magic, 16362509 bytes.
+
+  - name: who-emt-blue-book
+    content_type: guideline
+    title: "WHO EMT Blue Book: Classification and Minimum Standards for Emergency Medical Teams, 2nd ed (2021)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://extranet.who.int/emt/sites/default/files/BlueBook2021.pdf"
+    languages: [en]
+    tiers: [1, 2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      BlueBook2021.pdf: c7d80ec2bba4489085ff8b2f5d1a964d0b47246daa0a9f24d2312e5740ab3a78
+    license_note: >-
+      PDF copyright page (checked 2026-12-07 on the fetched file): "Some
+      rights reserved. This work is available under the Creative Commons
+      Attribution-NonCommercial-ShareAlike 3.0 IGO licence (CC BY-NC-SA 3.0
+      IGO; https://creativecommons.org/licenses/by-nc-sa/3.0/igo)."; iris
+      item 10665/341857 dc.rights confirms "CC BY-NC-SA 3.0 IGO" for this
+      edition (ISBN 9789240029330 electronic version) — but that item's
+      ORIGINAL bundle is WHO-side misconfigured and serves the CHW
+      curriculum PDF, so this entry ships WHO's own extranet copy of the
+      same edition. WHO copyright policy:
+      https://www.who.int/about/policies/publishing/copyright. Title per
+      iris: Classification and minimum standards for emergency medical
+      teams, Geneva: World Health Organization; 2021. "Licence: CC BY-NC-SA
+      3.0 IGO" (research file, 2026-12-07). URL verified live 2026-12-07:
+      HTTP 200, application/pdf, 3713810 bytes, title page confirmed.
+
+  - name: who-quality-health-services
+    content_type: guideline
+    title: "WHO Quality Health Services: A Planning Guide (2020)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.who.int/server/api/core/bitstreams/475743ef-8c37-4f5b-bbe9-dcfd386ade08/content#who-quality-health-services-en.pdf"
+    languages: [en]
+    tiers: [3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      who-quality-health-services-en.pdf: ece27d1100981d6f74ef285e8e3f26cd8e9d16023b98dc8dce1379e4bc71a577
+    license_note: >-
+      iris item 10665/336661 dc.rights: "License: CC BY-NC-SA 3.0 IGO";
+      PDF copyright page (checked 2026-12-07 on the fetched file): "(c)
+      World Health Organization 2020. Some rights reserved. This work is
+      available under the Creative Commons Attribution-NonCommercial-
+      ShareAlike 3.0 IGO licence (CC BY-NC-SA 3.0 IGO;
+      https://creativecommons.org/licenses/by-nc-sa/3.0/igo)." WHO
+      copyright policy:
+      https://www.who.int/about/policies/publishing/copyright. Title:
+      Quality health services: a planning guide, Geneva: WHO; 2020, ISBN
+      9789240011632 (electronic version). URL verified live 2026-12-07:
+      HTTP 200, %PDF magic, 2300183 bytes.
+
+  - name: who-quality-health-services-es
+    content_type: guideline
+    title: "OPS Servicios de Salud de Calidad: Guía de Planificación (PAHO ES edition)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.paho.org/server/api/core/bitstreams/1a86b9c2-d14d-4941-a3ae-5e32ae90eab1/content#who-quality-health-services-es.pdf"
+    languages: [es]
+    tiers: [3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      who-quality-health-services-es.pdf: e2adeda4fa69e858b610c239a9034f4f1ecf520829c3261889ec441861eb2301
+    license_note: >-
+      PAHO ES edition of the 2020 WHO planning guide (upstream file
+      9789275325957_spa.pdf). iris.paho.org item 10665.2/56398 dc.rights:
+      "Attribution-NonCommercial-ShareAlike 3.0 IGO"; PDF copyright page
+      (checked 2026-12-07 on the fetched file): "Algunos derechos
+      reservados. Esta obra está disponible en virtud de la licencia
+      Reconocimiento-NoComercial-CompartirIgual 3.0 Organizaciones
+      intergubernamentales de Creative Commons (CC BY-NC-SA 3.0 IGO)."
+      PAHO permissions page (paho.org/en/publications/permissions-and-licensing,
+      fetched 2026-12-07): "PAHO's open access applies to: all publications
+      published by PAHO CC BY-NC-SA 3.0 IGO; articles or chapters published
+      in non-PAHO publications that are authored or co-authored by PAHO
+      staff CC BY-NC 3.0 IGO…" URL verified live 2026-12-07: HTTP 200,
+      %PDF magic, 2798636 bytes.
+
+  - name: who-chw-curriculum
+    content_type: guideline
+    title: "WHO Global Curriculum Guide for Community Health Workers (2025)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.who.int/server/api/core/bitstreams/38c8b2d1-d82f-413c-b4d2-e7e95d9365ca/content#who-chw-curriculum-en.pdf"
+    languages: [en]
+    tiers: [1, 2]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      who-chw-curriculum-en.pdf: 2005dd144340e8b8ba28e006d04356bee28e1dfedc9e4e3ba8fb4fd32118e4ba
+    license_note: >-
+      iris item 10665/384658 dc.rights: "CC BY-NC-SA 3.0 IGO"; research
+      file (2026-12-07-source-expansion.md): "Geneva: World Health
+      Organization; 2025. Licence: CC BY-NC-SA 3.0 IGO". WHO copyright
+      policy:
+      https://www.who.int/about/policies/publishing/copyright. Title
+      confirmed on the fetched PDF's cover (checked 2026-12-07): "Global
+      curriculum guide for community health workers". Note: the iris EMT
+      item's misconfigured bundle serves this same PDF (see
+      who-emt-blue-book note) — this entry pins the correct bitstream
+      UUID. URL verified live 2026-12-07: HTTP 200, %PDF magic, 1008298
+      bytes.
+
+  - name: who-chw-curriculum-es
+    content_type: guideline
+    title: "OMS Guía Curricular Mundial para los Agentes de Salud Comunitarios (edición en español)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.who.int/server/api/core/bitstreams/3e728bea-527b-4c22-a10c-8eb76323bcfa/content#who-chw-curriculum-es.pdf"
+    languages: [es]
+    tiers: [1, 2]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      who-chw-curriculum-es.pdf: ab287337e97eb0c330e922260ce0860446cdc9d13ed48f78ee476bd9a95ba3db
+    license_note: >-
+      Spanish edition confirmed in the research file (2026-12-07): "Guía
+      curricular mundial para los agentes de salud comunitarios… ISBN
+      978-92-4-012304-5". iris item 10665/386700 dc.rights: "CC BY-NC-SA
+      3.0 IGO"; PDF copyright page (checked 2026-12-07 on the fetched
+      file): "Algunos derechos reservados. Esta obra está disponible en
+      virtud de la licencia 3.0 OIG Reconocimiento-NoComercial-CompartirIgual
+      de Creative Commons (CC BY-NC-SA 3.0 IGO;
+      https://creativecommons.org/licenses/by-nc-sa/3.0/igo)." The served
+      file (upstream 9789240123045-spa.pdf) carries a combined ES/PT cover;
+      the Spanish edition follows. WHO copyright policy:
+      https://www.who.int/about/policies/publishing/copyright. URL
+      verified live 2026-12-07: HTTP 200, %PDF magic, 2308037 bytes.
