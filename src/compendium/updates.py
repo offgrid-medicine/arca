@@ -54,6 +54,19 @@ the appliance worse off than before the run:
   the download starts, and orphan ``.part`` files from a crashed run are
   cleaned on entry.
 
+Garbage collection (content-quality Task 6): the state file's
+``managed`` list records the ZIM filenames the bundle/updater owns
+(seeded at provision time by ``seed-managed``, grown by every apply).
+After the update loop, :func:`gc_removed_zims` stages each managed file
+whose stem no longer matches any manifest-shipped ZIM source (e.g. the
+Task-4 Borden zimit ZIM, re-sourced as a build input) into
+``zims_dir/.gc/``; the catalog is regenerated and smoke-checked again,
+with the same rollback discipline (``.gc/`` files restored) on failure.
+Only after smoke passes is ``.gc/`` deleted and ``managed`` rewritten to
+the surviving set. A file NOT in ``managed`` is never touched, whatever
+its name (Review Focus 4), and a state file without the key (every
+pre-Task-6 state) makes GC a no-op — ownership is never guessed.
+
 Layer 2 (dormant, spec §updates): when ``updates.pubkey`` exists beside
 the manifest, a fetched ``bundle-manifest.json`` is verified with
 :func:`verify_signature` (ed25519, detached base64) before anything is
@@ -305,10 +318,14 @@ def load_state(path: Path) -> dict:
     A missing file is a fresh appliance (empty state); a CORRUPT file is
     a loud :class:`UpdateError` naming the path — installed-version
     bookkeeping is never silently reset.
+
+    The ``managed`` list (the ZIM filenames the bundle/updater owns, for
+    GC) is defaulted to ``[]`` when absent: pre-Task-6 state files carry
+    no ownership information and GC must never guess it (Review Focus 4).
     """
     path = Path(path)
     if not path.is_file():
-        return {"installed": {}}
+        return {"installed": {}, "managed": []}
     try:
         state = json.loads(path.read_text())
     except json.JSONDecodeError as exc:
@@ -318,6 +335,12 @@ def load_state(path: Path) -> dict:
             f"state file {path} is corrupt: expected "
             '{"installed": {source_name: {...}}}'
         )
+    if not isinstance(state.get("managed", []), list):
+        raise UpdateError(
+            f"state file {path} is corrupt: 'managed' must be a list of "
+            "ZIM filenames"
+        )
+    state.setdefault("managed", [])
     return state
 
 
@@ -399,7 +422,7 @@ def _default_smoke(zims_dir: Path) -> None:
 
 
 def _update_kiwix_catalog(
-    zims_dir: Path, entry: CatalogEntry, superseded: str | None
+    zims_dir: Path, entry: CatalogEntry | None, superseded: str | None
 ) -> None:
     """Default catalog updater (W3-R8): rebuild ``library.xml`` from the
     ZIMs directory with ``kiwix-manage``.
@@ -409,8 +432,10 @@ def _update_kiwix_catalog(
     ZIM) and avoids depending on kiwix book IDs, which ``kiwix-manage
     remove`` requires and which are not derivable from filenames. The
     rebuild goes to a sibling ``.part`` file and is ``os.replace``d into
-    place, so a failed rebuild never leaves a torn catalog. ``superseded``
-    is informational only — the directory scan drops it naturally.
+    place, so a failed rebuild never leaves a torn catalog. ``entry`` and
+    ``superseded`` are informational only (``entry`` is ``None`` on a
+    GC-only regen) — the directory scan picks up additions and removals
+    naturally.
 
     When ``kiwix-manage`` is absent (dev machine), logs and skips: the
     smoke hook remains the real gate, and a missing catalog tool must
@@ -495,6 +520,99 @@ def _superseded_files(zims_dir: Path, filename: str) -> list[Path]:
     )
 
 
+# --- garbage collection (content-quality Task 6) ---
+
+_GC_DIR = ".gc"
+
+_DATED_ZIM_RE = re.compile(r"(.+)_\d{4}-\d{2}[a-z]?\.zim")
+
+
+def _source_stem(source: Source) -> str | None:
+    """The ZIM stem a source vouches for, or ``None``.
+
+    Only ``payload == "zim"`` ``zim-download`` sources ship their URL's
+    ZIM as-is, so only they can vouch for an on-disk file: a build-INPUT
+    lane (``payload: borden-books`` — the Task-4 Borden re-source) stages
+    its ZIM but never ships it, and its stem must NOT protect the retired
+    file from GC. The stem is the URL filename minus ``_YYYY-MM[letter]
+    .zim`` (the same rule as :func:`catalog_location` /
+    :func:`_installed_date`), derived host-agnostically so a non-catalog
+    source (the archive.org WikEM entry) still vouches for its shipped
+    ZIM.
+    """
+    if source.fetch_method != "zim-download" or source.payload != "zim":
+        return None
+    filename = urlsplit(source.url).path.rsplit("/", 1)[-1]
+    match = _DATED_ZIM_RE.fullmatch(filename)
+    return match.group(1) if match else None
+
+
+def _manifest_stems(sources: list[Source]) -> set[str]:
+    """Every ZIM stem the manifest still ships as-is (GC protection set)."""
+    return {
+        stem for source in sources if (stem := _source_stem(source)) is not None
+    }
+
+
+def gc_removed_zims(
+    zims_dir: Path, state: dict, manifest_stems: set[str]
+) -> list[Path]:
+    """Stage managed ZIMs whose stem left the manifest into ``.gc/``.
+
+    For each filename in ``state["managed"]`` that exists in ``zims_dir``
+    as a dated ZIM (``<stem>_YYYY-MM[letter].zim``) whose stem matches NO
+    current manifest-shipped source stem, move the file into
+    ``zims_dir/.gc/`` (same filesystem: ``os.replace``) and return the
+    staging paths. Files NOT in ``managed`` are never touched, whatever
+    their name (Review Focus 4) — operator-added content is not the
+    updater's. A managed name that is not a dated ZIM, or is not on disk,
+    is skipped, never guessed at. Nothing here is deleted: the caller
+    finalizes (drops ``.gc/``) only after the catalog regen + smoke pass,
+    or restores the staged files on rollback.
+    """
+    zims_dir = Path(zims_dir)
+    gc_dir = zims_dir / _GC_DIR
+    moved = []
+    for filename in state.get("managed") or []:
+        if Path(filename).name != filename:
+            continue  # a managed entry never escapes zims_dir
+        path = zims_dir / filename
+        if not path.is_file():
+            continue
+        match = _DATED_ZIM_RE.fullmatch(path.name)
+        if match is None or match.group(1) in manifest_stems:
+            continue
+        gc_dir.mkdir(exist_ok=True)
+        target = gc_dir / path.name
+        os.replace(path, target)
+        moved.append(target)
+    return moved
+
+
+def seed_managed(sources: list[Source], zims_dir: Path, state_path: Path) -> list[str]:
+    """Provision-time seed of the state's ``managed`` set.
+
+    Claims every on-disk ZIM whose stem a manifest ``payload: zim``
+    source vouches for — i.e. the ZIMs the shipped bundle owns — and
+    UNIONS them with any existing ``managed`` entries (seeding never
+    shrinks ownership; only GC, after actually collecting a file, does).
+    Pipeline-built lane ZIMs (no manifest stem) and staged build inputs
+    are never claimed, so GC can never touch them. ``installed`` records
+    are preserved. Returns the seeded list.
+    """
+    zims_dir = Path(zims_dir)
+    stems = _manifest_stems(sources)
+    state = load_state(state_path)
+    managed = set(state.get("managed") or [])
+    for path in sorted(zims_dir.glob("*.zim")):
+        match = _DATED_ZIM_RE.fullmatch(path.name)
+        if match is not None and match.group(1) in stems:
+            managed.add(path.name)
+    state["managed"] = sorted(managed)
+    save_state(state, state_path)
+    return state["managed"]
+
+
 def _read_existing_catalog(zims_dir: Path) -> list[dict]:
     """The current zims.json entries, or [] when none exists.
 
@@ -528,6 +646,7 @@ def _regenerate_zims_json(
     sources: list[Source],
     state: dict,
     licenses: dict[str, dict] | None = None,
+    removed_stems: set[str] | frozenset[str] = frozenset(),
 ) -> None:
     """Rebuild zims.json after an apply, composing entries from the
     manifest + state for updated sources and PRESERVING entries owned by
@@ -537,15 +656,26 @@ def _regenerate_zims_json(
     manifest's ``content_type`` as ``type`` and ``kind: "zim"`` — so an
     apply never strips the hub-facet metadata from the updated source's
     entry (hub-UX wave, Task 1).
+
+    ``removed_stems`` (GC, content-quality Task 6) drops entries whose
+    ``name`` is a just-collected ZIM's stem — both from the preserved
+    existing entries and from composition (a retired source's stale
+    ``installed`` record must not resurrect its entry).
     """
     licenses = licenses or {}
     existing = _read_existing_catalog(zims_dir)
-    managed = {
+    updated = {
         source.name: source for source in sources if source.name in state["installed"]
     }
-    catalog = [entry for entry in existing if entry.get("source") not in managed]
-    for name, source in managed.items():
+    catalog = [
+        entry
+        for entry in existing
+        if entry.get("source") not in updated and entry.get("name") not in removed_stems
+    ]
+    for name, source in updated.items():
         record = state["installed"][name]
+        if Path(record["filename"]).stem in removed_stems:
+            continue
         catalog.append(
             {
                 "name": Path(record["filename"]).stem,
@@ -572,7 +702,8 @@ def apply_updates(
     *,
     budget_gb: float,
     smoke=None,
-    catalog_updater: Callable[[Path, CatalogEntry, str | None], None] | None = None,
+    catalog_updater: Callable[[Path, CatalogEntry | None, str | None], None]
+    | None = None,
     licenses: dict[str, dict] | None = None,
 ) -> list[str]:
     """Install strictly-newer catalog ZIMs, atomically and reversibly.
@@ -588,6 +719,15 @@ def apply_updates(
     restored, the superseded file (never deleted) keeps serving, and the
     state file stays unchanged. Any failure raises :class:`UpdateError`.
     Returns the installed filenames.
+
+    After the update loop, GC (content-quality Task 6) stages managed
+    ZIMs whose stem left the manifest into ``.gc/``, regenerates the
+    catalog, and smoke-checks again — with the same rollback discipline
+    (``.gc/`` files moved back, previous library.xml restored) on
+    failure. Only then are the collected files deleted, ``managed``
+    rewritten to the surviving set, and zims.json regenerated without
+    the collected entries. Files not in ``managed`` are never touched
+    (Review Focus 4).
     """
     zims_dir = Path(zims_dir)
     state_path = Path(state_path)
@@ -598,6 +738,14 @@ def apply_updates(
     # Orphan .part files from a crashed run are never resumed or served.
     for part_path in zims_dir.glob("*.part"):
         part_path.unlink()
+    # A crashed GC run leaves collected files staged in .gc/: restore them
+    # on entry (fail toward keeping content; the GC pass below re-collects
+    # whatever the manifest still does not ship).
+    gc_dir = zims_dir / _GC_DIR
+    if gc_dir.is_dir():
+        for stale in sorted(gc_dir.iterdir()):
+            os.replace(stale, zims_dir / stale.name)
+        gc_dir.rmdir()
     state = load_state(state_path)
     # A torn zims.json (power cut during an earlier write) fails loudly
     # here — before any download or state change — rather than being
@@ -606,6 +754,7 @@ def apply_updates(
     updates = check_updates(sources, zims_dir, client)
     budget_bytes = budget_gb * 1024**3
     used_bytes = sum(path.stat().st_size for path in zims_dir.glob("*.zim"))
+    library_path = zims_dir.parent / "library.xml"
     applied = []
     for update in updates:
         entry = update.available
@@ -630,7 +779,6 @@ def apply_updates(
         # W3-R8: kiwix-serve serves from library.xml — regenerate it so
         # the smoke restart below picks up the new catalog. Snapshot the
         # previous catalog first so a post-swap failure can restore it.
-        library_path = zims_dir.parent / "library.xml"
         library_backup = library_path.read_bytes() if library_path.is_file() else None
         superseded_name = superseded[-1].name if superseded else None
         try:
@@ -656,12 +804,65 @@ def apply_updates(
             "sha256": entry.sha256,
             "updated": datetime.now(UTC).date().isoformat(),
         }
+        # The updater owns what it installs: managed sheds the superseded
+        # names and gains the new file (GC's ownership bookkeeping).
+        managed = state["managed"]
+        managed[:] = [
+            name for name in managed if name not in {p.name for p in superseded}
+        ]
+        if entry.filename not in managed:
+            managed.append(entry.filename)
         save_state(state, state_path)
         _regenerate_zims_json(zims_dir, sources, state, licenses)
         for old_path in superseded:
             old_path.unlink()
         used_bytes = used_bytes - superseded_bytes + target.stat().st_size
         applied.append(entry.filename)
+    # GC (content-quality Task 6): shed managed ZIMs whose source no
+    # longer ships them (e.g. the Task-4 Borden zimit ZIM). Runs after the
+    # updates' swaps + catalog regens have succeeded — and also when
+    # nothing updated at all, which is exactly how a retired source is
+    # shed. Same discipline as an update: catalog regen + smoke after the
+    # staging move, rollback (files moved back, previous catalog
+    # restored) on failure, finalize only after smoke passes.
+    moved = gc_removed_zims(zims_dir, state, _manifest_stems(sources))
+    if moved:
+        library_backup = library_path.read_bytes() if library_path.is_file() else None
+        try:
+            catalog_updater(zims_dir, updates[-1].available if updates else None, None)
+            smoke(zims_dir)
+        except Exception as exc:
+            for gc_path in moved:
+                os.replace(gc_path, zims_dir / gc_path.name)
+            gc_dir.rmdir()
+            if library_backup is not None:
+                library_path.write_bytes(library_backup)
+            elif library_path.is_file():
+                library_path.unlink()
+            names = ", ".join(path.name for path in moved)
+            raise UpdateError(
+                f"post-GC catalog/smoke check failed after collecting "
+                f"{names}; rolled back to the pre-GC state: {exc}"
+            ) from exc
+        collected = {path.name for path in moved}
+        _regenerate_zims_json(
+            zims_dir,
+            sources,
+            state,
+            licenses,
+            removed_stems={path.stem for path in moved},
+        )
+        # Bookkeeping converges on the surviving set: collected files are
+        # forgotten (so a stale installed record can never resurrect the
+        # entry), .gc/ is deleted, and the state hits disk atomically.
+        for name, record in list(state["installed"].items()):
+            if record.get("filename") in collected:
+                del state["installed"][name]
+        state["managed"] = [
+            name for name in state["managed"] if name not in collected
+        ]
+        save_state(state, state_path)
+        shutil.rmtree(gc_dir)
     return applied
 
 
@@ -771,7 +972,38 @@ def main(argv=None) -> int:
         action="store_true",
         help="probe connectivity first; offline exits 0 quietly (timer use)",
     )
+    seed = subparsers.add_parser(
+        "seed-managed",
+        help="seed the state file's managed set from the installed ZIMs "
+        "(provision-time; offline)",
+    )
+    seed.add_argument("--manifest", type=Path, default=Path("manifest.yaml"))
+    seed.add_argument("--licenses", type=Path, default=Path("licenses.yaml"))
+    seed.add_argument(
+        "--zims-dir",
+        type=Path,
+        default=Path("data/zims"),
+        help="installed ZIM directory (default: data/zims/)",
+    )
+    seed.add_argument(
+        "--state",
+        type=Path,
+        default=Path("data/updates-state.json"),
+        help="updater state file (default: data/updates-state.json)",
+    )
     args = parser.parse_args(argv)
+
+    if args.command == "seed-managed":
+        # Provision-time seeding: offline by construction (no client is
+        # ever opened), so a bare appliance provision works with no WAN.
+        try:
+            sources = load_manifest(args.manifest, args.licenses)
+            managed = seed_managed(sources, args.zims_dir, args.state)
+        except (ManifestError, UpdateError) as exc:
+            print(f"error: update seed-managed failed: {exc}", file=sys.stderr)
+            return 1
+        print(f"managed set: {len(managed)} ZIM(s) recorded in {args.state}")
+        return 0
 
     if args.command == "apply" and args.if_online and not _probe_online():
         print("offline, nothing to do")
