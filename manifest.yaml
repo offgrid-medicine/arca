@@ -618,8 +618,10 @@ sources:
       (https://www.usa.gov/government-copyright, verified 2026-12-05). URL
       verified live 2026-12-05: 301 -> load balancer -> mirror redirect
       chain, final 200, 6124912298 bytes. Book pages and chapter files are
-      re-packaged from the pinned Kiwix zimit scrape; per-book attribution
-      is quoted from each book page at build time and logged.
+      re-packaged from the pinned Kiwix zimit scrape; attribution is
+      source-level (US federal government work, public domain under 17
+      U.S.C. 105) and each book's build is logged with its page title and
+      file count.
 
   - name: fas-military-medicine
     content_type: reference

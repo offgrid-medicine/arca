@@ -768,7 +768,10 @@ def test_borden_entry_is_a_pinned_build_input():
     assert source.update_policy == "pinned"
     note = source.license_note or ""
     assert "re-packaged from the pinned Kiwix zimit scrape" in note
-    assert "per-book attribution" in note
+    # Ruling CQ-R3: attribution is source-level; the note must describe
+    # the behavior that actually occurs (per-book build logging).
+    assert "source-level" in note
+    assert "page title and file count" in note
 
 
 def test_borden_books_payload_requires_zim_download(tmp_path):
