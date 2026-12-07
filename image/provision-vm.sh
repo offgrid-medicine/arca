@@ -81,7 +81,7 @@ die() {
 
 preflight() {
     local missing=0 tool
-    for tool in ssh scp curl sha256sum; do
+    for tool in ssh scp curl sha256sum uv; do
         if ! command -v "${tool}" >/dev/null 2>&1; then
             echo "preflight: missing required tool: ${tool}" >&2
             missing=1
@@ -189,6 +189,29 @@ copy_if_changed() {
     fi
     log "  > ${base} (${size} bytes)"
     scp "${SCP_OPTS[@]}" "${src}" "${SSH_TARGET}:${GUEST_STAGE}/${base}"
+}
+
+# Appliance-level site config (identity pack, Task 3): when appliance.yaml
+# declares a site_domain, stage it for the guest's pack installers as
+# site.env (compendium.packs site-env renders validated KEY=VALUE lines;
+# validated domains are [a-z0-9.-], safe to source). No site_domain -> no
+# site.env -> the identity installer skips (ruling IN-R2: packs land dark
+# until appliance.yaml enables them); a present-but-empty domain in a
+# site.env is a misconfiguration the installer refuses loudly.
+push_site_config() {
+    local site_env
+    site_env="$(cd "${REPO_ROOT}" && uv run python -m compendium.packs site-env \
+        appliance.yaml packs/)" || die "compendium.packs site-env failed"
+    if [[ -n "${site_env}" ]]; then
+        log "  > site.env ($(printf '%s\n' "${site_env}" | head -n 1))"
+        local tmp
+        tmp="$(mktemp)"
+        printf '%s\n' "${site_env}" > "${tmp}"
+        scp "${SCP_OPTS[@]}" "${tmp}" "${SSH_TARGET}:${GUEST_STAGE}/site.env"
+        rm -f "${tmp}"
+    else
+        guest_ssh "rm -f '${GUEST_STAGE}/site.env'"
+    fi
 }
 
 # Generic content-pack hook (university pack, Task 4): a pack ships when
@@ -302,8 +325,10 @@ copy_payload() {
         rm -f "${expected_list}"
         # Content packs (university pack, Task 4): push each pack payload
         # the pipeline emitted; the guest installer's generic hook runs
-        # the pack's own installer.
+        # the pack's own installer. Site config (identity pack, Task 3)
+        # rides along when appliance.yaml declares a site_domain.
         push_pack_payloads
+        push_site_config
     fi
     # Small files: always refresh so edits to units/installer and the
     # updater's license-gated inputs (manifest + licenses map) take effect.

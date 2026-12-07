@@ -1,0 +1,29 @@
+# Rendered by install-identity.sh into /etc/kanidmd/server.toml for the
+# pinned Kanidm 1.12.2 deb (manifest.yaml 'identity-kanidm'). @SITE_DOMAIN@
+# is appliance.yaml's site_domain, staged in the guest as site.env by
+# provision-vm.sh. Kanidm's domain is security-critical: changing it after
+# enrolment breaks registered credentials (kanidmd domain rename + re-
+# enrolment is the documented recovery), so the provisioned domain is
+# chosen once by the deployer.
+
+version = "2"
+domain = "@SITE_DOMAIN@"
+origin = "https://@SITE_DOMAIN@:8443"
+bindaddress = "[::]:8443"
+ldapbindaddress = "0.0.0.0:3636"
+db_path = "/var/lib/private/kanidmd/kanidm.db"
+tls_chain = "/etc/kanidmd/chain.pem"
+tls_key = "/etc/kanidmd/key.pem"
+log_level = "info"
+
+# TLS is mandatory: kanidm has no plaintext mode and there is no
+# insecure-listener knob to leave behind.
+#
+# passkeys: on PASSKEY-LIMITED sites (appliance.yaml passkeys: false, e.g.
+# a .local fallback domain) the site runs password + TOTP only. Kanidm
+# 1.12.2 has NO server-side passkey disable — spike-verified against the
+# pinned binaries: `group account-policy credential-type-minimum` is a
+# credential-class FLOOR, not a ceiling — so the limit is enforced
+# client-side (Chromium refuses passkey RP-IDs that are not registrable
+# domains). Recorded here so the rendered config says what the appliance
+# actually guarantees.

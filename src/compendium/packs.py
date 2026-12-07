@@ -435,11 +435,19 @@ def load_packs(packs_dir: Path) -> dict[str, Pack]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """CLI: ``python -m compendium.packs validate <appliance.yaml> <packs-dir>``.
+    """CLI: ``python -m compendium.packs <command> <appliance.yaml> <packs-dir>``.
 
-    Prints every refusal and warning to stderr and returns 1 when the
-    appliance has refusals (0 = valid, even with warnings).
+    ``validate`` prints every refusal and warning to stderr and returns 1
+    when the appliance has refusals (0 = valid, even with warnings).
     image/build-vm.sh's preflight refuses to build on a non-zero exit.
+
+    ``site-env`` prints the appliance's site config as KEY=VALUE lines for
+    shell consumption (provision-vm.sh stages them in the guest as
+    site.env; the identity installer renders kanidm's domain from them).
+    Prints nothing when no site_domain is declared — pack installers treat
+    an absent site.env as "pack not enabled" (ruling IN-R2: packs land
+    dark until appliance.yaml enables them). Domain syntax is validated
+    ([a-z0-9.-] by validate_site_domain), so the output is safe to source.
     """
     parser = argparse.ArgumentParser(prog="compendium.packs")
     subcommands = parser.add_subparsers(dest="command", required=True)
@@ -448,14 +456,31 @@ def main(argv: list[str] | None = None) -> int:
     )
     validate_cmd.add_argument("appliance", type=Path)
     validate_cmd.add_argument("packs_dir", type=Path)
+    site_env_cmd = subcommands.add_parser(
+        "site-env",
+        help="print the appliance site config as KEY=VALUE lines (empty when unset)",
+    )
+    site_env_cmd.add_argument("appliance", type=Path)
+    site_env_cmd.add_argument("packs_dir", type=Path)
     args = parser.parse_args(argv)
 
     try:
         appliance = load_appliance(args.appliance)
-        packs = load_packs(args.packs_dir)
+        if args.command == "validate":
+            packs = load_packs(args.packs_dir)
+        else:
+            packs = {}
     except PackError as exc:
         print(f"validation failed: {exc}", file=sys.stderr)
         return 1
+
+    if args.command == "site-env":
+        if appliance.site_domain is None:
+            return 0
+        print(f"SITE_DOMAIN={appliance.site_domain}")
+        print(f"PASSKEYS={'true' if appliance.passkeys else 'false'}")
+        return 0
+
     report = validate_appliance(appliance, packs)
     for refusal in report.refusals:
         print(f"refusal: {refusal}", file=sys.stderr)

@@ -75,3 +75,11 @@ mit:
   name: MIT License
   spdx_or_url: MIT
   redistribution: true
+# Identity pack, Task 3: the pinned Kanidm debs (payload: tool) are
+# MPL-2.0 open source (deb copyright file: "License: MPL-2.0", upstream
+# github.com/kanidm/kanidm, verified 2026-12-07 from the pinned 1.12.2
+# debs); MPL-2.0 permits redistribution of unmodified copies.
+mpl-2.0:
+  name: Mozilla Public License 2.0
+  spdx_or_url: MPL-2.0
+  redistribution: true

@@ -1,0 +1,484 @@
+"""Identity pack appliance integration (identity pack, Task 3).
+
+Layer pinned here (grep-level, like tests/test_university.py):
+
+- The Kanidm packaging spike outcome: manifest pin entry (community PPA
+  debs, v1.12.2, amd64+arm64), MPL-2.0 allowlist entry.
+- ``compendium.siteca``: the per-site CA + Kanidm leaf certificate
+  (cryptography only) — CA is a real CA, leaf SAN carries the site domain,
+  leaf chains to the CA, key files are 0o600, the CA fingerprint uses the
+  colon-hex SHA-256 convention, re-runs never rotate the CA.
+- The guest-side shell/systemd artifacts: server.toml.tmpl, the installer
+  (preflight, in-guest sha256 verify, dark-pack skip per ruling IN-R2,
+  cmp-idempotent marker + conditional hub restart, 0600-root credentials,
+  never-echoed secrets, T7 live-verify markers), the kanidm unit (verbatim
+  from the pinned deb), and the weekly backup unit/timer (offline
+  ``kanidmd database backup``, trap-guaranteed daemon restart, rotation
+  TODO recorded).
+- The provision path: appliance.yaml site_domain reaches the guest as
+  site.env via provision-vm.sh + the ``compendium.packs site-env``
+  subcommand; install-in-guest.sh stays domain-agnostic.
+"""
+
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import ExtensionOID
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+IDENTITY_IMAGE = REPO_ROOT / "image" / "identity"
+KANIDM_SERVICE = IDENTITY_IMAGE / "kanidm.service"
+BACKUP_SERVICE = IDENTITY_IMAGE / "arca-kanidm-backup.service"
+BACKUP_TIMER = IDENTITY_IMAGE / "arca-kanidm-backup.timer"
+SERVER_TMPL = IDENTITY_IMAGE / "server.toml.tmpl"
+INSTALL_SCRIPT = IDENTITY_IMAGE / "install-identity.sh"
+PROVISION_VM = REPO_ROOT / "image" / "provision-vm.sh"
+INSTALL_IN_GUEST = REPO_ROOT / "image" / "vm" / "install-in-guest.sh"
+
+PINNED_SHA256 = {
+    "kanidmd_1.12.2_amd64.deb": (
+        "8aa0c46a405a0fd7f5999c340060784b211d97f09ebbdf069d426fa09ad26eef"
+    ),
+    "kanidm-cli_1.12.2_amd64.deb": (
+        "f718dcc5c7b007986eefacbf266ea6eb28db06d41d98fbf87ce1c551109e3768"
+    ),
+    "kanidmd_1.12.2_arm64.deb": (
+        "f63052ae2bd0f56d6435af650fee889b8b9a3cd14b4e1ae7391f4ff1a08c4dbe"
+    ),
+    "kanidm-cli_1.12.2_arm64.deb": (
+        "fffb694d41cafc461fb79cc8a5b538ba6eeb3ba886d4a1e66bccd68afc93c30c"
+    ),
+}
+
+
+def bash_syntax_ok(path: Path) -> None:
+    result = subprocess.run(
+        ["bash", "-n", str(path)], check=False, capture_output=True, text=True
+    )
+    assert result.returncode == 0, f"bash -n {path.name} failed: {result.stderr}"
+
+
+def read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+# --- Spike record: manifest pin + license allowlist ---------------------------
+
+
+def test_identity_kanidm_tool_entry_present_with_evidence():
+    from compendium.manifest import load_licenses, load_manifest
+
+    licenses = load_licenses(REPO_ROOT / "licenses.yaml")
+    assert licenses["mpl-2.0"]["redistribution"] is True
+
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    by_name = {source.name: source for source in sources}
+    tool = by_name["identity-kanidm"]
+    assert tool.payload == "tool"
+    assert tool.fetch_method == "http"
+    assert tool.license == "mpl-2.0"
+    assert tool.update_policy == "pinned"
+    assert tool.placeholder is False
+    # Both target arches, server + CLI, served from the community PPA.
+    assert len(tool.urls) == 4
+    for url in tool.urls:
+        assert url.startswith("https://kanidm.github.io/kanidm_ppa/"), url
+        assert "1.12.2" in url
+        assert "#" in url, "each URL carries its staged-name fragment"
+    assert "amd64" in tool.urls[0] and "arm64" in tool.urls[2]
+    # The sha256 pins the spike recorded from the live fetch.
+    assert tool.sha256 == PINNED_SHA256
+    note = tool.license_note or ""
+    assert "MPL-2.0" in note
+    assert "2026-12-07" in note
+    assert "community PPA" in note
+
+
+def test_data_identity_carries_the_pinned_debs():
+    # The spike fetched the artifacts through the designated live fetch;
+    # they live in the gitignored data/ dir like the Kolibri pex.
+    identity_dir = REPO_ROOT / "data" / "identity"
+    for name, digest in PINNED_SHA256.items():
+        artifact = identity_dir / name
+        assert artifact.is_file(), f"spike artifact missing: {artifact}"
+        import hashlib
+
+        assert hashlib.sha256(artifact.read_bytes()).hexdigest() == digest, name
+
+
+# --- compendium.siteca ---------------------------------------------------------
+
+
+@pytest.fixture
+def issued(tmp_path):
+    from compendium import siteca
+
+    out_dir = tmp_path / "certs"
+    fp = siteca.issue(domain="pilot.arca.internal", out_dir=out_dir)
+    return out_dir, fp
+
+
+def _load_pem_cert(path: Path):
+    return x509.load_pem_x509_certificate(path.read_bytes())
+
+
+def test_siteca_ca_is_a_real_ca_and_self_signed(issued):
+    out_dir, _ = issued
+    ca = _load_pem_cert(out_dir / "ca.pem")
+    basic = ca.extensions.get_extension_for_oid(ExtensionOID.BASIC_CONSTRAINTS)
+    assert basic.value.ca is True
+    assert ca.issuer == ca.subject
+    # ECDSA P-256, signed by its own key.
+    assert isinstance(ca.public_key(), ec.EllipticCurvePublicKey)
+    ca.public_key().verify(
+        ca.signature, ca.tbs_certificate_bytes, ec.ECDSA(ca.signature_hash_algorithm)
+    )
+
+
+def test_siteca_leaf_carries_the_domain_and_chains_to_the_ca(issued):
+    out_dir, _ = issued
+    ca = _load_pem_cert(out_dir / "ca.pem")
+    leaf = _load_pem_cert(out_dir / "chain.pem")
+    san = leaf.extensions.get_extension_for_oid(
+        ExtensionOID.SUBJECT_ALTERNATIVE_NAME
+    )
+    assert san.value.get_values_for_type(x509.DNSName) == ["pilot.arca.internal"]
+    assert leaf.issuer == ca.subject
+    ca.public_key().verify(
+        leaf.signature,
+        leaf.tbs_certificate_bytes,
+        ec.ECDSA(leaf.signature_hash_algorithm),
+    )
+    # chain.pem is leaf + CA so kanidm serves the full chain.
+    chain_certs = x509.load_pem_x509_certificates((out_dir / "chain.pem").read_bytes())
+    assert len(chain_certs) == 2
+    assert chain_certs[1].subject == ca.subject
+
+
+def test_siteca_key_files_are_owner_only(issued):
+    out_dir, _ = issued
+    for name in ("ca-key.pem", "key.pem"):
+        mode = (out_dir / name).stat().st_mode & 0o777
+        assert mode == 0o600, f"{name} must be 0o600, got {oct(mode)}"
+
+
+def test_siteca_fingerprint_is_colon_hex_sha256_of_der(issued):
+    _, fp = issued
+    assert re.fullmatch(r"([0-9a-f]{2}:){31}[0-9a-f]{2}", fp), fp
+    out_dir, _ = issued
+    der = (out_dir / "ca.pem").read_bytes()
+    ca = x509.load_pem_x509_certificate(der)
+    digest = hashes.Hash(hashes.SHA256())
+    digest.update(ca.public_bytes(serialization.Encoding.DER))
+    hexed = digest.finalize().hex()
+    expected = ":".join(hexed[i : i + 2] for i in range(0, 64, 2))
+    assert fp == expected
+
+
+def test_siteca_rerun_keeps_the_same_ca(tmp_path):
+    from compendium import siteca
+
+    out_dir = tmp_path / "certs"
+    first = siteca.issue(domain="pilot.arca.internal", out_dir=out_dir)
+    ca_before = (out_dir / "ca.pem").read_bytes()
+    second = siteca.issue(domain="pilot.arca.internal", out_dir=out_dir)
+    # Idempotent re-run: the CA (and its fingerprint) never rotates —
+    # enrolled sites trust it out of band.
+    assert (out_dir / "ca.pem").read_bytes() == ca_before
+    assert first == second
+
+
+def test_siteca_partial_ca_state_refuses(tmp_path):
+    from compendium import siteca
+
+    out_dir = tmp_path / "certs"
+    siteca.issue(domain="pilot.arca.internal", out_dir=out_dir)
+    (out_dir / "ca.pem").unlink()
+    with pytest.raises(siteca.SiteCAError, match="partial"):
+        siteca.issue(domain="pilot.arca.internal", out_dir=out_dir)
+
+
+def test_siteca_cli_issue_round_trip(tmp_path, capsys):
+    from compendium import siteca
+
+    out_dir = tmp_path / "certs"
+    rc = siteca.main(
+        ["issue", "--domain", "pilot.arca.internal", "--dir", str(out_dir)]
+    )
+    assert rc == 0
+    assert re.fullmatch(r"([0-9a-f]{2}:){31}[0-9a-f]{2}", capsys.readouterr().out.strip())
+    assert (out_dir / "ca.pem").is_file()
+
+
+# --- server.toml.tmpl -----------------------------------------------------------
+
+
+def test_server_toml_template_carries_domain_ports_and_tls():
+    tmpl = read(SERVER_TMPL)
+    # Kanidm 1.12.2 config schema (verified against the deb's example).
+    assert 'version = "2"' in tmpl
+    assert 'domain = "@SITE_DOMAIN@"' in tmpl
+    assert 'origin = "https://@SITE_DOMAIN@:8443"' in tmpl
+    assert 'bindaddress = "[::]:8443"' in tmpl  # pack.yaml: kanidm-https 8443
+    assert 'ldapbindaddress = "0.0.0.0:3636"' in tmpl  # kanidm-ldaps 3636
+    assert 'tls_chain = "/etc/kanidmd/chain.pem"' in tmpl
+    assert 'tls_key = "/etc/kanidmd/key.pem"' in tmpl
+    assert "db_path" in tmpl
+    # TLS is mandatory: no plaintext listener knob may appear.
+    assert "http.bind" not in tmpl
+    # passkeys:false (PASSKEY-LIMITED) has no server-side switch in 1.12.2
+    # (spike-verified) — the template must say so honestly rather than
+    # carrying a made-up key kanidmd would reject.
+    assert "passkeys" in tmpl
+    assert "PASSKEY-LIMITED" in tmpl
+
+
+# --- install-identity.sh ---------------------------------------------------------
+
+
+def test_install_identity_script_syntax_and_preflight():
+    assert INSTALL_SCRIPT.is_file(), "missing image/identity/install-identity.sh"
+    bash_syntax_ok(INSTALL_SCRIPT)
+    text = read(INSTALL_SCRIPT)
+    assert "set -euo pipefail" in text
+
+    # Preflight requires the pack files it installs.
+    preflight = text.split("preflight()", 1)[1].split("\n}", 1)[0]
+    for f in (
+        "kanidm.service",
+        "arca-kanidm-backup.service",
+        "arca-kanidm-backup.timer",
+        "server.toml.tmpl",
+    ):
+        assert f in preflight
+    # And the pinned debs: staged in the payload or already installed.
+    assert "payload" in preflight and "/opt/compendium/identity" in preflight
+
+
+def test_install_identity_verifies_deb_digests_against_manifest():
+    # Pex discipline: the guest re-verifies the pushed debs against the
+    # same digests the manifest pins (host-side fetch verification).
+    text = read(INSTALL_SCRIPT)
+    for name, digest in PINNED_SHA256.items():
+        arch = "AMD64" if "amd64" in name else "ARM64"
+        pkg = "KANIDMD" if name.startswith("kanidmd") else "KANIDM_CLI"
+        match = re.search(
+            rf"^{pkg}_DEB_SHA256_{arch}=\"({digest})\"", text, re.MULTILINE
+        )
+        assert match, f"install-identity.sh must pin {pkg} {arch} = manifest digest"
+    assert "sha256sum -c" in text
+    # The install arch is the guest's arch, not the host's.
+    assert "dpkg --print-architecture" in text
+
+
+def test_install_identity_skips_dark_and_refuses_empty_domain():
+    # Ruling IN-R2: packs land dark until appliance.yaml enables them.
+    # provision writes site.env only when site_domain is declared; the
+    # installer skips (exit 0) when it is absent and refuses an empty one.
+    text = read(INSTALL_SCRIPT)
+    assert "site.env" in text
+    assert "skipping" in text
+    assert "IN-R2" in text
+    skip_branch = text.split('if [[ ! -f "${SITE_ENV}" ]]', 1)[1].split("fi", 1)[0]
+    assert "exit 0" in skip_branch
+    assert 'die "site.env' in text or "SITE_DOMAIN empty" in text
+
+
+def test_install_identity_renders_server_toml_from_site_domain():
+    text = read(INSTALL_SCRIPT)
+    assert "server.toml.tmpl" in text
+    assert "@SITE_DOMAIN@" in text
+    assert "/etc/kanidmd/server.toml" in text
+    # In-guest hostname-verified access: site_domain must resolve on the
+    # guest itself, not only on LAN clients via deployer DNS.
+    hosts_fn = text.split("ensure_hosts_entry()", 1)[1].split("\n}", 1)[0]
+    assert "/etc/hosts" in hosts_fn
+    assert "127.0.0.1" in hosts_fn
+
+
+def test_install_identity_uses_siteca_for_the_per_site_ca():
+    text = read(INSTALL_SCRIPT)
+    assert "compendium.siteca" in text
+    assert "issue" in text
+    assert "--domain" in text
+    # The CA + fingerprint land in the ops payload for the verification
+    # ceremony; the CA private key never leaves /etc/arca/kanidm (0o600).
+    assert "/etc/arca/kanidm" in text
+    assert "ca.pem" in text
+    assert "ca.fingerprint" in text
+    venv_python = "/opt/compendium/venv/bin/python"
+    assert venv_python in text
+
+
+def test_install_identity_bootstrap_is_the_spike_verified_cli():
+    # Subcommand shapes verified against the pinned 1.12.2 binaries during
+    # the spike; the interactive-password + recover-account stdout parsing
+    # paths are marked for T7 live verification (university-wave pattern).
+    text = read(INSTALL_SCRIPT)
+    assert "recover-account admin" in text
+    assert "T7 LIVE VERIFY" in text
+    assert "service-account create svc_arca_people" in text
+    assert "service-account api-token generate" in text
+    assert "-w svc_arca_people" in text or "svc_arca_people arca-people" in text
+
+
+def test_install_identity_credentials_are_root_only_and_never_echoed():
+    # The admin password and the service-account token are written to
+    # root-only credential files and never echoed/logged/printed.
+    text = read(INSTALL_SCRIPT)
+    assert 'ADMIN_CRED="/etc/arca/kanidm-admin"' in text
+    assert 'TOKEN_CRED="/etc/arca/kanidm-service-account"' in text
+    for var in ("${token}", "${pw}", "${password}"):
+        for line in text.splitlines():
+            if var in line:
+                stripped = line.strip()
+                assert stripped.startswith(("printf", "[[ -n", "install ", "local ")), (
+                    line
+                )
+    assert re.search(
+        r'install -m 0600 -o root -g root /dev/null "\$\{ADMIN_CRED\}"', text
+    )
+    assert re.search(
+        r'install -m 0600 -o root -g root /dev/null "\$\{TOKEN_CRED\}"', text
+    )
+    # The credential directory is created before the files (T6 finding).
+    assert "install -d" in text
+    # Neither unit may mention the token or password.
+    for unit in (KANIDM_SERVICE, BACKUP_SERVICE, BACKUP_TIMER):
+        unit_text = read(unit).lower()
+        assert "token" not in unit_text
+        assert "password" not in unit_text
+
+
+def test_install_identity_writes_hub_enablement_marker():
+    # Same contract as the university marker: the hub unit reads
+    # /etc/arca/identity-enabled as an optional EnvironmentFile; content is
+    # cmp-idempotent and the hub restart is conditional on change.
+    text = read(INSTALL_SCRIPT)
+    assert "/etc/arca/identity-enabled" in text
+    assert "ARCA_IDENTITY_ARGS=--people-url http://127.0.0.1:8084" in text
+
+    main_body = text.split("main() {", 1)[1]
+    assert main_body.index("write_enablement_marker") < main_body.index("install_units")
+    install_units_fn = text.split("install_units()", 1)[1].split("\n}", 1)[0]
+    assert "systemctl restart compendium-hub.service" in install_units_fn
+    marker_fn = text.split("write_enablement_marker()", 1)[1].split("\n}", 1)[0]
+    assert "cmp " in marker_fn and "mktemp" in marker_fn
+    assert "hub restart skipped (marker unchanged)" in marker_fn
+
+
+def test_install_identity_enables_kanidm_and_backup_timer():
+    text = read(INSTALL_SCRIPT)
+    assert "daemon-reload" in text
+    assert re.search(
+        r"systemctl enable[^\n]*kanidm\.service[^\n]*arca-kanidm-backup\.timer",
+        text,
+    )
+    # The hub restart is conditional; kanidm restarts only when its
+    # config/certs changed (re-provision must not bounce a live IdP).
+    assert "KANIDM_NEEDS_RESTART" in text or "restart_units" in text
+
+
+# --- systemd units -----------------------------------------------------------------
+
+
+def test_kanidm_service_is_the_pinned_debs_unit():
+    unit = read(KANIDM_SERVICE)
+    assert KANIDM_SERVICE.is_file(), "missing image/identity/kanidm.service"
+    # The pinned deb ships a hardened unit; the appliance runs that unit
+    # verbatim (provenance header in the file), it is not hand-rolled.
+    assert "kanidmd 1.12.2 deb" in unit
+    assert "ExecStart=/usr/bin/kanidmd server" in unit
+    assert "DynamicUser=yes" in unit
+    assert "Group=kanidmd" in unit
+    assert "StateDirectory=kanidmd" in unit
+    assert "NoNewPrivileges=true" in unit
+    assert "WantedBy=multi-user.target" in unit
+
+
+def test_backup_unit_runs_offline_backup_with_guaranteed_restart():
+    unit = read(BACKUP_SERVICE)
+    assert BACKUP_SERVICE.is_file(), "missing arca-kanidm-backup.service"
+    assert "Type=oneshot" in unit
+    # kanidmd database backup is OFFLINE (spike-verified): the unit stops
+    # the daemon first and the trap restarts it even when the backup
+    # fails — a failed backup must never leave the site without its IdP.
+    assert "systemctl stop kanidmd.service" in unit
+    assert "database backup /var/backups/kanidm" in unit
+    assert 'trap "systemctl start kanidmd.service" EXIT' in unit
+    # Rotation is an honest placeholder, recorded where the operator looks.
+    assert "TODO" in unit and "rotation" in unit.lower()
+
+
+def test_backup_timer_is_weekly_and_persistent():
+    unit = read(BACKUP_TIMER)
+    assert BACKUP_TIMER.is_file(), "missing arca-kanidm-backup.timer"
+    assert "OnCalendar=weekly" in unit
+    # Offline appliances must catch up a missed weekly run on boot.
+    assert "Persistent=true" in unit
+    assert "arca-kanidm-backup.service" in unit
+    assert "WantedBy=timers.target" in unit
+
+
+# --- provision path: site_domain reaches the guest ---------------------------------
+
+
+def test_provision_vm_pushes_site_env_when_domain_declared():
+    text = read(PROVISION_VM)
+    bash_syntax_ok(PROVISION_VM)
+    hook = text.split("push_site_config()", 1)[1].split("\n}", 1)[0]
+    assert "compendium.packs site-env" in hook
+    assert "site.env" in hook
+    assert "appliance.yaml" in hook
+    # Only when a domain is declared: no site.env -> the identity
+    # installer skips (dark pack, ruling IN-R2).
+    assert "rm -f" in hook
+    body = text.split("copy_payload()", 1)[1].split("\n}", 1)[0]
+    assert "push_site_config" in body
+
+
+def test_install_in_guest_hook_stays_domain_agnostic_for_identity():
+    text = read(INSTALL_IN_GUEST)
+    bash_syntax_ok(INSTALL_IN_GUEST)
+    assert re.search(r"^install_packs\(\)", text, re.MULTILINE)
+    assert "identity" not in text.lower()
+    assert "kanidm" not in text.lower()
+
+
+# --- packs site-env subcommand -------------------------------------------------------
+
+
+def test_packs_site_env_prints_shell_safe_lines(tmp_path, capsys):
+    from compendium import packs
+
+    appliance = tmp_path / "appliance.yaml"
+    appliance.write_text(
+        "packs: [identity]\n"
+        "ram_gb: 4\nstorage_gb: 40\nshape: full\n"
+        "site_domain: pilot.arca.internal\npasskeys: false\n"
+    )
+    (tmp_path / "packs").mkdir()
+    rc = packs.main(["site-env", str(appliance), str(tmp_path / "packs")])
+    assert rc == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "SITE_DOMAIN=pilot.arca.internal",
+        "PASSKEYS=false",
+    ]
+
+
+def test_packs_site_env_silent_without_domain(tmp_path, capsys):
+    from compendium import packs
+
+    appliance = tmp_path / "appliance.yaml"
+    appliance.write_text(
+        "packs: [university]\nram_gb: 4\nstorage_gb: 40\nshape: full\n"
+    )
+    (tmp_path / "packs").mkdir()
+    rc = packs.main(["site-env", str(appliance), str(tmp_path / "packs")])
+    assert rc == 0
+    assert capsys.readouterr().out == ""
