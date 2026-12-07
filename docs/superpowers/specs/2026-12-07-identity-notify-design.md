@@ -111,6 +111,7 @@ ports: {kanidm-https: 8443, kanidm-ldaps: 3636}
 hardware_floor: {ram_gb: 1, storage_gb: 2}   # provisional; validate RSS under OIDC load (research Q5)
 state: [credentials, identity-config]
 depends: [hub]
+content: {}             # required key per packs.py; identity carries no content payload
 ```
 
 ```yaml
@@ -119,10 +120,12 @@ name: notify
 class: system             # dispatch queue is state (comms-pack precedent)
 version: 1
 services: [arca-notify, opensmtpd]
-ports: {arca-notify: 8083, smtp: 25, submission: 587}
+# 8084, not 8083: 8083 is Kolibri's ZIP_CONTENT_PORT (university-pack Task 5 spike finding)
+ports: {arca-notify: 8084, smtp: 25, submission: 587}
 hardware_floor: {ram_gb: 1, storage_gb: 5}   # spool headroom; provisional
 state: [dispatch-queue]
 depends: [hub]            # identity optional — see "to" semantics
+content: {}               # required key per packs.py; notify carries no content payload
 ```
 
 Both floors provisional per the platform rule (refuse-to-build validation,

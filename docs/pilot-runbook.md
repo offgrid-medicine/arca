@@ -823,12 +823,13 @@ The wave-2 payload (~20 GiB of ZIMs + ~8 GiB of staged media) forced
 university pack (Khan EN+ES media + Kolibri's content storage) then
 outgrew the 40G VM overlay, so `VM_DISK_SIZE="60G"` in
 `image/build-vm.sh`. Both are pinned by tests. qcow2 is sparse — the
-host pays only for bytes actually written. An **existing smaller VM
-overlay is grown in place automatically** by `image/build-vm.sh`
-(non-destructive `qemu-img resize`; the guest rootfs follows on the next
-boot via cloud-init's growpart). For a clean rebuild instead (fresh
-first-boot import), stop the VM, delete `data/vm/`, and rebuild +
-re-provision — §8 has the exact commands.
+host pays only for bytes actually written. An existing smaller VM
+overlay is grown in place by `image/build-vm.sh` (non-destructive
+`qemu-img resize`; the guest rootfs then follows on the next boot via
+cloud-init's growpart) — a fresh 60G rebuild is live-verified; the
+in-place grow path is expected to work but is not yet live-verified. For
+a clean rebuild instead (fresh first-boot import), stop the VM, delete
+`data/vm/`, and rebuild + re-provision — §8 has the exact commands.
 
 ### Media: stored now, served later
 
@@ -1333,5 +1334,9 @@ a sampled lesson mp4 serves 206 partial-content through `:8082`; a
 manual oneshot re-run no-ops in seconds ("marker + channels verified").
 The filtered channels carry no zip content (mp4/perseus/png/vtt only),
 so Kolibri's alternate-origin zip-content port is never needed by these
-lessons — no extra VM forward. Bundle: 33.5 GiB total against the 64 GB
-budget (Khan ES media 4.7 GiB of its 8 GiB cap).
+lessons — no extra VM forward. Kolibri marked ~16,372 of the 17,125
+hardlinked files as available (~4.4% delta) — expected, not corruption:
+the channel db's `file_size` doesn't always match the staged bytes, and
+the ES media budget cut left some referenced files unstaged; affected
+lessons simply render without that file. Bundle: 33.5 GiB total against
+the 64 GB budget (Khan ES media 4.7 GiB of its 8 GiB cap).

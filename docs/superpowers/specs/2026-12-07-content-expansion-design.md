@@ -109,9 +109,10 @@ books, AHRQ corpus).
 
 ### Budget arithmetic (64 GB core)
 
-Current bundle ≈ **28.6 GiB**; the university pack adds ≈ **10 GiB**
+Current bundle ≈ **28.6 GiB**; the university pack adds ≈ **5 GiB**
 (Khan EN/ES media, OCW videos, Kolibri runtime). Post-university
-footprint ≈ **38.6 GiB**, leaving ≈ **25 GiB headroom** against the
+footprint ≈ **33.5 GiB** (validated on the 2026-12-07 live VM build),
+leaving ≈ **30 GiB headroom** against the
 never-connected core budget (platform design: the 64 GB budget bounds
 the never-connected core image only).
 
@@ -123,7 +124,7 @@ Tranche 1 estimated additions:
 - OpenStax ES pair: 2 × 200–450 MB ≈ **~0.6–0.9 GB**
 - OCW HST.176 zip: **~10–30 MB**
 
-Total ≈ **1.0–1.2 GB** → post-tranche footprint ≈ 39.8 GiB, ≈ 24 GiB
+Total ≈ **1.0–1.2 GB** → post-tranche footprint ≈ 34.7 GiB, ≈ 29 GiB
 headroom retained. The tranche is comfortably core-eligible; no item
 approaches the curation criteria's on-demand triggers (bytes,
 criticality, update cadence — all four PDF lanes are
