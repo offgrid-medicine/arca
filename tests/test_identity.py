@@ -16,6 +16,7 @@ Adversarial coverage (the wave's cryptographic heart must fail closed):
 
 import base64
 import json
+from datetime import UTC, datetime
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
@@ -69,7 +70,7 @@ def _bundle_persons():
     return [
         {
             "name": "jdoe",
-            "attrs": {"displayname": "Jane Doe", "email": "jane@example.org"},
+            "attrs": {"displayname": "Jane Doe", "mail": "jane@example.org"},
             "groups": ["medics"],
         },
         {
@@ -80,12 +81,12 @@ def _bundle_persons():
     ]
 
 
-def _make_payload(origin_site="site-a", persons=None, groups=None):
+def _make_payload(origin_site="site-a", persons=None, groups=None, exported_at=None):
     return build_bundle(
         origin_site=origin_site,
         persons=persons if persons is not None else _bundle_persons(),
         groups=groups if groups is not None else ["medics", "logistics"],
-        exported_at="2026-12-01T00:00:00+00:00",
+        exported_at=exported_at or "2026-12-01T00:00:00+00:00",
     )
 
 
@@ -271,20 +272,148 @@ def test_garbage_envelope_refused(tmp_path):
         )
 
 
-# --- export: data-only guarantee -------------------------------------------
+# --- clock-skew clamp (recipient-side, review Important #2) ------------------
+
+
+def test_far_future_exported_at_refused_on_parse():
+    payload = _make_payload(exported_at="2999-01-01T00:00:00+00:00")
+    with pytest.raises(BundleError, match="future|clock"):
+        parse_bundle(payload)
+
+
+def test_far_future_exported_at_refused_on_decrypt(tmp_path):
+    signer = generate_site_keys()
+    recipient, verified, _invite, _store = _verified_invite(tmp_path)
+    payload = _make_payload(exported_at="2999-01-01T00:00:00+00:00")
+    envelope = encrypt_bundle(payload, verified, signer.signing)
+    with pytest.raises(BundleError, match="future|clock"):
+        decrypt_verify(
+            envelope,
+            recipient.encryption,
+            {fingerprint(signer.signing.public_key()): signer.signing.public_key()},
+            now=datetime(2026, 12, 7, tzinfo=UTC),
+        )
+
+
+def test_exported_at_within_skew_tolerance_accepted(tmp_path):
+    signer = generate_site_keys()
+    recipient, verified, _invite, _store = _verified_invite(tmp_path)
+    # 3 minutes of clock skew is inside the ~5-minute tolerance
+    payload = _make_payload(exported_at="2026-12-07T00:03:00+00:00")
+    envelope = encrypt_bundle(payload, verified, signer.signing)
+    out = decrypt_verify(
+        envelope,
+        recipient.encryption,
+        {fingerprint(signer.signing.public_key()): signer.signing.public_key()},
+        now=datetime(2026, 12, 7, tzinfo=UTC),
+    )
+    assert out == payload
+
+
+def test_naive_timestamp_refused_not_typeerror():
+    # no timezone -> ambiguous, fail closed with a plain-language BundleError
+    payload = _make_payload(exported_at="2026-12-01T00:00:00")
+    with pytest.raises(BundleError, match="timezone"):
+        parse_bundle(payload)
+
+
+def test_naive_record_updated_at_refused_not_typeerror():
+    bundle = parse_bundle(_make_payload())
+    current = _current_state()
+    current["jdoe"] = PersonState(
+        attrs={"displayname": "Jane Doe"},
+        groups=[],
+        updated_at="2026-11-15T00:00:00",  # naive
+    )
+    with pytest.raises(BundleError, match="timezone"):
+        diff_bundle(bundle, current)
+
+
+# --- AAD: envelope metadata is cryptographically committed -------------------
+
+
+def test_tampered_ephemeral_pubkey_refused(tmp_path):
+    signer = generate_site_keys()
+    recipient, verified, _invite, _store = _verified_invite(tmp_path)
+    envelope = encrypt_bundle(_make_payload(), verified, signer.signing)
+    # swapping the ephemeral key breaks the AEAD tag even though the
+    # attacker may hold a valid-looking envelope
+    stranger = generate_site_keys()
+    envelope.ephemeral_pubkey = stranger.encryption.public_key()
+    with pytest.raises(BundleError, match="could not be decrypted|tampered"):
+        decrypt_verify(
+            envelope,
+            recipient.encryption,
+            {fingerprint(signer.signing.public_key()): signer.signing.public_key()},
+        )
+
+
+def test_readdressed_envelope_tag_breaks(tmp_path):
+    # an envelope cut for A cannot be re-addressed to B by rewriting
+    # recipient_fp: the committed metadata no longer matches the tag
+    signer = generate_site_keys()
+    _recipient, verified, _invite, _store = _verified_invite(tmp_path)
+    envelope = encrypt_bundle(_make_payload(), verified, signer.signing)
+    other = generate_site_keys()
+    envelope.recipient_fp = fingerprint(other.encryption.public_key())
+    with pytest.raises(BundleError):
+        decrypt_verify(
+            envelope,
+            other.encryption,
+            {fingerprint(signer.signing.public_key()): signer.signing.public_key()},
+        )
+
+
+# --- export: data-only guarantee (allowlist, ruling IN-R3) -------------------
 
 
 @pytest.mark.parametrize(
     "attr_key",
-    ["password", "TOTP_SECRET", "passkey", "primary_credential", "api_secret", "password_hash"],
+    [
+        # credential-shaped names (a denylist would be evaded by new names)
+        "password",
+        "pwd",
+        "passphrase",
+        "otp",
+        "TOTP_SECRET",
+        "passkey",
+        "primary_credential",
+        "api_secret",
+        "password_hash",
+        # and ANY other key: the allowlist is {name, displayname, mail} — full stop
+        "email",
+        "phone",
+        "ssh_keys",
+        "displayName",
+        "mail_alias",
+    ],
 )
-def test_export_refuses_credentialish_attrs(attr_key):
+def test_export_refuses_non_allowlisted_attrs(attr_key):
     persons = [{"name": "jdoe", "attrs": {"displayname": "Jane", attr_key: "x"}, "groups": []}]
     with pytest.raises(BundleError) as excinfo:
         _make_payload(persons=persons)
     message = str(excinfo.value)
     assert "jdoe" in message
-    assert attr_key.lower() in message.lower()
+    assert attr_key in message
+    assert "allowlist" in message
+
+
+def test_export_allowlisted_attrs_round_trip():
+    # exactly {name, displayname, mail} + groups ship in a bundle
+    persons = [
+        {
+            "name": "jdoe",
+            "attrs": {"name": "jdoe", "displayname": "Jane Doe", "mail": "jane@example.org"},
+            "groups": ["medics"],
+        }
+    ]
+    bundle = parse_bundle(_make_payload(persons=persons))
+    assert bundle["persons"][0]["attrs"] == {
+        "name": "jdoe",
+        "displayname": "Jane Doe",
+        "mail": "jane@example.org",
+    }
+    assert bundle["persons"][0]["groups"] == ["medics"]
 
 
 def test_export_allows_clean_attrs():
@@ -293,7 +422,7 @@ def test_export_allows_clean_attrs():
     assert bundle["origin_site"] == "site-a"
     assert bundle["persons"][0]["attrs"] == {
         "displayname": "Jane Doe",
-        "email": "jane@example.org",
+        "mail": "jane@example.org",
     }
     assert bundle["groups"] == ["logistics", "medics"]  # sorted set
 
@@ -331,6 +460,17 @@ def test_invite_fingerprint_mismatch_refused():
     invite = create_invite("site-b", recipient.encryption.public_key())
     with pytest.raises(InviteError, match="fingerprint"):
         verify_invite(invite, "aa:bb:cc")
+
+
+def test_invite_non_string_pubkey_refused_not_attributeerror():
+    raw = {
+        "format": INVITE_FORMAT,
+        "site": "site-b",
+        "fingerprint": "aa:bb",
+        "enc_pubkey_pem": 12345,  # not a PEM string
+    }
+    with pytest.raises(InviteError, match="key"):
+        verify_invite(json.dumps(raw), "aa:bb")
 
 
 def test_invite_tampered_pubkey_refused():
@@ -381,6 +521,12 @@ def test_invite_store_unknown_fingerprint_refused(tmp_path):
     _recipient, _verified, _invite, store = _verified_invite(tmp_path / "store.json")
     with pytest.raises(InviteError, match="no verified invite"):
         store.load("aa:bb:cc")
+
+
+def test_invite_store_written_owner_only(tmp_path):
+    _recipient, _verified, _invite, _store = _verified_invite(tmp_path / "store.json")
+    mode = (tmp_path / "store.json").stat().st_mode & 0o777
+    assert mode == 0o600
 
 
 def test_encrypt_refuses_unverified_recipient_key(tmp_path):
@@ -435,7 +581,7 @@ def test_diff_per_attribute_lww_bundle_wins_newer(tmp_path):
     persons = [
         {
             "name": "jdoe",
-            "attrs": {"displayname": "Jane D.", "email": "jane@new.example.org"},
+            "attrs": {"displayname": "Jane D.", "mail": "jane@new.example.org"},
             "groups": [],
         }
     ]
@@ -443,11 +589,10 @@ def test_diff_per_attribute_lww_bundle_wins_newer(tmp_path):
     (diff,) = diff_bundle(bundle, _current_state())
     assert diff.action == "update"
     assert diff.attrs["displayname"] == "Jane D."
-    assert diff.attrs["email"] == "jane@new.example.org"
-    # ...while attributes the bundle does not carry are kept untouched
-    assert diff.attrs["phone"] == "+1-555-0100"
+    assert diff.attrs["mail"] == "jane@new.example.org"
+    assert diff.attrs["phone"] == "+1-555-0100"  # directory-only attr kept
     assert "phone" not in diff.changed_attrs
-    assert set(diff.changed_attrs) == {"displayname", "email"}
+    assert set(diff.changed_attrs) == {"displayname", "mail"}
 
 
 def test_diff_per_attribute_lww_directory_keeps_when_newer():
@@ -498,7 +643,7 @@ def test_apply_confirm_true_applies():
     by_name = {c[0]: c for c in client.calls}
     assert by_name["rroe"][3] is True  # create flag
     assert by_name["jdoe"][3] is False  # update flag
-    assert by_name["jdoe"][1]["email"] == "jane@example.org"
+    assert by_name["jdoe"][1]["mail"] == "jane@example.org"
 
 
 def test_apply_abort_leaves_client_untouched():
@@ -705,3 +850,35 @@ def test_cli_plain_language_error_and_nonzero_exit(tmp_path, capsys):
     rc = main(["invite", "verify", "--invite", str(tmp_path / "missing.json"), "--fingerprint", "aa", "--store", str(tmp_path / "s.json")])
     assert rc != 0
     assert "error" in capsys.readouterr().err.lower()
+
+
+def test_cli_import_refuses_far_future_bundle(tmp_path, capsys):
+    # a bundle from a site with a wildly skewed clock must not import —
+    # and the CLI must say so in plain language, non-zero exit
+    bundle_path = tmp_path / "bundle.json"
+    bundle_path.write_bytes(_make_payload(exported_at="2999-01-01T00:00:00+00:00"))
+    state_path = tmp_path / "state.json"
+    state_path.write_text(json.dumps({"persons": []}))
+    rc = main(
+        [
+            "import",
+            "--bundle", str(bundle_path),
+            "--state-from", str(state_path),
+            "--out", str(tmp_path / "applied.json"),
+            "--yes",
+        ]
+    )
+    assert rc != 0
+    err = capsys.readouterr().err
+    assert "future" in err or "clock" in err
+    assert not (tmp_path / "applied.json").exists()
+
+
+def test_cli_diff_refuses_naive_timestamp_bundle(tmp_path, capsys):
+    bundle_path = tmp_path / "bundle.json"
+    bundle_path.write_bytes(_make_payload(exported_at="2026-12-01T00:00:00"))
+    state_path = tmp_path / "state.json"
+    state_path.write_text(json.dumps({"persons": []}))
+    rc = main(["diff", "--bundle", str(bundle_path), "--state-from", str(state_path)])
+    assert rc != 0
+    assert "timezone" in capsys.readouterr().err.lower()

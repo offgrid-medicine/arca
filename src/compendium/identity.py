@@ -4,8 +4,14 @@ The identity-notify wave's federation path: site A exports its people as a
 bundle, encrypts it to site B's key, and transports it by sneakernet; site B
 verifies, diffs per person against its directory, and applies with admin
 confirmation. Credentials (passwords, TOTP, passkeys) NEVER travel — export
-refuses any person whose attributes look credential-ish (see
-:data:`CREDENTIAL_MARKERS`).
+ships ONLY allowlisted attributes (ruling IN-R3): the exact keys
+``name``/``displayname``/``mail`` plus group membership, and refuses the
+whole person (naming person + attribute) on anything else. This is an
+allowlist rather than a credential-marker denylist deliberately: Kanidm
+person attributes are a known-small set, and a denylist is gameable — any
+newly named credential attribute would sail through it. Refusal (not silent
+dropping) also makes every new attribute an explicit, reviewed decision
+instead of hiding schema drift.
 
 Cryptographic shape (sign-then-encrypt, ``cryptography`` only):
 
@@ -17,27 +23,38 @@ Cryptographic shape (sign-then-encrypt, ``cryptography`` only):
   payload bytes FIRST; then AES-256-GCM encrypts ``signature || payload``
   (12-byte nonce from ``os.urandom``). The AES key is X25519 ECDH — an
   ephemeral sender key against the recipient's invite key, distilled with
-  HKDF-SHA256. Envelope JSON: ``{format, recipient_fp, nonce, ciphertext,
-  ephemeral_pubkey}`` with nonce/ciphertext/ephemeral_pubkey base64-encoded.
-  (``ephemeral_pubkey`` rides alongside the specified fields because the
-  recipient needs the sender's ECDH public key to open the box — a static
-  field set alone cannot convey it.)
+  HKDF-SHA256. The envelope metadata (``format || recipient_fp ||
+  ephemeral_pubkey``, canonically serialized) is bound as AEAD associated
+  data, so re-addressing an envelope to another site or swapping its fields
+  breaks the GCM tag. Envelope JSON: ``{format, recipient_fp, nonce,
+  ciphertext, ephemeral_pubkey}`` with nonce/ciphertext/ephemeral_pubkey
+  base64-encoded. (``ephemeral_pubkey`` rides alongside the specified fields
+  because the recipient needs the sender's ECDH public key to open the box —
+  a static field set alone cannot convey it.)
 
 Trust bootstrap (TOFU invite ceremony): the destination operator generates
 an invite file (site name + encryption public key + fingerprint, which is
 SHA-256 of the key's DER encoding rendered as colon-grouped hex). The source
 verifies the fingerprint OUT OF BAND — same trust posture as the admin
 password — via ``verify_invite``, and only verified invites are persisted to
-the JSON invite store. ``encrypt_bundle`` refuses anything that is not a
-``VerifiedInvite``; the CLI additionally insists the invite matches the
-persisted store entry, so a swapped or store-tampered invite fails closed.
+the JSON invite store (written 0o600). ``encrypt_bundle`` refuses anything
+that is not a ``VerifiedInvite``; the CLI additionally insists the invite
+matches the persisted store entry, so a swapped or store-tampered invite
+fails closed.
 
-Diff/apply is pure: it operates on the :class:`DirectoryClient` Protocol
-(the thin Kanidm client in Task 4 implements it; tests use a fake).
 Conflict policy, per the spec: per-attribute last-write-wins comparing the
 bundle's ``exported_at`` against the record's ``updated_at``; group
 membership merges additively — removals are never applied; the confirm
 callback gates every write, and an abort leaves the client untouched.
+Trust assumption (documented): the source site is trusted for the
+attributes it writes — LWW-by-timestamp means a source with a skewed or
+far-future clock wins its collisions. Accepted posture for v1 (sneakernet
+sites are few and known); monotonic counters are the recorded follow-up.
+Recipients clamp the worst case: a bundle whose ``exported_at`` is more
+than ~5 minutes in the future relative to the import-time wall clock is
+refused as clock-skewed (``parse_bundle``/``decrypt_verify``). Timestamps
+without a timezone are likewise refused — naive-vs-aware comparisons are
+ambiguous and fail closed.
 
 Everything here is offline. The CLI speaks plain language to stderr and
 exits non-zero on failure.
@@ -53,7 +70,7 @@ import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
@@ -74,10 +91,23 @@ ENVELOPE_FORMAT = "arca-identity-envelope@1"
 INVITE_FORMAT = "arca-identity-invite@1"
 STORE_FORMAT = "arca-identity-invites@1"
 
-# Attribute-key substrings that mark a value as credential material.
-# Export refuses the whole person, naming both, so credentials can never
-# leave a site in a bundle (data-only guarantee).
-CREDENTIAL_MARKERS = ("password", "totp", "passkey", "credential", "secret", "hash")
+# Attribute allowlist for bundle export (ruling IN-R3). ONLY these exact
+# lowercase keys ship in bundles, plus group membership. Export refuses any
+# other attribute, naming the person and the attribute — silent dropping
+# would hide schema drift; refusal makes every new attribute an explicit,
+# reviewed decision. This is deliberately an allowlist, not a credential-
+# marker denylist: Kanidm person attributes are a known-small set, and a
+# denylist is gameable — any newly named credential attribute
+# ("recovery_phrase", "webauthn_key", ...) would sail right through it.
+ALLOWED_ATTRS = frozenset({"name", "displayname", "mail"})
+
+# Recipient-side clock-skew tolerance: a bundle whose exported_at is more
+# than this far in the future relative to the import-time wall clock is
+# refused (see decrypt_verify/parse_bundle). Trust assumption, documented:
+# the source site is trusted for the attributes it writes, and LWW-by-
+# timestamp means a source with a skewed/far-future clock wins conflicts —
+# accepted for v1; monotonic counters are the recorded follow-up.
+FUTURE_SKEW_TOLERANCE_MINUTES = 5
 
 _SIGNATURE_LEN = 64
 _ENVELOPE_INFO = ENVELOPE_FORMAT.encode()
@@ -143,9 +173,17 @@ def _write_private_pem(path: Path, key) -> None:
         serialization.PrivateFormat.PKCS8,
         serialization.NoEncryption(),
     )
+    _write_owner_only(path, pem)
+
+
+def _write_owner_only(path: Path | str, data: bytes | str) -> None:
+    """Write a file with 0o600 permissions (chmod too, so re-writes of an
+    existing sloppily-permissioned file are tightened)."""
+    path = Path(path)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "wb") as handle:
-        handle.write(pem)
+        handle.write(data.encode() if isinstance(data, str) else data)
+    os.chmod(path, 0o600)
 
 
 def _load_signing_key(path: Path | str) -> Ed25519PrivateKey:
@@ -173,22 +211,22 @@ def build_bundle(
     groups: list[str],
     exported_at: str | None = None,
 ) -> bytes:
-    """Canonical bundle bytes; refuses any person carrying credential-ish
-    attribute keys (password/totp/passkey/credential/secret/hash,
-    case-insensitive substring)."""
+    """Canonical bundle bytes; refuses any person carrying an attribute
+    outside the allowlist (ruling IN-R3 — only name/displayname/mail ship;
+    refusal, not silent dropping, so new attrs are a reviewed decision)."""
     clean_persons = []
     for person in persons:
         name = person.get("name", "<unnamed>")
         for attr in person.get("attrs", {}):
-            lowered = attr.lower()
-            for marker in CREDENTIAL_MARKERS:
-                if marker in lowered:
-                    raise BundleError(
-                        f"refusing to export person '{name}': attribute "
-                        f"'{attr}' looks like credential material (matched "
-                        f"'{marker}') — credentials never travel in identity "
-                        f"bundles; enroll them on the destination instead"
-                    )
+            if attr not in ALLOWED_ATTRS:
+                raise BundleError(
+                    f"refusing to export person '{name}': attribute '{attr}' "
+                    f"is not in the bundle allowlist "
+                    f"{sorted(ALLOWED_ATTRS)} — credentials and unreviewed "
+                    f"attributes never travel in identity bundles; add the "
+                    f"attribute to the allowlist deliberately or enroll it "
+                    f"on the destination instead"
+                )
         clean_persons.append(
             {
                 "name": person["name"],
@@ -206,8 +244,10 @@ def build_bundle(
     return canonical_bytes(bundle)
 
 
-def parse_bundle(payload: bytes) -> dict:
-    """Parse and validate bundle bytes; refuse anything of the wrong shape."""
+def parse_bundle(payload: bytes, now: datetime | None = None) -> dict:
+    """Parse and validate bundle bytes; refuse anything of the wrong shape,
+    any naive timestamp, or a wildly future-dated exported_at (clock-skew
+    clamp, :data:`FUTURE_SKEW_TOLERANCE_MINUTES`)."""
     try:
         bundle = json.loads(payload)
     except (ValueError, UnicodeDecodeError) as exc:
@@ -219,7 +259,37 @@ def parse_bundle(payload: bytes) -> dict:
         )
     if not isinstance(bundle.get("persons"), list):
         raise BundleError("bundle has no persons list; refusing to import")
+    _check_exported_at(bundle, now)
     return bundle
+
+
+def _parse_ts(value: str, what: str) -> datetime:
+    """Parse an ISO timestamp, failing closed: naive timestamps (no
+    timezone) are ambiguous in LWW comparisons and are refused."""
+    try:
+        ts = datetime.fromisoformat(value)
+    except (ValueError, TypeError) as exc:
+        raise BundleError(f"{what} is not an ISO timestamp: {value!r}") from exc
+    if ts.tzinfo is None:
+        raise BundleError(
+            f"{what} has no timezone ({value!r}) — refusing to compare "
+            f"ambiguous timestamps; export with an offset or Z suffix"
+        )
+    return ts
+
+
+def _check_exported_at(bundle: dict, now: datetime | None) -> None:
+    exported_at = _parse_ts(bundle.get("exported_at"), "bundle exported_at")
+    wall = now or datetime.now(UTC)
+    if wall.tzinfo is None:
+        wall = wall.replace(tzinfo=UTC)
+    if exported_at - wall > timedelta(minutes=FUTURE_SKEW_TOLERANCE_MINUTES):
+        raise BundleError(
+            f"bundle exported_at {exported_at.isoformat()} is more than "
+            f"{FUTURE_SKEW_TOLERANCE_MINUTES} minutes in the future — the "
+            f"source site's clock is badly skewed; fix its clock and "
+            f"re-export rather than importing stale-looking data"
+        )
 
 
 # --- envelope: sign canonical bytes, then AES-256-GCM -------------------------
@@ -270,6 +340,23 @@ class Envelope:
         )
 
 
+def _envelope_aad(format: str, recipient_fp: str, ephemeral_pubkey) -> bytes:
+    """AEAD associated data binding the envelope metadata (format,
+    recipient_fp, ephemeral_pubkey) to the ciphertext: re-addressing or
+    field-swapping an envelope breaks the GCM tag."""
+    return canonical_bytes(
+        {
+            "ephemeral_pubkey": base64.b64encode(
+                ephemeral_pubkey.public_bytes(
+                    serialization.Encoding.Raw, serialization.PublicFormat.Raw
+                )
+            ).decode(),
+            "format": format,
+            "recipient_fp": recipient_fp,
+        }
+    )
+
+
 def encrypt_bundle(
     payload_bytes: bytes,
     recipient: VerifiedInvite | X25519PublicKey,
@@ -296,7 +383,8 @@ def encrypt_bundle(
         algorithm=hashes.SHA256(), length=32, salt=None, info=_ENVELOPE_INFO
     ).derive(shared)
     nonce = os.urandom(12)
-    ciphertext = AESGCM(key).encrypt(nonce, signature + payload_bytes, None)
+    aad = _envelope_aad(ENVELOPE_FORMAT, fingerprint(recipient_pubkey), ephemeral.public_key())
+    ciphertext = AESGCM(key).encrypt(nonce, signature + payload_bytes, aad)
     return Envelope(
         format=ENVELOPE_FORMAT,
         recipient_fp=fingerprint(recipient_pubkey),
@@ -310,10 +398,13 @@ def decrypt_verify(
     envelope: Envelope,
     recipient_x25519_key: X25519PrivateKey,
     trusted_signers: dict[str, Any],
+    now: datetime | None = None,
 ) -> bytes:
     """Open an envelope and return the payload bytes. Every distrust path —
-    wrong recipient key, tampered ciphertext, untrusted signer, bad
-    signature — raises BundleError and never returns plaintext."""
+    wrong recipient key, tampered ciphertext or metadata (the envelope
+    fields are AEAD-associated-data bound), untrusted signer, bad signature,
+    or a far-future exported_at (clock skew) — raises BundleError and never
+    returns plaintext."""
     if envelope.format != ENVELOPE_FORMAT:
         raise BundleError(
             f"unrecognized envelope format {envelope.format!r}; refusing"
@@ -330,8 +421,9 @@ def decrypt_verify(
     key = HKDF(
         algorithm=hashes.SHA256(), length=32, salt=None, info=_ENVELOPE_INFO
     ).derive(shared)
+    aad = _envelope_aad(envelope.format, envelope.recipient_fp, envelope.ephemeral_pubkey)
     try:
-        plaintext = AESGCM(key).decrypt(envelope.nonce, envelope.ciphertext, None)
+        plaintext = AESGCM(key).decrypt(envelope.nonce, envelope.ciphertext, aad)
     except Exception as exc:
         raise BundleError(
             "bundle could not be decrypted (tampered in transit or opened "
@@ -345,6 +437,14 @@ def decrypt_verify(
             signer_pubkey.verify(signature, payload)
         except InvalidSignature:
             continue
+        # The signature is over these exact bytes, so the exported_at we
+        # check here is the one the trusted signer produced.
+        try:
+            maybe_bundle = json.loads(payload)
+        except ValueError:
+            maybe_bundle = None
+        if isinstance(maybe_bundle, dict) and "exported_at" in maybe_bundle:
+            _check_exported_at(maybe_bundle, now)
         return payload
     raise BundleError(
         "bundle signature could not be verified with any trusted signer "
@@ -396,11 +496,15 @@ def verify_invite(invite: str | dict, expected_fingerprint: str) -> VerifiedInvi
         raise InviteError(
             f"unrecognized invite format {raw.get('format')!r}; refusing"
         )
-    try:
-        pubkey = serialization.load_pem_public_key(
-            raw["enc_pubkey_pem"].encode()
+    pem = raw.get("enc_pubkey_pem")
+    if not isinstance(pem, str):
+        raise InviteError(
+            f"invite public key is not a PEM string (got "
+            f"{type(pem).__name__}); the invite file is corrupted or forged"
         )
-    except (KeyError, ValueError) as exc:
+    try:
+        pubkey = serialization.load_pem_public_key(pem.encode())
+    except ValueError as exc:
         raise InviteError(
             f"invite public key is unreadable (corrupted or tampered?): {exc}"
         ) from exc
@@ -441,7 +545,7 @@ class InviteStore:
                 serialization.PublicFormat.SubjectPublicKeyInfo,
             ).decode(),
         }
-        self.path.write_text(json.dumps(raw, indent=2, sort_keys=True))
+        _write_owner_only(self.path, json.dumps(raw, indent=2, sort_keys=True))
 
     def load(self, expected_fingerprint: str) -> VerifiedInvite:
         raw = self._read_all()
@@ -526,13 +630,6 @@ class ApplyReport:
     applied: list[str] = field(default_factory=list)
     unchanged: list[str] = field(default_factory=list)
     aborted: bool = False
-
-
-def _parse_ts(value: str, what: str) -> datetime:
-    try:
-        return datetime.fromisoformat(value)
-    except (ValueError, TypeError) as exc:
-        raise BundleError(f"{what} is not an ISO timestamp: {value!r}") from exc
 
 
 def diff_bundle(bundle: dict, current: dict[str, PersonState]) -> list[PersonDiff]:
