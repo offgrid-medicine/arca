@@ -11,7 +11,9 @@ links unwrapped to their anchor text).
 
 A transcript whose slug/title carries a ``lec(?:ture)?[\\s_]*(\\d+)``
 token matching exactly one lecture PDF is folded into that PDF's ``text``
-instead of being listed separately; unmatched transcripts stay standalone.
+instead of being listed separately; unmatched transcripts stay standalone,
+as does a duplicate transcript whose PDF already has folded text (logged,
+never silently overwritten).
 
 Degrade signal (Review Focus 1): a zip with no ``resources/*/data.json``
 entries returns ``None`` so callers can fall back to the flat PDF lane.
@@ -232,8 +234,15 @@ def _fold_transcripts(items: list[CourseItem]) -> list[CourseItem]:
             for pdf, pdf_token in zip(pdfs, pdf_tokens, strict=True)
             if token is not None and pdf_token == token
         ]
-        if len(matches) == 1:
+        if len(matches) == 1 and matches[0].text is None:
             matches[0].text = item.text
         else:
+            if len(matches) == 1:
+                log.warning(
+                    "transcript %r kept standalone: %r already has a folded "
+                    "transcript",
+                    item.title,
+                    matches[0].title,
+                )
             kept.append(item)
     return kept

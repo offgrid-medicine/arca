@@ -211,6 +211,52 @@ def test_unmatched_transcript_stays_standalone_with_non_hex_name_intact(tmp_path
     assert items[1].text == "Welcome to lecture one.\nToday we study cells."
 
 
+def test_second_transcript_for_same_pdf_stays_standalone_with_warning(
+    tmp_path, caplog
+):
+    zip_path = make_course_zip(
+        tmp_path / "course.zip",
+        {"course_title": "T", "course_description": ""},
+        {
+            "lec1": resource(
+                "Lecture 1 Cells", "Lectures", f"/courses/t/{HASH1}_lec1.pdf"
+            ),
+            "t1": resource(
+                "Lecture 1 Transcript",
+                "Lectures",
+                "/courses/t/lec1_transcript.webvtt",
+                resourcetype="Transcript",
+            ),
+            "t1r": resource(
+                "Lecture 1 Transcript (Revised)",
+                "Lectures",
+                "/courses/t/lec1_transcript_revised.webvtt",
+                resourcetype="Transcript",
+            ),
+        },
+        {
+            f"{HASH1}_lec1.pdf": PDF,
+            "lec1_transcript.webvtt": VTT,
+            "lec1_transcript_revised.webvtt": VTT.replace("lecture one", "revised one"),
+        },
+    )
+
+    with caplog.at_level(logging.WARNING, logger="compendium.ocw_structure"):
+        structure = parse_course_structure(zip_path)
+
+    items = structure.sections[0].items
+    # The PDF keeps the first transcript's text; the duplicate transcript is
+    # kept as a standalone item instead of silently overwriting it.
+    assert [item.kind for item in items] == ["pdf", "transcript"]
+    assert items[0].text == "Welcome to lecture one.\nToday we study cells."
+    assert items[1].title == "Lecture 1 Transcript (Revised)"
+    assert items[1].text == "Welcome to revised one.\nToday we study cells."
+    assert any(
+        "Lecture 1 Transcript (Revised)" in record.getMessage()
+        for record in caplog.records
+    )
+
+
 def test_txt_transcript_keeps_raw_text(tmp_path):
     zip_path = make_course_zip(
         tmp_path / "course.zip",
