@@ -79,10 +79,12 @@ MONITOR_SOCK="${VM_DIR}/arca-vm.monitor"
 # provision-vm.sh — see record_shape().
 BARE=0
 
-# Room for the content payload (wave-1 ~2.2 GiB of ZIMs, growing with the
-# wave-2 lanes) plus packages and logs; cloud-init's growpart expands the
-# guest rootfs to fill it on first boot.
-VM_DISK_SIZE="40G"
+# Room for the content payload (ZIMs + the university pack's media trees)
+# plus packages and logs; cloud-init's growpart expands the guest rootfs
+# to fill it on first boot. 60G: the university payload (Khan EN+ES media
+# + Kolibri storage hardlinks) left the 40G overlay without headroom.
+# qcow2 is sparse, so the host only pays for bytes actually written.
+VM_DISK_SIZE="60G"
 
 preflight() {
     local missing=0
@@ -130,7 +132,18 @@ generate_ssh_key() {
 
 create_overlay() {
     if [[ -f "${VM_DISK}" ]]; then
-        echo "reusing existing VM disk: ${VM_DISK} (delete it for a clean rebuild)"
+        # An existing overlay from a smaller VM_DISK_SIZE is grown in
+        # place (non-destructive: qcow2 sparse grow; growpart+resize2fs
+        # expand the guest rootfs on the next boot). For a clean rebuild
+        # (fresh first-boot import), stop the VM and delete data/vm/.
+        local current
+        current="$(qemu-img info --output=json "${VM_DISK}" | sed -n 's/.*"virtual-size": \([0-9]*\).*/\1/p')"
+        if [[ -n "${current}" ]] && ((current < $(numfmt --from=iec "${VM_DISK_SIZE}"))); then
+            qemu-img resize "${VM_DISK}" "${VM_DISK_SIZE}" >/dev/null
+            echo "grew existing VM disk: ${VM_DISK} -> ${VM_DISK_SIZE} (guest rootfs grows on next boot)"
+        else
+            echo "reusing existing VM disk: ${VM_DISK} (delete it for a clean rebuild)"
+        fi
         return
     fi
     qemu-img create -f qcow2 -b "${BASE_IMAGE}" -F qcow2 "${VM_DISK}" >/dev/null

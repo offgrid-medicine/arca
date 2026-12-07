@@ -816,15 +816,19 @@ rather than a silent property. Pinned entries are never rotated or
 auto-updated; the path to fresher WikEM content is written consent
 for a new scrape/dump (§5c), not a URL refresh.
 
-### Disk sizing (40G)
+### Disk sizing (60G VM / 40G image)
 
-The wave-2 payload (~20 GiB of ZIMs + ~8 GiB of staged media) forced two
-sizing changes, both already in the scripts and pinned by tests:
-`IMAGE_GROW_SIZE="40G"` in `image/build-image.sh` (Pi image) and
-`VM_DISK_SIZE="40G"` in `image/build-vm.sh` (VM overlay). **Existing
-VMs must be rebuilt fresh** to pick up the new disk — §8 has the exact
-commands (`--stop`, delete `data/vm/arca-vm.qcow2`, rebuild +
-re-provision); growing the old overlay in place is possible but untested.
+The wave-2 payload (~20 GiB of ZIMs + ~8 GiB of staged media) forced
+`IMAGE_GROW_SIZE="40G"` in `image/build-image.sh` (Pi image); the
+university pack (Khan EN+ES media + Kolibri's content storage) then
+outgrew the 40G VM overlay, so `VM_DISK_SIZE="60G"` in
+`image/build-vm.sh`. Both are pinned by tests. qcow2 is sparse — the
+host pays only for bytes actually written. An **existing smaller VM
+overlay is grown in place automatically** by `image/build-vm.sh`
+(non-destructive `qemu-img resize`; the guest rootfs follows on the next
+boot via cloud-init's growpart). For a clean rebuild instead (fresh
+first-boot import), stop the VM, delete `data/vm/`, and rebuild +
+re-provision — §8 has the exact commands.
 
 ### Media: stored now, served later
 
@@ -1238,3 +1242,96 @@ link-audit crawl checks; an OCW course index shows real lecture titles
 in order, a Borden book's chapter PDF and whole-book EPUB return 200
 through the proxy, and `/library` lists the 39 books under 39 distinct
 real titles.
+
+## 16. University pack (Kolibri): operations
+
+The university pack adds Khan Academy as a structured LMS: Kolibri
+0.19.5 (pinned pex, sha256-verified at provision time like the
+kiwix-tools tarball) serving the license-filtered EN + ES channels on
+the appliance's LAN at **`:8082`**. The hub's University card and
+`/learn/` 302 clients there (a subpath proxy is structurally impossible
+— Kolibri serves zip lesson content from an alternate-origin port).
+The library itself (`/`, `/content/…`, `/formulary`, `/library`) stays
+open — no login anywhere on the hub.
+
+**First boot.** `arca-university-import.service` (oneshot, root)
+hardlinks the staged media into Kolibri's content storage, imports both
+filtered channels, creates the `ARCA` facility + `arca_admin`
+superuser, and enables learner self-signup. It is idempotent: a re-run
+with the completion marker present and both channels verified in
+Kolibri's db is a no-op; a power cut mid-import re-runs the whole
+import safely. `kolibri.service` `Requires=` the import — Kolibri never
+starts against an empty home (its first-run wizard would let the first
+LAN comer claim superuser). Watch the import:
+
+```bash
+journalctl -u arca-university-import.service -f
+```
+
+**Admin credential.** The generated `arca_admin` password lives ONLY in
+`/etc/arca/university-admin` (root-only, 0600) — it is never logged and
+never in the units' output. Read it over ssh:
+
+```bash
+sudo cat /etc/arca/university-admin
+```
+
+To rotate: log into Kolibri as `arca_admin` and change the password in
+the account settings, then update the file to match (or delete the
+file's password line only if you also change it in Kolibri — the import
+script reuses a stored credential and refuses to rotate it silently).
+
+**Adding learners.** Learner self-signup is enabled on the ARCA
+facility: a learner opens `http://<appliance>:8082/`, picks "Create an
+account", and joins the facility — no admin action needed. Coaches/
+admins can also create accounts from Kolibri's Facility page.
+
+**Importing more content (WAN escape hatch).** The appliance ships the
+two curated, license-filtered channels. When the appliance is
+temporarily online, Kolibri's own import works too: sign in as
+`arca_admin` → Device → Channels → Import, and pull further channels
+from Kolibri Studio. That path bypasses ARCA's license filter — the
+operator is responsible for what they import (Khan partner content is
+"Special Permissions", not CC; see §12's license notes).
+
+**Re-running the import manually.** `systemctl restart
+arca-university-import.service` is safe (idempotent — with the marker
+present it verifies the channels and exits as a no-op in seconds) and,
+verified live, leaves a running Kolibri alone. But `Requires=` cuts both
+ways on STOP: `systemctl stop arca-university-import.service` also stops
+Kolibri, and starting the import unit again does NOT bring Kolibri back.
+After any stop/start dance with the import unit:
+`sudo systemctl restart kolibri.service`.
+
+**Learner records are NOT backed up yet.** Kolibri keeps learner
+progress, accounts, and quiz data in `/var/lib/kolibri` — the pack
+declares `state: [learner-records]` but the platform's backup service
+does not exist yet (spec decision, university pack wave). Until it
+lands, learner data survives reboots but NOT an appliance reflash or
+`data/vm/` deletion. If a clinic's learner records matter, copy
+`/var/lib/kolibri` off the appliance before any destructive operation.
+
+**Guest-side operator checks** (over ssh; the LAN smoke test in
+`image/smoke-test.sh` covers the HTTP side):
+
+```bash
+systemctl is-active kolibri.service arca-university-import.service
+# both channels registered:
+sudo runuser -u kolibri -- env HOME=/var/lib/kolibri KOLIBRI_HOME=/var/lib/kolibri \
+  python3 /opt/compendium/university/kolibri-0.19.5.pex manage shell -c \
+  "from kolibri.core.content.models import ChannelMetadata; \
+   print([str(c.id) for c in ChannelMetadata.objects.all()])"
+```
+
+**Validated run (2026-12-07, x86 VM, Task 6).** Fresh 60G overlay,
+full provision, first-boot import: 17,125 media files hardlinked, both
+filtered channels imported (EN 1,658 + ES 1,776 nodes; partner/"Special
+Permissions" content never ships), facility + `arca_admin` superuser
+provisioned, device provisioned (no setup wizard), learner self-signup
+on. The generated credential logs in (default-password guesses 401);
+a sampled lesson mp4 serves 206 partial-content through `:8082`; a
+manual oneshot re-run no-ops in seconds ("marker + channels verified").
+The filtered channels carry no zip content (mp4/perseus/png/vtt only),
+so Kolibri's alternate-origin zip-content port is never needed by these
+lessons — no extra VM forward. Bundle: 33.5 GiB total against the 64 GB
+budget (Khan ES media 4.7 GiB of its 8 GiB cap).

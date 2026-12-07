@@ -1,7 +1,7 @@
 # University Pack (Kolibri LMS) — Design
 
 Date: 2026-12-06
-Status: draft (builder-checked; user answered Khan-scope question 2026-12-06)
+Status: implemented (2026-12-07; VM-validated — runbook §16, university pack Task 6)
 Parent: `2026-12-06-arca-platform-design.md` (platform map, step 3)
 
 ## Intent and the why
@@ -112,7 +112,7 @@ name: university
 class: content            # content | system (platform map)
 version: 1
 services: [kolibri]       # systemd units this pack owns
-ports: {kolibri: 8082}    # guest loopback; hub proxies
+ports: {kolibri: 8082}    # LAN bind (guest); hub /learn/ 302s to it
 hardware_floor:           # provisional until hardware validation
   ram_gb: 2
   storage_gb: 20
