@@ -663,6 +663,14 @@ def test_provision_vm_pushes_pack_payloads_via_generic_hook():
     # data/vm/ is the VM disk image and must never be tar-pushed (T6
     # live finding: it filled the guest rootfs).
     assert '[[ "${pack}" == "vm" ]] && continue' in hook
+    # The image-side staging is recursive (review finding): pack dirs are
+    # no longer flat (the university pack carries arca_oidc_shim/), and a
+    # non-recursive scp glob aborts a fresh provision. The staged copy is
+    # rebuilt from scratch so removed pack files never linger.
+    assert re.search(
+        r'scp -r "\$\{SCP_OPTS\[@\]\}" "\$\{SCRIPT_DIR\}/\$\{pack\}"', text
+    ), "pack image-side staging must scp -r the pack dir"
+    assert "rm -rf" in hook
     # Media trees are named by the pack's own media-sources.txt and are
     # size-gated like the ZIMs (a re-provision must not re-push GiB). The
     # gate compares REGULAR-FILE bytes only: directory apparent sizes

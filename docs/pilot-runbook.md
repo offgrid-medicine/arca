@@ -1398,6 +1398,23 @@ appliance-local (kolibri on the guest, kanidm resolved via the guest's
 ships no built frontend bundle, so Kolibri's login page shows no SSO
 button; bookmark/link the URL (e.g. from the hub or the clinic runbook).
 
+**Browse Kolibri under the site domain.** The kanidm OAuth2 client's
+registered origin and callback are `http://<site_domain>:8082` — so
+clients must open Kolibri AS `http://<site_domain>:8082/…` (deployer DNS
+resolving the site domain to the appliance). Reaching Kolibri by bare IP
+or any other name logs in fine locally, but the OIDC round trip then
+dies at kanidm with `invalid_origin`/redirect-mismatch (strict redirect
+URIs are the kanidm 1.12.2 default). Put the site-domain URL in the
+hub's University card target and the clinic runbook.
+
+**TLS verification caveat.** The plugin sets `OIDC_VERIFY_SSL = False`
+(its own default): Kolibri's server-side userinfo/JWKS fetches skip
+certificate verification. On the appliance this is loopback/LAN traffic
+to kanidm's per-site CA, so the exposure is limited — but it is a
+hardcoded plugin default, not an ARCA choice, and is recorded as a
+threat-model follow-up (see the identity+notify ledger); revisit if the
+plugin gains a config knob or the shim needs to pin the site CA itself.
+
 **Two live-only pitfalls, both pinned in the installers:** (1) any
 kolibri CLI invocation that loads plugins WITHOUT the plugin env
 (`PEX_INHERIT_PATH=prefer PYTHONPATH=.../kolibri-plugins`) silently

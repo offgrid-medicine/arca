@@ -243,12 +243,16 @@ push_pack_payloads() {
         [[ "${pack}" == "vm" ]] && continue
         payload_dir="${CONTENT_DIR}/${pack}/"
         log "staging pack payload '${pack}' in guest"
+        # The pack's image-side files (guest installer, units, scripts,
+        # and subdirs — e.g. the university pack's arca_oidc_shim
+        # package) are small: always refresh so edits take effect. The
+        # staged copy is rebuilt from scratch each provision: a plain
+        # non-recursive glob aborts on subdirectories (review finding),
+        # and stale files from a shrunk pack must not linger either.
+        guest_ssh "rm -rf '${GUEST_STAGE}/${pack}'"
+        scp -r "${SCP_OPTS[@]}" "${SCRIPT_DIR}/${pack}" \
+            "${SSH_TARGET}:${GUEST_STAGE}/"
         guest_ssh "mkdir -p '${GUEST_STAGE}/${pack}/payload' '${GUEST_STAGE}/${pack}/media'"
-        # The pack's image-side files (guest installer, units, scripts)
-        # are small: always refresh so edits take effect. Convention: the
-        # pack's image dir is flat.
-        scp "${SCP_OPTS[@]}" "${SCRIPT_DIR}/${pack}/"* \
-            "${SSH_TARGET}:${GUEST_STAGE}/${pack}/"
         if [[ -d "${payload_dir}" ]]; then
             # The pipeline payload (filtered channel dbs, manifests, the
             # pinned runtime) is a few hundred MB over localhost: always

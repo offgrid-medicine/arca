@@ -581,3 +581,66 @@ def test_backup_unit_targets_the_same_unit_as_the_daemon():
     text = read(INSTALL_SCRIPT)
     assert "systemctl enable kanidmd.service" in text
     assert "systemctl restart kanidmd.service" in text
+
+
+# --- kanidm-login-pty.py unit tests (review finding) ----------------------
+#
+# The pty driver ships as a guest-side script (a hyphenated filename, not
+# an importable package), so the tests load it by file location. std-lib
+# only, offline: importing the module has no side effects (the driver
+# runs only under the __main__ guard).
+
+
+def _load_pty_helper():
+    import importlib.util
+
+    path = IDENTITY_IMAGE / "kanidm-login-pty.py"
+    spec = importlib.util.spec_from_file_location("kanidm_login_pty", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture(scope="module")
+def pty_helper():
+    return _load_pty_helper()
+
+
+def test_pty_helper_read_password_accepts_the_installer_format(tmp_path, pty_helper):
+    # The installer's credential file is a single "password: <value>" line.
+    cred = tmp_path / "cred"
+    cred.write_text("password: sekret123\n")
+    assert pty_helper.read_password(str(cred)) == "sekret123"
+
+
+def test_pty_helper_read_password_accepts_a_bare_line(tmp_path, pty_helper):
+    cred = tmp_path / "cred"
+    cred.write_text("sekret123\n")
+    assert pty_helper.read_password(str(cred)) == "sekret123"
+
+
+def test_pty_helper_prompt_ends_matches_both_draw_shapes(pty_helper):
+    # dialoguer's first draw ends with ":"; the echo-off redraw ends with
+    # the "[hidden]" tag. Both mean a password prompt is on screen.
+    assert pty_helper.prompt_ends("Enter password: ")
+    assert pty_helper.prompt_ends("Enter password:")
+    assert pty_helper.prompt_ends("Enter password: [hidden]")
+    assert pty_helper.prompt_ends("\r\nEnter password: [hidden]")
+
+
+def test_pty_helper_prompt_ends_strips_cursor_escape_sequences(pty_helper):
+    # The prompt library wraps redraws in cursor-show/hide escapes; the
+    # escapes trail the prompt text without a newline.
+    assert pty_helper.prompt_ends("Enter password: \x1b[?25l")
+    assert pty_helper.prompt_ends("Enter password: \x1b[?25h")
+    assert pty_helper.prompt_ends("Enter password: [hidden]\x1b[?25h")
+
+
+def test_pty_helper_prompt_ends_rejects_completed_output(pty_helper):
+    # Anything after the prompt line (results, newlines of output) must
+    # NOT read as a prompt — the driver answers the first draw only once
+    # output has gone quiet.
+    assert not pty_helper.prompt_ends("GOT:OK")
+    assert not pty_helper.prompt_ends("Enter password: \r\nGOT:OK")
+    assert not pty_helper.prompt_ends("")
+    assert not pty_helper.prompt_ends("Login Success for admin@example.com")
