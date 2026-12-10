@@ -170,8 +170,14 @@ remote_size() {
 
 # Directory analogue of remote_size for size-gating pack media trees
 # (empty output when the directory does not exist).
-remote_size_dir() {
-    guest_ssh "du -sb '$1' 2>/dev/null | cut -f1"
+remote_file_sizes() {
+    # The regular files' sizes, one per line (summed on the host — no
+    # remote awk quoting to get wrong). NOT `du`: directory apparent
+    # sizes depend on creation history (deleting entries does not shrink
+    # a dir's size on ext4), so du totals drift between the host tree and
+    # its pushed copy and the size-gate misfires (T6 live finding: every
+    # re-provision re-pushed 9 GiB of media).
+    guest_ssh "find '$1' -type f -printf '%s\\n' 2>/dev/null"
 }
 
 # A payload file counts as present if it is still staged OR a previous run
@@ -221,11 +227,21 @@ push_site_config() {
 # pack's own files (image/<pack>/, data/<pack>/); this function only moves
 # bytes and knows nothing about any particular pack.
 push_pack_payloads() {
+    # Iterate the IMAGE-side installers: a pack ships when the repo carries
+    # image/<pack>/install-<pack>.sh — content packs (a university payload
+    # from the pipeline) AND system packs alike (notify has no data/<pack>/
+    # at all; keying off data/ dirs silently skipped it, T6 live finding).
+    # The pipeline payload (data/<pack>/) is pushed when present.
     local payload_dir pack hook rel name size
-    for payload_dir in "${CONTENT_DIR}"/*/; do
-        pack="$(basename "${payload_dir}")"
-        hook="${SCRIPT_DIR}/${pack}/install-${pack}.sh"
-        [[ -f "${hook}" ]] || continue
+    for hook in "${SCRIPT_DIR}"/*/install-*.sh; do
+        [[ -e "${hook}" ]] || continue
+        pack="$(basename "$(dirname "${hook}")")"
+        # image/vm/install-in-guest.sh is the BASE guest installer, not a
+        # pack — and data/vm/ holds the VM disk image (T6 live finding:
+        # treating it as a pack started pushing a 60G qcow2 into the
+        # guest, filling the rootfs).
+        [[ "${pack}" == "vm" ]] && continue
+        payload_dir="${CONTENT_DIR}/${pack}/"
         log "staging pack payload '${pack}' in guest"
         guest_ssh "mkdir -p '${GUEST_STAGE}/${pack}/payload' '${GUEST_STAGE}/${pack}/media'"
         # The pack's image-side files (guest installer, units, scripts)
@@ -233,12 +249,14 @@ push_pack_payloads() {
         # pack's image dir is flat.
         scp "${SCP_OPTS[@]}" "${SCRIPT_DIR}/${pack}/"* \
             "${SSH_TARGET}:${GUEST_STAGE}/${pack}/"
-        # The pipeline payload (filtered channel dbs, manifests, the
-        # pinned runtime) is a few hundred MB over localhost: always
-        # refresh, like formulary.db, so a rebuilt payload never goes
-        # stale in the guest.
-        tar -C "${payload_dir}" -cf - . |
-            guest_ssh "tar -C '${GUEST_STAGE}/${pack}/payload' -xf -"
+        if [[ -d "${payload_dir}" ]]; then
+            # The pipeline payload (filtered channel dbs, manifests, the
+            # pinned runtime) is a few hundred MB over localhost: always
+            # refresh, like formulary.db, so a rebuilt payload never goes
+            # stale in the guest.
+            tar -C "${payload_dir}" -cf - . |
+                guest_ssh "tar -C '${GUEST_STAGE}/${pack}/payload' -xf -"
+        fi
         # Media trees are GiB: size-gated like the ZIMs — a tree the guest
         # already holds (same byte count, staged or installed) is skipped.
         if [[ -f "${payload_dir}/media-sources.txt" ]]; then
@@ -257,9 +275,9 @@ push_pack_payloads() {
                     log "  ! ${rel}/ listed in media-sources.txt but missing on the host — skipped"
                     continue
                 fi
-                size="$(du -sb "${CONTENT_DIR}/${rel}" | cut -f1)"
-                if [[ "$(remote_size_dir "/opt/compendium/${pack}/media/${name}")" == "${size}" ]] ||
-                    [[ "$(remote_size_dir "${GUEST_STAGE}/${pack}/media/${name}")" == "${size}" ]]; then
+                size="$(find "${CONTENT_DIR}/${rel}" -type f -printf '%s\n' | awk '{s+=$1} END{print s}')"
+                if [[ "$(remote_file_sizes "/opt/compendium/${pack}/media/${name}" | awk '{s+=$1} END{print s}')" == "${size}" ]] ||
+                    [[ "$(remote_file_sizes "${GUEST_STAGE}/${pack}/media/${name}" | awk '{s+=$1} END{print s}')" == "${size}" ]]; then
                     log "  = media/${name} (already in guest, ${size} bytes)"
                     continue
                 fi

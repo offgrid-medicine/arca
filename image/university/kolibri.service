@@ -23,6 +23,17 @@ Environment=KOLIBRI_HOME=/var/lib/kolibri
 # the bind address is the LISTEN_ADDRESS option (default 0.0.0.0),
 # pinned here via its environment override.
 Environment=KOLIBRI_LISTEN_ADDRESS=0.0.0.0
+# OIDC plugin stack (Task 6, wired PASS): the pinned wheels extract to
+# this dir at install; PYTHONPATH + PEX_INHERIT_PATH make the pex
+# runtime see them (no pip in the appliance). Inert on content-only
+# appliances — the dir may be absent and the plugin unregistered.
+# CLIENT_ID names the kanidm OAuth2 client; the matching secret arrives
+# via the optional EnvironmentFile (0640 root:kolibri) written only
+# when identity is enabled.
+Environment=PYTHONPATH=/opt/compendium/university/kolibri-plugins
+Environment=PEX_INHERIT_PATH=prefer
+Environment=CLIENT_ID=kolibri
+EnvironmentFile=-/etc/arca/kolibri-oidc-env
 # Port from packs/university/pack.yaml (kolibri: 8082). --foreground:
 # `kolibri start` daemonizes by default, which would defeat Type=simple
 # (the main process must stay in the foreground).

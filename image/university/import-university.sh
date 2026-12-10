@@ -58,8 +58,23 @@ kolibri_cmd() {
     # Every kolibri command runs as the service user so all files under
     # KOLIBRI_HOME stay kolibri-owned; HOME is pinned because the pex
     # extracts itself under $HOME/.pex on first run.
-    runuser -u "${KOLIBRI_USER}" -- env \
-        HOME="${KOLIBRI_HOME}" KOLIBRI_HOME="${KOLIBRI_HOME}" \
+    #
+    # T6 live finding: when the OIDC plugin stack is installed, these
+    # invocations MUST see it too — kolibri's plugin registry PURGES an
+    # enabled plugin it cannot import (silent: this function's callers
+    # discard stdout/stderr), and the pex hides PYTHONPATH dirs unless
+    # PEX_INHERIT_PATH=prefer. Without this, the boot-time
+    # channels_present check disabled federation every restart.
+    local -a env_args=(
+        HOME="${KOLIBRI_HOME}" KOLIBRI_HOME="${KOLIBRI_HOME}"
+    )
+    if [[ -d "${UNIVERSITY_DIR}/kolibri-plugins" ]]; then
+        env_args+=(
+            PEX_INHERIT_PATH=prefer
+            "PYTHONPATH=${UNIVERSITY_DIR}/kolibri-plugins"
+        )
+    fi
+    runuser -u "${KOLIBRI_USER}" -- env "${env_args[@]}" \
         python3 "${PEX}" "$@"
 }
 

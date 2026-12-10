@@ -74,14 +74,20 @@ def test_load_real_pack_yaml():
 
 def test_load_real_appliance_yaml_is_valid():
     appliance = load_appliance(APPLIANCE_YAML)
-    assert appliance.packs == ["university"]
+    assert appliance.packs == ["university", "identity", "notify"]
+    assert appliance.site_domain == "pilot.arca.internal"
     assert appliance.ram_gb == 4
     assert appliance.storage_gb == 40
     assert appliance.shape == "full"
-    packs = {"university": load_pack(PACK_YAML)}
+    packs = {
+        "university": load_pack(PACK_YAML),
+        "identity": load_pack(REPO_ROOT / "packs" / "identity" / "pack.yaml"),
+        "notify": load_pack(REPO_ROOT / "packs" / "notify" / "pack.yaml"),
+    }
     report = validate_appliance(appliance, packs)
     assert report.refusals == []
-    assert report.warnings == []
+    assert len(report.warnings) == 4
+    assert all("does not enforce it yet" in w for w in report.warnings)
 
 
 def test_unknown_pack_refused(tmp_path):
@@ -174,7 +180,9 @@ def test_invalid_appliance_shape_raises_pack_error(tmp_path):
 def test_validate_cli_accepts_the_real_repo_declaration(capsys):
     # The same check image/build-vm.sh's preflight runs before building.
     assert main(["validate", str(APPLIANCE_YAML), str(REPO_ROOT / "packs")]) == 0
-    assert capsys.readouterr().err == ""
+    err = capsys.readouterr().err
+    assert err.count("does not enforce it yet") == 4
+    assert "refusal" not in err
 
 
 def test_validate_cli_prints_refusals_and_fails(tmp_path, capsys):

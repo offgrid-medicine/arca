@@ -1348,6 +1348,72 @@ the ES media budget cut left some referenced files unstaged; affected
 lessons simply render without that file. Bundle: 33.5 GiB total against
 the 64 GB budget (Khan ES media 4.7 GiB of its 8 GiB cap).
 
+**OIDC federation with kanidm (identity pack, Task 6 spike: PASS —
+wired).** When `appliance.yaml` declares `site_domain` (identity pack
+enabled) AND the OIDC wheel payload (`data/university/oidc/`, pinned in
+`manifest.yaml` under `university-kolibri-oidc*`) is staged,
+`install-university.sh` wires Kolibri to use kanidm as its login
+provider, fully offline:
+
+- The official **`kolibri-oidc-client-plugin` 0.3.2** (+ its pinned
+  `mozilla-django-oidc` 1.2.4 / `josepy` 2.3.0 wheels) is sha256-verified
+  in the guest and zipfile-extracted to
+  `/opt/compendium/university/kolibri-plugins`; `kolibri.service` puts
+  that dir on `PYTHONPATH` with `PEX_INHERIT_PATH=prefer` (the pinned
+  pex ships no pip, and a pex hides plain PYTHONPATH dirs without the
+  override).
+- `/var/lib/kolibri/options.ini` is rendered from `site_domain` with
+  kanidm's exact endpoints (they are NOT the plugin's assumed
+  `PROVIDER_URL`-relative paths).
+- The **`kolibri` OAuth2 client** is created and configured in kanidm at
+  install (idempotent): exact callback redirect
+  `http://<site_domain>:8082/oidccallback/` (strict redirect URIs are
+  the kanidm 1.12.2 default), scope map `idm_all_persons → openid
+  profile email`, PKCE disabled (mozilla-django-oidc 1.2.4 cannot do
+  PKCE), legacy RS256 crypto (the plugin hardcodes RS256; kanidm defaults
+  to ES256), consent prompt off, short usernames. The client secret
+  lands in `/etc/arca/kolibri-oidc-env` (0640 root:kolibri), read by
+  the service as an optional `EnvironmentFile`.
+- **The ARCA claim shim** (`image/university/arca_oidc_shim`) subclasses
+  the plugin's authentication backend to also accept kanidm's
+  `preferred_username` claim — the official backend reads only
+  `nickname`/`username` and user creation fails with "The given username
+  must be set" without it. The shim uses the subclass hook
+  mozilla-django-oidc provides for exactly this; the official plugin
+  module is otherwise unmodified.
+
+**Validated spike evidence (2026-12-07/10, x86 VM):** (a) a kanidm
+person logging in at `http://<site_domain>:8082/oidcauthenticate/` for
+the first time is auto-created in Kolibri (clean-room: user deleted,
+full curl-driven flow, user reappeared); (b) progress continuity — a
+person whose Kolibri account already exists locally logs in via OIDC
+into the SAME row (id-preserving, no duplicate), repeat OIDC logins
+never duplicate, and a recorded content session log survives re-login;
+(c) fully offline by construction — every flow endpoint is
+appliance-local (kolibri on the guest, kanidm resolved via the guest's
+`/etc/hosts`); local username/password login is unaffected
+(`AUTHENTICATION_BACKENDS` appends; `FacilityUserBackend` stays first).
+**Operator URLs:** SSO entry is
+`http://<appliance>:8082/oidcauthenticate/` — the plugin's PyPI wheel
+ships no built frontend bundle, so Kolibri's login page shows no SSO
+button; bookmark/link the URL (e.g. from the hub or the clinic runbook).
+
+**Two live-only pitfalls, both pinned in the installers:** (1) any
+kolibri CLI invocation that loads plugins WITHOUT the plugin env
+(`PEX_INHERIT_PATH=prefer PYTHONPATH=.../kolibri-plugins`) silently
+PURGES the enabled shim from `plugins.json` (pex hides the dir; the
+registry clears unimportable plugins, output discarded) — the import
+script's per-boot `channels_present` was exactly such a caller and
+killed federation on every restart until the env was added there. When
+driving `kolibri manage ...` by hand on an OIDC-wired appliance, export
+those two vars first. (2) The kanidm CLI exits 0 even when a call fails
+(404/403 on stderr) and its password prompt requires a TTY — pack
+installers drive it through `kanidm-login-pty.py` and assert on output.
+
+Without `site_domain` (or without the staged wheels) the installer
+logs the skip and the pack runs as the plain local-account Kolibri —
+content-only appliances are unchanged.
+
 
 ## 17. Content tranche 1 (2026-12-07): FEMA, WHO iris, CDC, OCW immunology
 

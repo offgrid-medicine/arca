@@ -1,7 +1,8 @@
 # The machine ARCA is being built for: which feature packs are enabled,
 # the target hardware, and the appliance shape (full carries its content;
 # bare expects content to arrive separately).
-packs: [university]
+packs: [university, identity, notify]
+site_domain: pilot.arca.internal
 ram_gb: 4
 storage_gb: 40
 shape: full

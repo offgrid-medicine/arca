@@ -5,6 +5,8 @@
 #
 #   <pack-dir>/kanidmd.service               (verbatim from the pinned deb)
 #   <pack-dir>/arca-kanidm-backup.{service,timer}
+#   <pack-dir>/kanidm-login-pty.py           (std-lib pty driver — the CLI
+#                                            password prompt needs a TTY)
 #   <pack-dir>/server.toml.tmpl             (rendered with the site domain)
 #   <pack-dir>/payload/                     (the pinned debs, pushed by
 #                                            provision from data/identity/)
@@ -83,7 +85,7 @@ preflight() {
     local pack="$1"
     local missing=0 f
     for f in kanidmd.service arca-kanidm-backup.service arca-kanidm-backup.timer \
-        server.toml.tmpl; do
+        kanidm-login-pty.py server.toml.tmpl; do
         if [[ ! -f "${pack}/${f}" ]]; then
             echo "preflight: missing pack file: ${f}" >&2
             missing=1
@@ -242,39 +244,41 @@ wait_for_kanidmd() {
     die "kanidm did not answer on https://${SITE_DOMAIN}:8443 after 60s — check: journalctl -u kanidmd.service"
 }
 
-admin_password() {
-    awk '/^password: /{print substr($0, 11)}' "${ADMIN_CRED}"
-}
-
 bootstrap() {
     # First-admin recovery + the arca-people service account. Every
     # subcommand shape was verified against the pinned 1.12.2 binaries in
-    # the Task 3 spike; the T7 LIVE VERIFY markers are the paths a probe
-    # cannot settle without a live server (university-wave pattern: pin
-    # them at first VM verification).
+    # the Task 3 spike; the recover-account/login/api-token paths were
+    # pinned live in Task 6 (the first live run — see the T6 pins below).
+    local pack="$1"
     install -d -m 0755 /etc/arca
     systemctl start kanidmd.service
     wait_for_kanidmd
     if [[ ! -f "${ADMIN_CRED}" ]]; then
-        log "recovering the built-in kanidm admin credential"
-        systemctl stop kanidmd.service
+        log "recovering the built-in kanidm idm_admin credential"
+        # T6 LIVE VERIFY: kanidmd recover-account in 1.12.2 is an ONLINE
+        # operation — it talks to the running daemon over the admin socket
+        # (/var/run/kanidmd/sock); stopping the server first fails with
+        # "Unable to connect to socket path". The server stays up.
+        #
+        # The recovered account is idm_admin, NOT admin: in 1.12.2 the
+        # service-account namespace belongs to the idm_admin role —
+        # `service-account create` as admin fails 403 AccessDenied (pinned
+        # live in Task 6; the Task 3 spike used admin on the wrong
+        # assumption that admin was a superset).
         local out pw
-        out="$(kanidmd recover-account admin 2>/dev/null)" || {
-            systemctl start kanidmd.service
+        out="$(kanidmd recover-account idm_admin 2>/dev/null)" || {
             die "kanidmd recover-account failed"
         }
-        systemctl start kanidmd.service
-        wait_for_kanidmd
-        # T7 LIVE VERIFY: recover-account prints the generated password
-        # among its log lines; pin this extraction against the live
-        # daemon at first VM verification. The `|| true` keeps pipefail
-        # from aborting before the friendly empty-check below.
-        pw="$(printf '%s\n' "${out}" | grep -E '^[A-Za-z0-9_-]{16,}$' | tail -n 1 || true)"
-        [[ -n "${pw}" ]] ||
-            die "could not extract the admin password from recover-account output (T7: pin the parser)"
+        # T6 LIVE VERIFY: the password is emitted as the log line
+        #   new_password: "<token>"
+        # Pin this extraction against the live daemon; the `|| true` keeps
+        # pipefail from aborting before the friendly empty-check below.
+        pw="$(printf '%s\n' "${out}" | sed -nE 's/.*new_password: "([^"]+)".*/\1/p' | tail -n 1 || true)"
+        [[ -n "${pw}" && "${pw}" != *' '* ]] ||
+            die "could not extract the idm_admin password from recover-account output (new_password line not found)"
         install -m 0600 -o root -g root /dev/null "${ADMIN_CRED}"
         printf 'password: %s\n' "${pw}" >> "${ADMIN_CRED}"
-        log "admin credential written to ${ADMIN_CRED} (0600 root, never echoed)"
+        log "idm_admin credential written to ${ADMIN_CRED} (0600 root, never echoed)"
     fi
     if [[ -f "${TOKEN_CRED}" ]]; then
         log "service account already bootstrapped"
@@ -283,21 +287,47 @@ bootstrap() {
     log "creating the arca-people service account"
     local -a KANIDM_CLI=(
         kanidm -H "https://${SITE_DOMAIN}:8443"
-        -C "${SITE_CERT_DIR}/ca.pem" -D admin
+        -C "${SITE_CERT_DIR}/ca.pem" -D idm_admin
     )
-    # T7 LIVE VERIFY: the CLI prompts for the admin password on a TTY;
-    # piped-stdin delivery was probe-tested against the pinned binary (it
-    # does not bail on non-TTY stdin) but not yet against a live server.
-    admin_password | "${KANIDM_CLI[@]}" login ||
-        die "kanidm admin login failed (T7: verify non-interactive password delivery)"
-    if ! "${KANIDM_CLI[@]}" service-account get svc_arca_people >/dev/null 2>&1; then
-        "${KANIDM_CLI[@]}" service-account create svc_arca_people \
-            "ARCA people service" idm_admin
+    # T6 LIVE VERIFY: the CLI reads the password from a TTY prompt and
+    # FAILS on piped stdin ("Failed to create password prompt — not a
+    # terminal"; the Task 3 probe of the bare binary misled). The pack's
+    # std-lib pty driver answers the prompt; `util-linux script` was tried
+    # first and hangs — the pty driver is the live-verified way.
+    "${VENV_PYTHON}" "${pack}/kanidm-login-pty.py" "${ADMIN_CRED}" \
+        -- "${KANIDM_CLI[@]}" login ||
+        die "kanidm idm_admin login failed"
+    # T6 LIVE VERIFY: the kanidm CLI exits 0 even when a lookup finds
+    # nothing ("No matching entries" on stdout, rc 0) and even when a
+    # mutating call fails (404/403 on stderr, rc 0) — every step below
+    # asserts on OUTPUT, not on the exit code.
+    local get_out create_out token_out token
+    get_out="$("${KANIDM_CLI[@]}" service-account get svc_arca_people 2>&1)"
+    if printf '%s\n' "${get_out}" | grep -q "No matching entries"; then
+        create_out="$("${KANIDM_CLI[@]}" service-account create \
+            svc_arca_people "ARCA people service" idm_admin 2>&1)" ||
+            die "service-account create failed"
+        if printf '%s\n' "${create_out}" | grep -qE "ERROR"; then
+            die "service-account create failed: ${create_out}"
+        fi
+        log "service account svc_arca_people created"
+    elif printf '%s\n' "${get_out}" | grep -qE "ERROR"; then
+        die "service-account get failed: ${get_out}"
     fi
-    local token
-    token="$("${KANIDM_CLI[@]}" service-account api-token generate \
-        -w svc_arca_people arca-people 2>/dev/null)" ||
-        die "api-token generate failed"
+    token_out="$("${KANIDM_CLI[@]}" service-account api-token generate \
+        -w svc_arca_people arca-people 2>&1)" || true
+    if printf '%s\n' "${token_out}" | grep -qE "ERROR"; then
+        die "api-token generate failed: ${token_out}"
+    fi
+    # T6 LIVE VERIFY: pin the token extraction against the live CLI — the
+    # non-compact token is a JWT (three base64url segments joined by ".";
+    # ~336 chars), printed on its own line after a short "Success:" note.
+    # A bare [A-Za-z0-9_-] run grabs only ONE segment (that truncated
+    # token once reached the credential file and every API call 401'd) —
+    # match the dotted JWT shape instead. An empty extraction must refuse.
+    token="$(printf '%s\n' "${token_out}" | grep -oE '[A-Za-z0-9_-]+\.[A-Za-z0-9._-]+' | tail -n 1 || true)"
+    [[ -n "${token}" ]] ||
+        die "api-token generate produced no token (pin the parser against the live CLI)"
     install -m 0600 -o root -g root /dev/null "${TOKEN_CRED}"
     printf '%s\n' "${token}" >> "${TOKEN_CRED}"
     log "service-account token written to ${TOKEN_CRED} (0600 root, never echoed)"
@@ -366,12 +396,23 @@ main() {
     load_site_config "${pack}"
     preflight "${pack}"
     install_payload "${pack}"
+    # The pty login helper also lands permanently: the university pack's
+    # OIDC wiring (install-university.sh) drives `kanidm` as idm_admin
+    # through it. cmp-conditional: identical content is left in place.
+    if [[ -f "${IDENTITY_DIR}/kanidm-login-pty.py" ]] &&
+        cmp -s "${pack}/kanidm-login-pty.py" "${IDENTITY_DIR}/kanidm-login-pty.py"; then
+        log "  = kanidm-login-pty.py unchanged"
+    else
+        install -m 0755 "${pack}/kanidm-login-pty.py" \
+            "${IDENTITY_DIR}/kanidm-login-pty.py"
+        log "  + kanidm-login-pty.py (the kanidm-login-pty.py helper other pack installers use)"
+    fi
     verify_debs
     install_debs
     render_config "${pack}"
     ensure_hosts_entry
     ensure_tls
-    bootstrap
+    bootstrap "${pack}"
     write_enablement_marker
     install_units "${pack}"
     log "done — kanidm on https://${SITE_DOMAIN}:8443 (LDAPS :3636);"

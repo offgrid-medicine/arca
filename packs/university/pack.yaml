@@ -10,6 +10,20 @@ hardware_floor:
 state: [learner-records]
 depends: [hub, kiwix-serve]
 requires_content_at_first_boot: true
+# Kolibri OIDC federation (identity+notify wave, Task 6 spike: PASS,
+# wired 2026-12-10): when the identity pack is enabled (appliance.yaml
+# site_domain) AND the pinned OIDC wheel payload
+# (data/university/oidc/, manifest university-kolibri-oidc*) is staged,
+# install-university.sh wires the official kolibri-oidc-client-plugin
+# 0.3.2 against kanidm — wheels sha256-verified in-guest and
+# zipfile-extracted, options.ini rendered from site_domain, the
+# 'kolibri' OAuth2 client created/configured at install, and the ARCA
+# claim shim (image/university/arca_oidc_shim) bridging kanidm's
+# preferred_username claim. Validated live: (a) learner auto-creation
+# on first OIDC login, (b) progress continuity (OIDC matches a same-name
+# local account; repeat logins never duplicate), (c) fully offline —
+# every flow endpoint is appliance-local. Without site_domain the pack
+# keeps the plain local-account Kolibri unchanged. See docs/pilot-runbook.md.
 content:
   channels:
     - id: c9d7f950ab6b5a1199e3d6c10d7f0103

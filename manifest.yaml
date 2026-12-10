@@ -745,6 +745,79 @@ sources:
       release artifact (105.4 MB) is fetched once through the fetch
       cache; sha256 pinned 2026-12-07 at first live fetch (Task 6).
 
+  # --- University pack, Task 6: pinned Kolibri OIDC plugin stack (payload: tool) ---
+  # payload: tool — appliance INPUTS, not content: the official
+  # kolibri-oidc-client-plugin wheel plus its one missing runtime
+  # dependency chain (mozilla-django-oidc pins josepy; Django, requests,
+  # cryptography and six are already vendored inside the Kolibri wheel).
+  # The guest extracts the three pinned wheels into Kolibri's plugin dir
+  # (no pip in the appliance; std-lib zipfile extraction, verified
+  # against these digests in-guest first). Fetched live through the PyPI
+  # JSON API 2026-12-07; digests match the PyPI file metadata.
+  - name: university-kolibri-oidc
+    content_type: reference
+    title: kolibri-oidc-client-plugin 0.3.2 + mozilla-django-oidc 1.2.4 + josepy 2.3.0 (pinned wheels)
+    payload: tool
+    license: mit
+    urls:
+      - "https://files.pythonhosted.org/packages/46/df/67812ed8716c82eac90ad0b443d1e2481f78ecf0de34de5a7112d147f13c/kolibri_oidc_client_plugin-0.3.2-py2.py3-none-any.whl"
+    languages: [en]
+    tiers: [1, 2]
+    fetch_method: http
+    expected_sha256: null
+    sha256:
+      kolibri_oidc_client_plugin-0.3.2-py2.py3-none-any.whl: 7c89953ca80a32e93063ed1879cb9b07e8b0d727dc893b36e6c801096dd56f46
+    redistributable: true
+    update_policy: pinned
+    license_note: >-
+      kolibri-oidc-client-plugin is free/open-source software under the
+      MIT license (github.com/learningequality/kolibri-oidc-client-plugin,
+      LICENSE file in the wheel, verified 2026-12-07); MIT permits
+      redistribution. PyPI 0.3.2 (2023-10-23) is the latest release and
+      requires kolibri>=0.15; the upstream repo is archived (development
+      moved into the Kolibri monorepo).
+  - name: university-kolibri-oidc-mozilla
+    content_type: reference
+    title: mozilla-django-oidc 1.2.4 (pinned wheel, kolibri-oidc-client-plugin dependency)
+    payload: tool
+    license: mpl-2.0
+    urls:
+      - "https://files.pythonhosted.org/packages/a4/72/1ac46f3b34266031829ea910c8d3e6a2f5b5dc0a522546ec4a09193df7da/mozilla_django_oidc-1.2.4-py2.py3-none-any.whl"
+    languages: [en]
+    tiers: [1, 2]
+    fetch_method: http
+    expected_sha256: null
+    sha256:
+      mozilla_django_oidc-1.2.4-py2.py3-none-any.whl: a5130790bc71096b864d67486bbdabbbd4efc9bf1a755fb50d1f51891c11f423
+    redistributable: true
+    update_policy: pinned
+    license_note: >-
+      mozilla-django-oidc is free/open-source software under the Mozilla
+      Public License 2.0 (wheel METADATA "License: MPL 2.0", upstream
+      github.com/mozilla/mozilla-django-oidc, verified 2026-12-07);
+      MPL-2.0 permits redistribution of unmodified copies. Version is
+      pinned by the plugin (==1.2.4).
+  - name: university-kolibri-oidc-josepy
+    content_type: reference
+    title: josepy 2.3.0 (pinned wheel, mozilla-django-oidc dependency)
+    payload: tool
+    license: apache-2.0
+    urls:
+      - "https://files.pythonhosted.org/packages/48/4f/afae542e4095e7fe4571a909f49f88d48fd2e8c069e1eba9d6446489ec57/josepy-2.3.0-py3-none-any.whl"
+    languages: [en]
+    tiers: [1, 2]
+    fetch_method: http
+    expected_sha256: null
+    sha256:
+      josepy-2.3.0-py3-none-any.whl: 63a17ed5df81b360518d49c3b99f1e86897b318a41ae13333a145e400b5f0e57
+    redistributable: true
+    update_policy: pinned
+    license_note: >-
+      josepy is free/open-source software under the Apache License 2.0
+      (wheel METADATA "License-Expression: Apache-2.0", upstream
+      github.com/certbot/josepy, verified 2026-12-07); Apache-2.0
+      permits redistribution of unmodified copies.
+
   # --- Identity pack, Task 3: pinned Kanidm server + CLI debs (payload: tool) ---
   # payload: tool — an appliance INPUT, not content: the pinned Kanidm
   # 1.12.2 server daemon + client CLI debs the identity pack's kanidm unit

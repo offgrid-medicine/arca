@@ -3,7 +3,7 @@
 # guest installer's generic pack hook (image/vm/install-in-guest.sh)
 # with the staged pack dir as argument:
 #
-#   <pack-dir>/smtpd.conf.tmpl          (rendered to /etc/smtpd/smtpd.conf)
+#   <pack-dir>/smtpd.conf.tmpl          (rendered to /etc/smtpd.conf (Debian smtpd reads only this path — T6 live finding: a copy under /etc/smtpd/ was silently ignored))
 #   <pack-dir>/arca-notify.service      (the send() API on 8085)
 #   <pack-dir>/arca-notify-smtp.service (the dispatch-queue consumer loop)
 #   <pack-dir>/arca-notify-mda          (the OpenSMTPD pipe wrapper)
@@ -38,7 +38,7 @@ set -euo pipefail
 
 QUEUE_DIR="/var/lib/arca-notify"
 NOTIFY_CONFIG="/etc/arca/notify.toml"
-SMTPD_CONFIG="/etc/smtpd/smtpd.conf"
+SMTPD_CONFIG="/etc/smtpd.conf"
 MDA_PIPE="/usr/local/libexec/arca-notify-mda"
 
 # Set when a unit/config file changed and the notify services must
@@ -131,7 +131,7 @@ render_notify_config() {
 # false (the default) turns non-local recipient domains into rejected
 # queue rows — an appliance relaying to arbitrary external addresses is
 # an open-relay risk. Enable only together with the relay action in
-# /etc/smtpd/smtpd.conf (both are deployer-gated, both must agree), and
+# /etc/smtpd.conf (both are deployer-gated, both must agree), and
 # prefer an authenticated smarthost over a bare relay.
 wan_relay = false
 
@@ -159,6 +159,9 @@ EOF
 
 install_mda_pipe() {
     log "installing the MDA pipe ${MDA_PIPE}"
+    # T6 live finding: /usr/local/libexec does not exist on a minimal
+    # Debian 12 rootfs — create it before installing into it.
+    install -d -m 0755 "$(dirname "${MDA_PIPE}")"
     # cmp-conditional: the pipe runs per message, so a changed wrapper
     # needs no daemon restart — it takes effect on the next message.
     if [[ -f "${MDA_PIPE}" ]] && cmp -s "$1/arca-notify-mda" "${MDA_PIPE}"; then
@@ -173,7 +176,6 @@ render_smtpd_conf() {
     # re-run never bounces the MTA.
     local pack="$1"
     log "rendering ${SMTPD_CONFIG}"
-    install -d -m 0755 /etc/smtpd
     local tmp
     tmp="$(mktemp)"
     cat "${pack}/smtpd.conf.tmpl" > "${tmp}"

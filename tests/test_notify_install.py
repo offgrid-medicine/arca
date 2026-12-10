@@ -107,6 +107,15 @@ def test_installer_creates_the_queue_dir_owned_by_the_service_user():
     assert "compendium" in script
 
 
+def test_installer_creates_the_mda_parent_dir():
+    # T6 live finding: /usr/local/libexec does not exist on a minimal
+    # Debian 12 rootfs — the installer must create it before installing
+    # the pipe into it.
+    script = read(INSTALL_SCRIPT)
+    fn = script.split("install_mda_pipe()", 1)[1].split("\n}", 1)[0]
+    assert 'install -d -m 0755 "$(dirname "${MDA_PIPE}")"' in fn
+
+
 def test_installer_renders_notify_config_with_local_domains():
     script = read(INSTALL_SCRIPT)
     assert "notify.toml" in script
@@ -154,6 +163,16 @@ def test_smtp_dispatcher_unit_runs_the_dispatch_loop():
 # --- smtpd.conf.tmpl -----------------------------------------------------------
 
 
+def test_smtpd_conf_installs_to_the_path_debian_smtpd_reads():
+    # T6 live finding: Debian's smtpd reads ONLY /etc/smtpd.conf — the
+    # pack first rendered to /etc/smtpd/smtpd.conf, which the daemon
+    # silently ignored (loopback-only listeners, no 587, MDA pipe never
+    # fired).
+    script = read(INSTALL_SCRIPT)
+    assert 'SMTPD_CONFIG="/etc/smtpd.conf"' in script
+    assert 'install -d -m 0755 /etc/smtpd' not in script
+
+
 def test_smtpd_conf_listens_25_lan_and_587_localhost_only():
     conf = read(SMTP_TMPL)
     assert re.search(r"listen on .* port 25", conf)
@@ -165,7 +184,7 @@ def test_smtpd_conf_listens_25_lan_and_587_localhost_only():
 
 def test_smtpd_conf_pipes_to_the_mda():
     conf = read(SMTP_TMPL)
-    assert 'pipe "/usr/local/libexec/arca-notify-mda"' in conf
+    assert 'mda "/usr/local/libexec/arca-notify-mda"' in conf
     assert "arca_mda" in conf
 
 
@@ -192,7 +211,7 @@ def test_smtpd_conf_dispatch_path_consistency():
     # (a) the port-25 listener carries the LAN tag and the pipe match is
     #     scoped to that tag
     assert re.search(r"listen on .* port 25 tag LAN", conf)
-    assert re.search(r'match tagged LAN .* action "arca_mda"', conf)
+    assert re.search(r'match tag LAN .* action "arca_mda"', conf)
     # the pipe match must NOT be the catch-all (that was the dead-loop):
     assert not re.search(r"^match from any for any action \"arca_mda\"",
                          conf, re.MULTILINE)
@@ -203,10 +222,14 @@ def test_smtpd_conf_dispatch_path_consistency():
                      if re.match(r"^match from local\b", ln)
                      and 'action "deliver"' in ln)
     pipe_idx = next(i for i, ln in enumerate(conf.splitlines())
-                    if re.match(r"^match tagged LAN\b", ln))
+                    if re.match(r"^match tag LAN\b", ln))
     assert local_idx < pipe_idx
-    # (b) 587 traffic gets a real delivery action
-    assert re.search(r'action "deliver" smtp', conf)
+    # (b) 587 traffic gets a real delivery action — spelled `relay` in
+    # OpenSMTPD 6.8: `smtp` is not a valid action method and `pipe` was
+    # renamed `mda` (T6 live finding: the 6.8 parser rejected both, and
+    # no test had ever fed the rendered config to a real smtpd).
+    assert re.search(r'action "deliver" relay', conf)
+    assert 'mda "/usr/local/libexec/arca-notify-mda"' in conf
     deliver_matches = [ln for ln in conf.splitlines()
                        if re.match(r"^match\b", ln)
                        and 'action "deliver"' in ln]
@@ -236,7 +259,7 @@ def test_smtpd_conf_dispatch_path_consistency():
                      if re.match(r"^match from local\b", ln)
                      and 'action "deliver"' in ln)
     pipe_idx = next(i for i, ln in enumerate(lines)
-                    if re.match(r"^match tagged LAN\b", ln))
+                    if re.match(r"^match tag LAN\b", ln))
     deliver_idx = next(i for i, ln in enumerate(lines)
                        if re.match(r"^match from any for any action "
                                    r'"deliver"', ln))

@@ -24,8 +24,8 @@
 listen on 0.0.0.0 port 25 tag LAN
 listen on 127.0.0.1 port 587
 
-action "arca_mda" pipe "/usr/local/libexec/arca-notify-mda"
-action "deliver" smtp
+action "arca_mda" mda "/usr/local/libexec/arca-notify-mda"
+action "deliver" relay
 
 # Match order (first match wins) and why it is not negotiable:
 #   1. DEPLOYER GATE: WAN relay — commented out by default, ABOVE
@@ -65,7 +65,7 @@ match from local for any action "deliver"
 
 # LAN-originated mail on port 25, any destination: accept and enqueue
 # (store-and-forward posture — EMR mail is first-class queue traffic).
-match tagged LAN for any action "arca_mda"
+match tag LAN for any action "arca_mda"
 
 # Safety-net catch-all: real delivery to the recipient host, with
 # OpenSMTPD's on-disk queue and retry.

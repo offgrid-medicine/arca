@@ -83,3 +83,12 @@ mpl-2.0:
   name: Mozilla Public License 2.0
   spdx_or_url: MPL-2.0
   redistribution: true
+# University pack, Task 6 (Kolibri OIDC spike): josepy (JWT/JWS library,
+# payload: tool) is Apache-2.0 open source (wheel metadata
+# "License-Expression: Apache-2.0", upstream github.com/certbot/josepy,
+# verified 2026-12-07 from the pinned 2.3.0 wheel); Apache-2.0 permits
+# redistribution of unmodified copies.
+apache-2.0:
+  name: Apache License 2.0
+  spdx_or_url: Apache-2.0
+  redistribution: true

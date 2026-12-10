@@ -253,6 +253,7 @@ def test_install_identity_script_syntax_and_preflight():
         "kanidmd.service",
         "arca-kanidm-backup.service",
         "arca-kanidm-backup.timer",
+        "kanidm-login-pty.py",
         "server.toml.tmpl",
     ):
         assert f in preflight
@@ -317,12 +318,31 @@ def test_install_identity_uses_siteca_for_the_per_site_ca():
 
 def test_install_identity_bootstrap_is_the_spike_verified_cli():
     # Subcommand shapes verified against the pinned 1.12.2 binaries during
-    # the spike; the interactive-password + recover-account stdout parsing
-    # paths are marked for T7 live verification (university-wave pattern).
+    # the spike; the recover-account/login/api-token paths were pinned live
+    # in Task 6 (first live run).
     text = read(INSTALL_SCRIPT)
-    assert "recover-account admin" in text
-    assert "T7 LIVE VERIFY" in text
-    assert "service-account create svc_arca_people" in text
+    # T6 live pin: 1.12.2 recover-account is ONLINE (admin socket) — the
+    # installer must not stop the daemon first.
+    assert "systemctl stop kanidmd.service" not in text.split("bootstrap()")[1].split("service-account")[0]
+    # T6 live pin: the password is parsed out of the `new_password: "..."`
+    # log line, not a bare-token grep.
+    assert 'new_password: "([^"]+)"' in text
+    # T6 live pin: piped-stdin password delivery fails against the live
+    # server (TTY prompt); the bootstrap must use the pack's pty driver.
+    assert "kanidm-login-pty.py" in text
+    # T6 live pin: service accounts belong to the idm_admin role — admin
+    # gets 403 AccessDenied on service-account create (the recovered
+    # credential is idm_admin's, and the CLI logs in as idm_admin).
+    assert "recover-account idm_admin" in text
+    assert "-D idm_admin" in text
+    assert not re.search(r"-D admin(?![_a-z])", text)
+    assert "service-account create" in text and "svc_arca_people" in text
+    # T6 live pin: the CLI exits 0 on "No matching entries" AND on failed
+    # mutations — existence checks and token extraction assert on output.
+    assert "No matching entries" in text
+    # T6 live pin: the token is a dotted JWT; a segment-only regex once
+    # stored a truncated token (every API call 401'd).
+    assert r"[A-Za-z0-9_-]+\.[A-Za-z0-9._-]+" in text
     assert "service-account api-token generate" in text
     assert "-w svc_arca_people" in text or "svc_arca_people arca-people" in text
 
