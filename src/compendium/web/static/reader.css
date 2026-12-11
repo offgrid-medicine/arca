@@ -1,0 +1,332 @@
+/* ==========================================================================
+   ARCA embedded reader chrome (reader wave Task 4).
+
+   The reader shell's own styles, consumed via the single inline style
+   block the app builds from tokens.css + this file (the content-page
+   pattern). Values come from the --arca-* tokens; the dark theme only
+   re-binds the reader-scoped --reader-* aliases (plus the pdf.js viewer
+   variables), never the tokens themselves. The document surface reuses
+   the vendored pdf_viewer.css page/textLayer rules: page divs carry the
+   "page" class, so the canvas shadow/border/background and the text
+   layer come from that stylesheet.
+   ========================================================================== */
+
+body.reader {
+  --reader-ink: var(--arca-color-ink);
+  --reader-muted: var(--arca-color-muted);
+  --reader-bg: var(--arca-color-surface);
+  --reader-paper: var(--arca-color-paper);
+  --reader-border: var(--arca-color-border);
+  --reader-canvas-bg: var(--arca-color-paper);
+
+  margin: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--reader-bg);
+  color: var(--reader-ink);
+  font-family: var(--arca-font-family);
+  font-size: var(--arca-text-base);
+  line-height: var(--arca-leading);
+}
+
+/* --- topbar ------------------------------------------------------------ */
+
+.reader-topbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--arca-space-1);
+  padding: var(--arca-space-2) var(--arca-space-3);
+  background: var(--arca-color-primary);
+  color: var(--arca-color-primary-contrast);
+}
+
+.reader-topbar a,
+.reader-topbar button {
+  color: inherit;
+  font: inherit;
+  font-size: var(--arca-text-sm);
+}
+
+.reader-back,
+.reader-download,
+.reader-lang-toggle,
+.reader-topbar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--arca-touch);
+  padding: var(--arca-space-1) var(--arca-space-2);
+  border: 1px solid transparent;
+  border-radius: var(--arca-radius-sm);
+  background: transparent;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.reader-topbar a:hover,
+.reader-topbar button:hover {
+  background: rgb(255 255 255 / 0.15);
+}
+
+.reader-title {
+  flex: 1 1 10rem;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--arca-text-lg);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.reader-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--arca-space-1);
+  margin-left: auto;
+}
+
+.reader-zoom {
+  font-size: var(--arca-text-lg);
+  min-width: var(--arca-touch);
+}
+
+.reader-zoom-level {
+  min-width: 3.5em;
+  text-align: center;
+  font-size: var(--arca-text-sm);
+}
+
+.reader-theme {
+  display: flex;
+  gap: 0;
+  border: 1px solid rgb(255 255 255 / 0.4);
+  border-radius: var(--arca-radius-sm);
+  overflow: hidden;
+}
+
+.reader-theme-option {
+  border-radius: 0;
+}
+
+.reader-theme-option[aria-pressed="true"] {
+  background: rgb(255 255 255 / 0.25);
+}
+
+/* --- body / sidebar ------------------------------------------------------ */
+
+.reader-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  position: relative;
+}
+
+.reader-sidebar {
+  flex: none;
+  width: 18rem;
+  max-width: 40vw;
+  overflow-y: auto;
+  padding: var(--arca-space-3);
+  background: var(--reader-paper);
+  border-right: 1px solid var(--reader-border);
+}
+
+.reader-sidebar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--arca-space-2);
+  margin-bottom: var(--arca-space-2);
+  font-weight: 600;
+}
+
+.reader-sidebar-head button {
+  min-height: var(--arca-touch);
+  padding: var(--arca-space-1) var(--arca-space-2);
+  border: 1px solid var(--reader-border);
+  border-radius: var(--arca-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--arca-text-sm);
+  cursor: pointer;
+}
+
+.reader-nav {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.reader-nav li {
+  margin: var(--arca-space-1) 0;
+}
+
+.reader-nav a {
+  display: block;
+  padding: var(--arca-space-2);
+  border-radius: var(--arca-radius-sm);
+  color: var(--reader-ink);
+  text-decoration: none;
+  font-size: var(--arca-text-sm);
+  overflow-wrap: anywhere;
+}
+
+.reader-nav a:hover {
+  background: var(--reader-bg);
+}
+
+.reader-nav a.current {
+  background: var(--arca-color-primary);
+  color: var(--arca-color-primary-contrast);
+}
+
+/* Desktop (default): a closed sidebar frees its column. The mobile
+   drawer below uses transform instead, so this is breakpoint-scoped. */
+@media (min-width: 721px) {
+  .reader-sidebar:not(.open) {
+    display: none;
+  }
+
+  .reader-sidebar-close {
+    display: none;
+  }
+}
+
+.reader-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: rgb(0 0 0 / 0.5);
+}
+
+/* --- document surface ---------------------------------------------------- */
+
+.reader-main {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: var(--arca-space-3);
+}
+
+.reader-pages {
+  margin: 0 auto;
+}
+
+.reader-status {
+  text-align: center;
+  color: var(--reader-muted);
+  padding: var(--arca-space-4);
+}
+
+.reader-notice {
+  max-width: 40rem;
+  margin: var(--arca-space-4) auto;
+  padding: var(--arca-space-3);
+  background: var(--arca-color-warn-bg);
+  color: var(--arca-color-warn-ink);
+  border: 1px solid var(--arca-color-warn-border);
+  border-radius: var(--arca-radius-md);
+}
+
+/* --- dark theme ------------------------------------------------------------
+   Two doors into the same dark values: an explicit per-user "dark", and
+   "system" under a dark OS preference. pdf.js pages are white paper: the
+   canvas is inverted (the classic pdf.js night-reading filter) and the
+   viewer chrome goes dark via its own variables. */
+
+body.reader[data-theme="dark"] {
+  color-scheme: dark;
+  --reader-ink: #e6e8eb;
+  --reader-muted: #a9aeb6;
+  --reader-bg: #141519;
+  --reader-paper: #1d2026;
+  --reader-border: #3a3f47;
+  --reader-canvas-bg: #101114;
+  --background-color-canvas: #101114;
+  --page-bg-color: #101114;
+  --main-color: #e6e8eb;
+}
+
+body.reader[data-theme="dark"] .reader-page canvas {
+  filter: invert(0.92) hue-rotate(180deg);
+}
+
+@media (prefers-color-scheme: dark) {
+  body.reader[data-theme="system"] {
+    color-scheme: dark;
+    --reader-ink: #e6e8eb;
+    --reader-muted: #a9aeb6;
+    --reader-bg: #141519;
+    --reader-paper: #1d2026;
+    --reader-border: #3a3f47;
+    --reader-canvas-bg: #101114;
+    --background-color-canvas: #101114;
+    --page-bg-color: #101114;
+    --main-color: #e6e8eb;
+  }
+
+  body.reader[data-theme="system"] .reader-page canvas {
+    filter: invert(0.92) hue-rotate(180deg);
+  }
+}
+
+/* --- mobile drawer ----------------------------------------------------------
+   Below the --arca-bp-nav breakpoint (720px) the sidebar is an overlay
+   drawer with a scrim, default closed regardless of the server setting. */
+
+@media (max-width: 720px) {
+  .reader-topbar {
+    padding: var(--arca-space-1) var(--arca-space-2);
+  }
+
+  .reader-title {
+    order: -1;
+    flex-basis: 100%;
+    font-size: var(--arca-text-base);
+  }
+
+  .reader-topbar-actions {
+    margin-left: 0;
+    flex-wrap: wrap;
+  }
+
+  .reader-sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 30;
+    width: min(20rem, 85vw);
+    max-width: none;
+    border-right: none;
+    transform: translateX(-105%);
+    transition: transform 0.2s ease;
+    box-shadow: 0 0 1rem rgb(0 0 0 / 0.4);
+  }
+
+  .reader-sidebar.open {
+    transform: none;
+  }
+
+  .reader-main {
+    padding: var(--arca-space-2);
+  }
+}
+
+@media print {
+  .reader-topbar,
+  .reader-sidebar,
+  .reader-scrim,
+  .reader-status {
+    display: none;
+  }
+
+  .reader-main {
+    overflow: visible;
+  }
+}

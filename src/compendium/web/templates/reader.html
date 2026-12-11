@@ -4,20 +4,89 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ title }}</title>
+  {#- pdf_viewer.css is the vendored pdf.js page/text-layer stylesheet
+      (license: Apache-2.0, see static/vendor/pdfjs/LICENSE). Same-origin
+      /static reference: the reader page is hub-served, so a cacheable
+      <link> beats inlining ~169 KB into every shell render. The chrome
+      styles ride the single inline block per the content-page pattern. -#}
+  <link rel="stylesheet" href="/static/vendor/pdfjs/pdf_viewer.css">
+  {{ reader_styles | safe }}
 </head>
 <body
   class="reader"
   data-theme="{{ theme }}"
   data-sidebar-default="{{ sidebar_default }}"
   data-raw-url="{{ raw_url }}"
+  data-format="{{ format }}"
 >
-  <!-- Placeholder shell (reader wave Task 2). Task 4 replaces this with
-       the real chrome: title bar, back link, download button, sidebar
-       drawer, and the PDF.js/EPUB viewer loading data-raw-url. -->
   <header class="reader-topbar">
+    <a class="reader-back" href="{{ back_url }}">{{ t('reader_back') }}</a>
+    {% if nav_available %}
+    <button
+      type="button"
+      class="reader-sidebar-toggle"
+      aria-controls="reader-sidebar"
+      aria-expanded="false"
+    >{{ t('reader_sidebar_toggle') }}</button>
+    {% endif %}
     <h1 class="reader-title">{{ title }}</h1>
-    <a class="reader-download" href="{{ raw_url }}" download>Download</a>
+    <div class="reader-topbar-actions">
+      {% if format == "pdf" %}
+      <button type="button" class="reader-zoom" data-zoom="out" aria-label="{{ t('reader_zoom_out') }}">−</button>
+      <span class="reader-zoom-level" aria-hidden="true">100%</span>
+      <button type="button" class="reader-zoom" data-zoom="in" aria-label="{{ t('reader_zoom_in') }}">+</button>
+      {% endif %}
+      <div class="reader-theme" role="group" aria-label="{{ t('reader_theme_toggle') }}">
+        {% for option in ("light", "dark", "system") %}
+        <button
+          type="button"
+          class="reader-theme-option"
+          data-theme-option="{{ option }}"
+          aria-pressed="{% if theme == option %}true{% else %}false{% endif %}"
+        >{{ t('reader_theme_' + option) }}</button>
+        {% endfor %}
+      </div>
+      <a class="reader-download" href="{{ raw_url }}" download>{{ t('reader_download') }}</a>
+      <a class="reader-lang-toggle" href="{{ toggle_url }}" lang="{{ 'es' if lang == 'en' else 'en' }}">{{ 'Español' if lang == 'en' else 'English' }}</a>
+    </div>
   </header>
-  <main class="reader-main" id="reader-main"></main>
+  <div class="reader-body">
+    {% if nav_available %}
+    <div class="reader-scrim" hidden></div>
+    <nav class="reader-sidebar" id="reader-sidebar" aria-label="{{ t('reader_sidebar_toggle') }}">
+      <div class="reader-sidebar-head">
+        <span>{{ t('reader_sidebar_toggle') }}</span>
+        <button type="button" class="reader-sidebar-close">{{ t('reader_sidebar_close') }}</button>
+      </div>
+      <ul class="reader-nav">
+        {% for entry in nav %}
+        <li><a
+          href="{{ entry.href }}"
+          {% if entry.is_current %}class="current" aria-current="page"{% endif %}
+        >{{ entry.title }}</a></li>
+        {% endfor %}
+      </ul>
+    </nav>
+    {% endif %}
+    <main class="reader-main">
+      {% if format == "epub" %}
+      <p class="reader-notice" role="status">
+        {{ t('reader_epub_pending') }}
+        <a href="{{ raw_url }}" download>{{ t('reader_download') }}</a>
+      </p>
+      {% endif %}
+      <div id="reader-pages" class="reader-pages pdfViewer"></div>
+      <p
+        id="reader-status"
+        class="reader-status"
+        role="status"
+        data-loading="{{ t('reader_loading') }}"
+        data-error="{{ t('reader_load_error') }}"
+        {% if format != "pdf" %}hidden{% endif %}
+      >{% if format == "pdf" %}{{ t('reader_loading') }}{% endif %}</p>
+    </main>
+  </div>
+  <noscript><p class="reader-notice">{{ t('reader_js_required') }}</p></noscript>
+  <script src="/static/reader.js" defer></script>
 </body>
 </html>

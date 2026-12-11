@@ -479,6 +479,35 @@ STRINGS: dict[str, dict[str, str]] = {
         "en": "Playback arrives with a future update",
         "es": "La reproducción llegará en una actualización futura",
     },
+    # Reader chrome (reader wave Task 4): the embedded PDF/EPUB viewer has
+    # its own topbar/sidebar chrome (no kiwix-injected bar on reader pages).
+    "reader_back": {"en": "Back to the book", "es": "Volver al libro"},
+    "reader_sidebar_toggle": {"en": "Contents", "es": "Contenido"},
+    "reader_sidebar_close": {"en": "Close contents", "es": "Cerrar contenido"},
+    "reader_download": {"en": "Download", "es": "Descargar"},
+    "reader_theme_toggle": {"en": "Theme", "es": "Tema"},
+    "reader_theme_light": {"en": "Light", "es": "Claro"},
+    "reader_theme_dark": {"en": "Dark", "es": "Oscuro"},
+    "reader_theme_system": {"en": "System", "es": "Sistema"},
+    "reader_zoom_in": {"en": "Zoom in", "es": "Acercar"},
+    "reader_zoom_out": {"en": "Zoom out", "es": "Alejar"},
+    "reader_loading": {"en": "Loading document…", "es": "Cargando documento…"},
+    "reader_load_error": {
+        "en": "The document could not be loaded.",
+        "es": "No se pudo cargar el documento.",
+    },
+    "reader_epub_pending": {
+        "en": "EPUB rendering arrives with a future update. "
+        "Download the file to read it now.",
+        "es": "La lectura de EPUB llegará en una actualización futura. "
+        "Descargue el archivo para leerlo ahora.",
+    },
+    "reader_js_required": {
+        "en": "The embedded reader needs JavaScript — use the download "
+        "link instead.",
+        "es": "El lector integrado necesita JavaScript; use el enlace de "
+        "descarga.",
+    },
 }
 
 
@@ -931,6 +960,17 @@ def create_app(
         + (package_dir / "static" / "content.css").read_text()
         + "</style>"
     )
+    # Reader shell styles (reader wave Task 4): same single-inline-block
+    # pattern as the reading-page payload — tokens.css + reader.css
+    # concatenated once at startup. The reader page is hub-served, but
+    # inlining keeps one pattern for "styles that belong to one page
+    # surface" and costs nothing extra on a LAN appliance.
+    reader_styles = (
+        "<style>\n"
+        + (package_dir / "static" / "tokens.css").read_text()
+        + (package_dir / "static" / "reader.css").read_text()
+        + "</style>"
+    )
     # Snippets (formulary FTS and kiwix) are raw text + <b> markers; the
     # filter escapes everything and restores only the markers.
     templates.env.filters["highlight"] = _snippet_html
@@ -1380,6 +1420,18 @@ def create_app(
                 {
                     "request": request,
                     "lang": lang,
+                    "t": lambda key: STRINGS[key][lang],
+                    "toggle_url": topbar_toggle_url(request, lang),
+                    "reader_styles": reader_styles,
+                    # Back link: the referring bundle page when the Referer
+                    # is a same-origin page inside this book, else the
+                    # bundle root (kiwix redirects it to the book page).
+                    "back_url": reader_mod.referer_back_url(
+                        request.headers.get("referer", ""),
+                        path,
+                        f"{request.url.scheme}://{request.url.netloc}",
+                    )
+                    or reader_mod.bundle_url(path),
                 }
             )
             return templates.TemplateResponse(request, "reader.html", context)

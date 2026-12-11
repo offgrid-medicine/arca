@@ -202,3 +202,95 @@
 - Task 4 renders `nav`/`nav_available` in the reader chrome (sidebar
   drawer): `href` re-enters the reader for `.pdf`/`.epub` targets and
   proxies for anything else, `is_current` marks the active entry.
+
+## Task 4 — Reader shell: template, chrome, PDF.js (done 2026-12-10)
+
+- `templates/reader.html` replaced with the full shell: topbar (back
+  link, contents toggle, title, zoom −/+, light/dark/system group,
+  download → `?raw=1`, EN/ES toggle), server-rendered sidebar nav with
+  `aria-current` on the current entry, scrim, document surface, status
+  line, `<noscript>` notice. Sidebar chrome is omitted entirely when
+  `nav_available` is False.
+- `static/reader.css` (tokens values, single inline block via the
+  content-page concat in `create_app`) + `static/reader.js` (vanilla
+  IIFE like progress.js): theme select with localStorage override,
+  sidebar column/drawer behavior, hand-rolled PDF.js viewer.
+- `reader.py`: `bundle_url(path)` (the `/content/<book>/` root),
+  `referer_back_url(referer, path, origin)` (the referring page when it
+  is a same-origin page inside the document's own book, else None);
+  `build_reader_context` gains `format` (pdf/epub/other) and prefers
+  the current nav entry's title over the filename.
+- `app.py`: reader chrome STRINGS (back/contents/download/theme/zoom/
+  loading/error/epub-pending/js-required — parity covered by the global
+  guard); the interception branch passes `t`, `toggle_url`, `back_url`,
+  and `reader_styles` (tokens.css + reader.css, built once at startup).
+- EPUB documents (intercepted since Task 2) now render the shared shell
+  with a pending notice + download link; Task 5 wires the epub.js
+  rendition into the same surface.
+- `tests/test_reader_shell.py`: 31 tests — pure helpers (bundle_url,
+  referer_back_url tables, title/format context), shell rendering
+  (chrome, sidebar + current marking, hidden chrome without nav, back
+  link both modes, EN/ES strings, epub pending, offline-only reference
+  guard, inline-style-block pattern, env attributes, static serving),
+  and static guards (reader.css tokens/no-external/breakpoint lockstep/
+  drawer mechanics; reader.js same-origin + vendored paths + storage
+  key). JS behavior proper is Task 6's VM smoke.
+- `just check`: lint clean; 745 passed, 1 skipped; the two pre-existing
+  environmental `test_pipeline.py` failures (missing `zimwriterfs`)
+  remain, unrelated.
+
+### Rulings
+
+- **R16 (hand-rolled PDF viewer):** the vendored `pdf.min.mjs` exports
+  the pdf.js CORE API only (`getDocument`, `TextLayer`,
+  `GlobalWorkerOptions`, ...); the `PDFViewer`/`PDFPageView` component
+  classes live in `web/pdf_viewer.mjs`, which Task 1 deliberately did
+  not vendor. Task 4's viewer is hand-rolled on the core API:
+  IntersectionObserver lazy rendering, `devicePixelRatio` sharpness,
+  a `TextLayer` per page for selection, and a generation token so zoom
+  re-renders cancel stale text layers. Extending Task 1's pins with
+  `pdf_viewer.mjs` stays available if the Task 6 smoke shows the
+  hand-rolled viewer lacking.
+- **R17 (reader styles):** tokens.css + reader.css are concatenated once
+  at startup into the single inline `<style>` block (the content-page
+  pattern the spec names). The 169 KB vendored `pdf_viewer.css` stays a
+  cacheable same-origin `<link>` — inlining it into every shell render
+  was rejected as pure waste on a LAN appliance.
+- **R18 (dark PDF pages):** the vendored builds have no built-in page
+  recoloring, so dark mode = pdf.js viewer variable overrides
+  (`--background-color-canvas`, `--page-bg-color`, `--main-color`) plus
+  the classic `invert(0.92) hue-rotate(180deg)` filter on the page
+  canvas. Embedded images in scanned pages invert too (pdf.js's full
+  viewer re-inverts them selectively); accepted for night-shift reading
+  unless the Task 6 smoke shows it harming clinical figures.
+- **R19 (back link):** server-side from the Referer — a same-origin page
+  inside the document's own `/content/<book>/` tree becomes the target;
+  anything else (hub page, other book, cross-origin, missing header)
+  falls back to `/content/<book>/`, which kiwix redirects onto the
+  book's main page. Query/fragment dropped (the back link targets the
+  bundle page itself).
+- **R20 (title + format):** the document title prefers the current nav
+  entry's title (the bundle's own name for the file) and falls back to
+  the humanized filename; `format` (pdf/epub/other) rides the context
+  so the template renders the EPUB pending notice and gates the zoom
+  buttons server-side.
+- **R21 (theme plumbing):** `data-theme` on `<body>` carries the server
+  default; reader.js overrides it from the localStorage key
+  `arca.reader.theme.v1` (progress.js pattern). "system" resolves in
+  pure CSS via `prefers-color-scheme` — no JS media listener, since
+  every theme effect (including the canvas filter) is a CSS rule; JS
+  only sets the attribute and the buttons' `aria-pressed`.
+- **R22 (sidebar state is session-only):** the plan grants localStorage
+  persistence to the THEME override only, so the sidebar default comes
+  from `data-sidebar-default` on desktop (always closed on mobile),
+  and toggling lasts for the session. Below the 720px breakpoint the
+  sidebar is an off-canvas drawer with a scrim; Escape, scrim click, or
+  the close button dismiss it.
+
+### Deferred / follow-ups
+
+- Task 5: epub.js rendition replaces the pending notice on this same
+  shell (sidebar/chrome/theme already shared); spread + keyboard nav.
+- Task 6: VM smoke of the JS behavior (theme persist across reloads,
+  drawer/scrim, zoom, download bytes equal to `?raw=1`), whole-branch
+  review, PR.

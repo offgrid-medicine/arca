@@ -134,6 +134,38 @@ def raw_url(path: str, query: str) -> str:
     return f"{path}?{'&'.join(params)}"
 
 
+def bundle_url(path: str) -> str:
+    """The bundle root (``/content/<book>/``) for a document route path.
+
+    ``path`` is the ``/content/{path:path}`` route parameter (book-relative,
+    e.g. ``borden_en_2026-11/A/ch1.pdf``). kiwix redirects the bundle root
+    onto the book's main page, so it is the deterministic "bundle page"
+    even without a Referer.
+    """
+    book = path.split("/", 1)[0].strip("/")
+    return f"/content/{book}/" if book else "/content/"
+
+
+def referer_back_url(referer: str, path: str, origin: str) -> str | None:
+    """The bundle page to link back to, from the Referer header.
+
+    Returns the referer's path when the referer is a SAME-ORIGIN page
+    inside the document's own book (``/content/<book>/...``); anything
+    else — cross-origin, another book, a hub page, missing — yields None
+    and the caller falls back to :func:`bundle_url`. Query and fragment
+    are dropped: the back link targets the bundle page itself.
+    """
+    if not referer:
+        return None
+    parts = urlsplit(referer)
+    if not parts.scheme or f"{parts.scheme}://{parts.netloc}" != origin:
+        return None
+    prefix = "/content/" + path.split("/", 1)[0].strip("/") + "/"
+    if prefix != "/content//" and parts.path.startswith(prefix):
+        return parts.path
+    return None
+
+
 # The nav fetch gets tighter bounds than the document proxy (10s): the
 # reader chrome renders around the document, so a wedged upstream should
 # cost the sidebar, not the page. Loopback connect failures are instant
@@ -327,20 +359,26 @@ def build_reader_context(
 ) -> dict:
     """Template context for the reader shell.
 
-    Settings + raw document URL + filename title + bundle nav (Task 3:
-    ``load_book_nav`` fetches it; the template reads only the keys it
-    needs). ``nav_available`` is False when the bundle index gave us no
-    entries — Task 4 hides the sidebar chrome instead of rendering an
-    empty drawer.
+    Settings + raw document URL + title + format + bundle nav. The title
+    prefers the current nav entry's title (the bundle's own name for the
+    document) and falls back to the humanized filename; ``format`` is
+    ``pdf``/``epub``/``other`` from the path suffix (the template renders
+    an EPUB pending notice, Task 5 wires the rendition). ``nav_available``
+    is False when the bundle index gave us no entries — the template hides
+    the sidebar chrome instead of rendering an empty drawer.
     """
     settings = reader_settings(environ)
     nav = list(nav or [])
+    current = next((entry for entry in nav if entry.get("is_current")), None)
+    suffix = path.rsplit("/", 1)[-1].rsplit(".", 1)
+    format_ = suffix[1].lower() if len(suffix) == 2 and suffix[1] else "other"
     return {
         "settings": settings,
         "theme": settings.theme,
         "sidebar_default": settings.sidebar,
         "raw_url": raw_url(path, query),
-        "title": title_from_path(path),
+        "title": current["title"] if current else title_from_path(path),
+        "format": format_ if format_ in ("pdf", "epub") else "other",
         "nav": nav,
         "nav_available": bool(nav),
     }
