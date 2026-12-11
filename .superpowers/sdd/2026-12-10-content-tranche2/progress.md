@@ -212,3 +212,61 @@ fema-is zips (flows through the tranche-1 lane tests). Suite: 1056 passed, 3
 failures pre-exist on base (test_identity_install pinned-debs, 2 pipeline
 zimwriterfs — this worktree lacks data/tools), unrelated, reported not
 fixed. Ruff (scoped src tests) clean.
+
+### Task 3 — NIH Biosafety Monograph (spec row 12) — 2026-12-10 — DONE (ADMITTED)
+
+Owner gate Q1 ruling checked first: NO veto on record in this ledger; the
+task proceeded under the spec's recorded default (ruling T2-R2):
+include-if-license-clean. Ruling recorded here either way, per the plan.
+
+Live probe 2026-12-10 — the tranche-1 "ors.od.nih.gov is dead" finding was
+STALE: the NIH Division of Safety's SharePoint now serves the official path
+again (Last-Modified 2026-09-28).
+
+- Serving source: the OFFICIAL URL
+  https://ors.od.nih.gov/sr/ds/Documents/biosafety-monograph.pdf — HTTP 200,
+  application/pdf, Content-Length 94210958, exactly the byte count recorded
+  from the 2026-12-07 fetch. Plan's resolution order (Wayback id_ capture of
+  the official path first) was executed and found ZERO captures: CDX exact-
+  URL query, availability API, and a direct id_ redirect probe all return
+  empty/404 across http/https × bare/www host variants (plus the legacy
+  /sr/dohs/ path and two filename variants). No byte-identical replay exists
+  → no pin carried, documented absence per the Task-2 FEMA discipline (the
+  preservation rule's license-gate-applies-to-content-not-transport clause
+  was moot: the live transport IS the official origin).
+- Full-byte fetch 2026-12-10: %PDF-1.4 magic, 94210958 bytes,
+  sha256 5e325bd732d99c83d5fb0b8469f6fc1a2b4c3efd9a18dbd131227dd25095722f
+  (pinned in the manifest entry).
+- License gate (include-if-license-clean, live verification): PASS with a
+  documented census. Front matter (pp. i–xii, title page through preface):
+  pure NIH/DHHS/USPHS authorship ("Safety by Design: 2015 Biosafety
+  Monograph", NIH Office of Research Services / Division of Occupational
+  Health and Safety), zero third-party credits. Full-document text
+  extraction found exactly three inline third-party credits, recorded
+  verbatim in the entry's license_note: (1) p. 89 "Permission granted to
+  reprint a portion of: Hughes & Cruise (2007) ... Anthology of Biosafety X
+  ... ABSA" — a printed permission grant; (2) p. 172 "Courtesy of Welter
+  and Clinton, 2011" — one facility figure; (3) Appendix B (p. 194) two
+  bibliographic citations with publisher copyright lines (Cold Spring Harbor
+  Laboratory 1973; ASM Press 2001) — citations, not reproductions.
+  Aggregate ~2 pages + 1 figure of a 219-page federal work — inside de
+  minimis; admitted per the spec's "any hit is documented in the license_note"
+  option (same "unless otherwise indicated" posture as the FEMA entries).
+  NOT dropped (the drop condition — third-party ARR material beyond de
+  minimis — was not met).
+- ES disposition: spec row 12's "none known" confirmed — no official Spanish
+  edition exists; EN only, recorded (never silently EN-only).
+- The tranche-1 manifest header comment parking the owner question carries a
+  RESOLVED 2026-12-10 pointer to this entry.
+
+Verification: 7 new tests in tests/test_manifest.py (presence/gating,
+official-URL re-resolution + id_-replay rule, §105 + usa.gov verbatim
+evidence + front-matter check + third-party census quotes, byte count within
+±5% of 94210958, single 64-hex sha256 pin, documented Wayback absence, Q1
+ruling recorded). Suite: 1063 passed, 3 failed — the same pre-existing
+environmental failures reported at tasks 1–2 (test_identity_install pinned
+debs, 2 test_pipeline zimwriterfs — this worktree lacks data/tools),
+unrelated to this task, reported not fixed. Ruff (scoped src tests) clean.
+
+Budget: 94210958 B — the row-12 estimate was ~90 MB; exact match, no
+STOP-and-report trigger.

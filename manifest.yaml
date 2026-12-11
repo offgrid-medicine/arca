@@ -2239,6 +2239,9 @@ sources:
   # fetched live, 94210958 bytes) is a different document 20x the research
   # estimate — flagged to the owner as an explicit substitution candidate,
   # not silently swapped in. Findings recorded in the task report.
+  # RESOLVED 2026-12-10: the owner gate defaulted to include-if-license-clean
+  # (spec Q1, ruling T2-R2, no veto on record) and the Monograph shipped as
+  # nih-biosafety-monograph-2015 — see "Content tranche 2, Task 3" below.
 
   - name: cdc-emergency-response-guide
     content_type: reference
@@ -3074,3 +3077,107 @@ sources:
       byte-identical Wayback replay exists (CDX + availability-API probe
       2026-12-10: zero captures of _course-files URLs), so no id_ pin is
       carried — documented absence.
+
+  # --- Content tranche 2, Task 3: NIH Biosafety Monograph (spec row 12) ---
+  # The parked owner question Q1 (manifest header above: "flagged to the
+  # owner as an explicit substitution candidate, not silently swapped in")
+  # resolves here under the spec's recorded default (ruling T2-R2): NO owner
+  # veto exists in the ledger as of 2026-12-10, so the task proceeded
+  # include-if-license-clean — an NIH federal work passes the license gate
+  # like any source, per spec controller call 2.
+  # Live probe 2026-12-10: the tranche-1 finding "ors.od.nih.gov is dead" is
+  # STALE — the NIH Division of Safety's SharePoint now serves the official
+  # path again (Last-Modified 2026-09-28). The official URL
+  # https://ors.od.nih.gov/sr/ds/Documents/biosafety-monograph.pdf answers
+  # HTTP 200, application/pdf, Content-Length 94210958 — exactly the byte
+  # count recorded from the 2026-12-07 fetch. Full-byte fetched 2026-12-10,
+  # %PDF magic, sha256-pinned. Serving-source resolution order per the plan
+  # (Wayback id_ capture of the official path first) was executed and found
+  # NOTHING: the CDX exact-URL query, the availability API, and a direct
+  # id_ redirect probe all return empty/404 for the official path across
+  # http/https and bare/www host variants (also probed: the legacy
+  # /sr/dohs/ path and two filename variants) — ZERO captures exist, so no
+  # byte-identical id_ pin is carried and the absence is documented below
+  # (tranche-2 Task-2 FEMA documented-absence discipline). The license gate
+  # applies to content, not transport; here the transport is the live
+  # official origin.
+  # License gate: NIH Office of Research Services / Division of Occupational
+  # Health and Safety federal work (cover + title page of the fetched file:
+  # "Safety by Design: 2015 Biosafety Monograph ... U.S. Department of
+  # Health and Human Services, Public Health Service, National Institutes of
+  # Health, Office of Research Services, Division of Occupational Health and
+  # Safety, 2015") — public domain under 17 U.S.C. §105. Third-party check
+  # 2026-12-10: front matter (title page through preface, pp. i-xii) carries
+  # ZERO third-party credit lines, and a full-document text extraction found
+  # exactly three inline third-party credits, each recorded verbatim in the
+  # entry note: (1) one short reprinted symposium excerpt explicitly marked
+  # "Permission granted to reprint a portion of:" a chapter of ABSA's
+  # Anthology of Biosafety X (pp. 89-90) — a documented permission grant,
+  # not an unlicensed use; (2) one facility figure credited "Courtesy of
+  # Welter and Clinton, 2011" (p. 172); (3) two bibliographic citations in
+  # Appendix B carrying their publishers' copyright lines (Cold Spring
+  # Harbor Laboratory 1973; ASM Press 2001) — citations, not reproduced
+  # content. Aggregate: ~2 pages of reprinted excerpt + 1 figure in a
+  # 219-page federal monograph — inside de minimis, documented per the
+  # spec's "any hit is documented in the license_note" option (the same
+  # "unless otherwise indicated" posture as the tranche-1/tranche-2 FEMA
+  # entries, where third-party-credited material keeps its own terms).
+  # ADMITTED. ES: none exists (no official Spanish edition known; recorded,
+  # never silently EN-only — the ES disposition of spec row 12 "none known"
+  # confirmed at probe).
+  # Budget: 1 entry, 94210958 bytes (row-12 estimate ~90 MB; exact match).
+
+  - name: nih-biosafety-monograph-2015
+    content_type: guideline
+    title: "NIH Safety by Design: 2015 Biosafety Monograph (Office of Research Services, Division of Occupational Health and Safety)"
+    payload: pdf
+    license: public-domain-us-gov
+    urls:
+      - "https://ors.od.nih.gov/sr/ds/Documents/biosafety-monograph.pdf#nih-biosafety-monograph-2015.pdf"
+    languages: [en]
+    tiers: [3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      nih-biosafety-monograph-2015.pdf: 5e325bd732d99c83d5fb0b8469f6fc1a2b4c3efd9a18dbd131227dd25095722f
+    license_note: >-
+      NIH federal work (U.S. Department of Health and Human Services, Public
+      Health Service, National Institutes of Health, Office of Research
+      Services, Division of Occupational Health and Safety) — public domain
+      under 17 U.S.C. 105 (https://www.usa.gov/government-copyright, verified
+      2026-12-05). Owner gate Q1 (ruling T2-R2): no veto on record in the
+      ledger, shipped under the spec's default include-if-license-clean.
+      Title page of the fetched file (checked 2026-12-10): "Safety by
+      Design: 2015 Biosafety Monograph ... National Institutes of Health,
+      Office of Research Services, Division of Occupational Health and
+      Safety, 2015." Front matter + full-document third-party check 2026-12-10
+      (text extraction of every page): front matter (pp. i-xii) carries no
+      third-party credits; the body carries exactly three inline third-party
+      credits, recorded here verbatim — (1) p. 89: "Permission granted to
+      reprint a portion of: Hughes, S. H., & Cruise, B (2007). Using Viral
+      Vectors in Animal Research. In J. Y. Richmond (Ed.), Anthology of
+      Biosafety X: Animal Biosafety, pages 145-166. Mundelein, IL: American
+      Biological Safety Association (ABSA)." (a documented permission grant);
+      (2) p. 172: "Courtesy of Welter and Clinton, 2011" (one facility
+      figure); (3) Appendix B (p. 194) bibliographic citations carrying
+      publisher copyright lines: "Biohazards in Biological Research ...
+      Copyright 1973 by Cold Spring Harbor Laboratory." and "The Recombinant
+      DNA Controversy - A Memoir ... Copyright 2001. ASM Press. Washington,
+      D.C." (citations, not reproduced content). Aggregate third-party
+      material ~2 pages + 1 figure of a 219-page federal work — inside de
+      minimis, documented per the spec; third-party-credited material keeps
+      its own terms (the "unless otherwise indicated" posture of the FEMA
+      entries). NIH attribution ships in the ZIM index footer. ES
+      disposition: no official Spanish edition exists ("none known" in spec
+      row 12 confirmed at probe 2026-12-10; EN only, recorded). URL verified
+      live 2026-12-10 (the tranche-1 "ors.od.nih.gov is dead" finding was
+      stale — the Division of Safety's SharePoint re-serves the official
+      path, Last-Modified 2026-09-28): HTTP 200, application/pdf, %PDF
+      magic, 94210958 bytes — exactly the count live-fetched 2026-12-07;
+      full-byte fetch sha256-pinned above. Preservation: no byte-identical
+      Wayback replay exists (CDX exact-URL + availability API + direct id_
+      redirect probe 2026-12-10, across http/https and bare/www host
+      variants of the official path plus the legacy /sr/dohs/ path and two
+      filename variants: ZERO captures), so no id_ pin is carried —
+      documented absence. Budget: 94210958 bytes.

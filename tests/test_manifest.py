@@ -1648,3 +1648,153 @@ def test_tranche2_fema_extra_courses_capped_at_four():
     assert len(extras) <= 4, "plan cap: at most four extra codes"
     for zombie in ("fema-is-279", "fema-is-809", "fema-is-810", "fema-is-813"):
         assert zombie not in by_name, f"zombie folder of a retired course admitted: {zombie}"
+
+
+# --- Content tranche 2, Task 3: NIH Biosafety Monograph (spec row 12) -------
+# Owner gate Q1: NO veto on record in the ledger as of 2026-12-10, so this
+# task proceeded under the spec's recorded default (ruling T2-R2):
+# include-if-license-clean. Live probe 2026-12-10 found the official host
+# ALIVE AGAIN (the tranche-1 "ors.od.nih.gov is dead" finding was stale — the
+# NIH Division of Safety's SharePoint now serves the official path, Last-
+# Modified 2026-09-28): https://ors.od.nih.gov/sr/ds/Documents/biosafety-
+# monograph.pdf -> HTTP 200, application/pdf, 94210958 bytes — exactly the
+# size recorded from the 2026-12-07 fetch. The file was full-byte fetched
+# from the official URL, %PDF-magic checked, sha256-pinned. Front matter +
+# FULL-DOCUMENT third-party check (text extraction of every page 2026-12-10):
+# the monograph is an NIH Office of Research Services / Division of
+# Occupational Health and Safety work ("Safety by Design: 2015 Biosafety
+# Monograph", cover + title page), with three inline third-party credits,
+# each recorded verbatim in the entry's license_note: one short reprinted
+# symposium excerpt explicitly marked "Permission granted to reprint a
+# portion of:" an ABSA anthology chapter (pp. 89-90), one facility figure
+# credited "Courtesy of Welter and Clinton, 2011" (p. 172), and two
+# bibliographic citations carrying their publishers' copyright lines
+# (Appendix B; citations, not reproduced content). Aggregate third-party
+# material is ~2 pages + 1 figure of a 219-page federal work — documented
+# per the spec's "any hit is documented in the license_note" option, the
+# same "unless otherwise indicated" posture as the tranche-1/tranche-2 FEMA
+# entries. ADMITTED.
+# Preservation standing rule (US-gov): official URL + Wayback id_ pin +
+# sha256. The 2026-12-10 Wayback probe (CDX exact-URL + availability API +
+# direct id_ redirect, across http/https and bare/www host variants of the
+# official path) found ZERO captures of the file, so — per the tranche-2
+# Task-2 documented-absence discipline — no id_ pin is carried and the
+# entry documents the absent replay.
+
+TRANCHE2_NIH_SOURCE = "nih-biosafety-monograph-2015"
+TRANCHE2_NIH_EXPECTED_BYTES = 94_210_958
+
+
+def test_tranche2_nih_monograph_present_and_gated():
+    by_name = _tranche2_sources()
+    source = by_name[TRANCHE2_NIH_SOURCE]
+    assert source.payload == "pdf"
+    assert source.fetch_method == "http"
+    assert source.license == "public-domain-us-gov"
+    assert source.languages == ["en"]
+    assert source.tiers == [3]
+    assert source.redistributable is True
+    assert source.placeholder is False
+    assert source.content_type == "guideline"
+    assert "Safety by Design" in source.title
+
+
+def test_tranche2_nih_monograph_official_url_live_probed():
+    # The ors.od.nih.gov host was recorded DEAD at tranche-1 probe
+    # (2026-12-07) — the serving source had to be re-resolved live. The
+    # 2026-12-10 probe found the official SharePoint serving the official
+    # path again; every URL must be that official origin (never invented),
+    # and any Wayback fallback must be a raw-bytes id_ replay.
+    by_name = _tranche2_sources()
+    source = by_name[TRANCHE2_NIH_SOURCE]
+    assert source.urls, "entry must carry explicit url lists"
+    for url in source.urls:
+        assert url.startswith("https://"), url
+        host = url.split("/", 3)[2]
+        assert host in ("ors.od.nih.gov", "web.archive.org"), (
+            f"{url}: not the official origin or a Wayback replay"
+        )
+        staged = url.split("#", 1)[1]
+        assert staged.endswith(".pdf"), f"no .pdf staging name in {url}"
+        if host == "web.archive.org":
+            replay = url.split("web.archive.org/web/", 1)[1].split("/", 1)[0]
+            assert "id_" in replay, "Wayback fallback must be a raw-bytes id_ replay"
+
+
+def test_tranche2_nih_monograph_license_note_carry_usgov105_evidence():
+    # Same US-gov gate as the other public-domain-us-gov entries: the §105
+    # evidence (usa.gov government-copyright page), the live-verification
+    # line, and the front-matter third-party check result with its census.
+    by_name = _tranche2_sources()
+    note = by_name[TRANCHE2_NIH_SOURCE].license_note or ""
+    assert "17 U.S.C. 105" in note
+    assert "usa.gov/government-copyright" in note
+    assert "public domain" in note
+    assert "URL verified live 2026-12-10" in note
+    assert "front matter" in note.lower()
+    # The third-party census is recorded verbatim, not waved at: the ABSA
+    # reprint permission credit, the Welter and Clinton figure credit, and
+    # the two Appendix B bibliographic citations.
+    assert "Permission granted to reprint" in note
+    assert "Anthology of Biosafety" in note
+    assert "Courtesy of Welter and Clinton" in note
+    assert "Cold Spring Harbor" in note
+    assert "ASM Press" in note
+
+
+def test_tranche2_nih_monograph_byte_count_near_94mb():
+    # The spec/ledger record 94,210,958 bytes (live-fetched 2026-12-07); the
+    # 2026-12-10 official fetch reproduced that count exactly. The note must
+    # record the byte count within ±5% of the recorded figure (tolerance for
+    # a genuinely re-served file).
+    by_name = _tranche2_sources()
+    note = by_name[TRANCHE2_NIH_SOURCE].license_note or ""
+    import re
+
+    counts = [int(m) for m in re.findall(r"\b(\d{7,9})\b", note) if 80_000_000 <= int(m) <= 110_000_000]
+    assert counts, "license_note must record the verified byte count (~94 MB)"
+    for count in counts:
+        assert abs(count - TRANCHE2_NIH_EXPECTED_BYTES) / TRANCHE2_NIH_EXPECTED_BYTES <= 0.05, (
+            f"recorded byte count {count} outside ±5% tolerance of {TRANCHE2_NIH_EXPECTED_BYTES}"
+        )
+
+
+def test_tranche2_nih_monograph_sha256_pin():
+    by_name = _tranche2_sources()
+    source = by_name[TRANCHE2_NIH_SOURCE]
+    pins = source.sha256 or {}
+    assert len(pins) == 1, "one staged file, one pin"
+    (staged, digest), = pins.items()
+    assert staged == "nih-biosafety-monograph-2015.pdf"
+    assert len(digest) == 64
+
+
+def test_tranche2_nih_monograph_wayback_absence_documented():
+    # US-gov preservation rule: a Wayback id_ pin ships only where a
+    # byte-identical replay exists. The 2026-12-10 probe found ZERO captures
+    # of the official path (CDX + availability API + direct id_ redirect,
+    # http/https x bare/www variants), so no web.archive.org URL is pinned
+    # and the note must document the absent replay (Task-2 discipline —
+    # a silently missing pin must fail here).
+    by_name = _tranche2_sources()
+    source = by_name[TRANCHE2_NIH_SOURCE]
+    assert not [url for url in source.urls if "web.archive.org" in url]
+    note = source.license_note or ""
+    assert "no byte-identical Wayback replay exists" in note
+
+
+def test_tranche2_nih_monograph_resolves_parked_owner_question():
+    # Q1/T2-R2 ruling recorded: the tranche-1 manifest header parked the
+    # Monograph as "flagged to the owner ... not silently swapped in"; the
+    # tranche-2 spec set the default include-if-license-clean, no owner veto
+    # exists in the ledger, and the admission must name that disposition.
+    text = (REPO_ROOT / "manifest.yaml").read_text()
+    header = text.index("Content tranche 2, Task 3")
+    section = text[header:]
+    assert "include-if-license-clean" in section, (
+        "the section header must record the Q1 default ruling the entry ships under"
+    )
+    assert "Q1" in section
+    by_name = _tranche2_sources()
+    note = by_name[TRANCHE2_NIH_SOURCE].license_note or ""
+    assert "include-if-license-clean" in note or "Q1" in note or "owner" in note.lower()
