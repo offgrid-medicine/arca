@@ -202,27 +202,38 @@ def test_smtpd_conf_relay_is_commented_out_with_deployer_gate():
 
 
 def test_smtpd_conf_dispatch_path_consistency():
-    """Ruling IN-R4: the pipe is scoped to port-25 LAN ingress only, so
-    the dispatcher's 587 submissions can never loop back into the MDA;
-    587 has a REAL delivery action; the relay block sits above the
-    local delivery match (first match wins) and is reachable once
-    uncommented."""
+    """Ruling IN-R4 (Task 7 live-verified amendment): the pipe match is
+    scoped to port-25 LAN ingress by LISTENER plus the `from local`
+    loop-breaker — the original `match tag LAN` formulation proved
+    unreliable across source classes on the preview VM (a tagged session
+    from the slirp gateway source was not steered to the pipe, silently
+    relaying LAN mail instead of queueing it). 587 has a REAL delivery
+    action; the relay block sits above the local delivery match (first
+    match wins) and is reachable once uncommented."""
     conf = read(SMTP_TMPL)
-    # (a) the port-25 listener carries the LAN tag and the pipe match is
-    #     scoped to that tag
-    assert re.search(r"listen on .* port 25 tag LAN", conf)
-    assert re.search(r'match tag LAN .* action "arca_mda"', conf)
-    # the pipe match must NOT be the catch-all (that was the dead-loop):
-    assert not re.search(r"^match from any for any action \"arca_mda\"",
-                         conf, re.MULTILINE)
+    # (a) the port-25 listener is LAN-facing; the pipe match covers
+    #     everything that is NOT the appliance itself
+    assert re.search(r"listen on 0\.0\.0\.0 port 25\b", conf)
+    assert re.search(
+        r'^match from any for any action "arca_mda"', conf, re.MULTILINE
+    )
+    # the MDA action expands EVERY recipient to the compendium user via
+    # the aliases catch-all (T7 live verify: a plain mda validates the
+    # recipient against getpwnam and 550s arbitrary EMR addresses)
+    assert "table arca_mda_users file:/etc/arca/mda-users.txt" in conf
+    assert (
+        'action "arca_mda" mda "/usr/local/libexec/arca-notify-mda" '
+        "virtual <arca_mda_users>" in conf
+    )
     # loop breaker: self-deliveries (local domains resolving to the
     # appliance, e.g. user@localhost) deliver instead of re-entering the
-    # MDA, and the rule sits above the LAN pipe match (first match wins)
+    # MDA, and the rule sits above the pipe match (first match wins)
     local_idx = next(i for i, ln in enumerate(conf.splitlines())
                      if re.match(r"^match from local\b", ln)
                      and 'action "deliver"' in ln)
     pipe_idx = next(i for i, ln in enumerate(conf.splitlines())
-                    if re.match(r"^match tag LAN\b", ln))
+                    if re.match(r'^match from any for any action "arca_mda"',
+                                ln))
     assert local_idx < pipe_idx
     # (b) 587 traffic gets a real delivery action — spelled `relay` in
     # OpenSMTPD 6.8: `smtp` is not a valid action method and `pipe` was
@@ -237,8 +248,8 @@ def test_smtpd_conf_dispatch_path_consistency():
     # (c) ordering, first match wins: the relay block sits ABOVE the
     #     `from local` deliver rule (all 587 traffic is `from local`, so
     #     a relay below it would be shadowed for every dispatcher
-    #     submission); the loop-breaker sits ABOVE the LAN pipe match
-    #     (self-deliveries arrive ON the tagged port-25 listener, so a
+    #     submission); the loop-breaker sits ABOVE the pipe match
+    #     (self-deliveries arrive back on the port-25 listener, so a
     #     later pipe match would re-enqueue them forever); the
     #     catch-all is last. The suggested relay match is `from local`
     #     scoped so enabled relaying can never bypass the queue for LAN
@@ -259,7 +270,8 @@ def test_smtpd_conf_dispatch_path_consistency():
                      if re.match(r"^match from local\b", ln)
                      and 'action "deliver"' in ln)
     pipe_idx = next(i for i, ln in enumerate(lines)
-                    if re.match(r"^match tag LAN\b", ln))
+                    if re.match(r'^match from any for any action "arca_mda"',
+                                ln))
     deliver_idx = next(i for i, ln in enumerate(lines)
                        if re.match(r"^match from any for any action "
                                    r'"deliver"', ln))
@@ -283,10 +295,22 @@ def test_smtpd_conf_is_about_15_lines_of_config():
 # --- MDA wrapper ----------------------------------------------------------------
 
 
-def test_mda_wrapper_drops_privileges_before_running_python():
+def test_mda_wrapper_runs_the_pipe_without_dropping_privileges():
+    # T7 LIVE VERIFY: smtpd drops to the delivery user itself (the
+    # arca_mda action's `virtual <arca_mda_users>` expansion resolves
+    # every recipient to compendium), so the wrapper must NOT shell out
+    # to a privilege dropper — the original `runuser -u compendium`
+    # wrapper died on Debian 12, whose util-linux ships no runuser
+    # (`exec: runuser: not found`), and the pipe never ran.
     wrapper = read(MDA_WRAPPER)
-    assert "runuser -u compendium" in wrapper
+    exec_lines = [ln.strip() for ln in wrapper.splitlines()
+                  if ln.strip().startswith("exec ")]
+    assert exec_lines
+    for ln in exec_lines:
+        assert "runuser" not in ln, ln
     assert "compendium.notify.mda" in wrapper
+    assert "exec /opt/compendium/venv/bin/python -m compendium.notify.mda" \
+        in wrapper
 
 
 # --- pack.yaml ports stay consistent --------------------------------------------
@@ -298,3 +322,14 @@ def test_pack_yaml_ports_unchanged():
     assert "smtp: 25" in yaml_text
     assert "submission: 587" in yaml_text
     assert "8083" not in yaml_text
+
+
+def test_install_notify_writes_the_mda_userbase_table():
+    # T7 LIVE VERIFY: the pipe's `virtual <arca_mda_users>` expansion
+    # needs /etc/arca/mda-users.txt (the aliases `@` catch-all mapping
+    # every recipient to compendium); the installer generates it
+    # cmp-idempotently beside smtpd.conf.
+    text = read(INSTALL_SCRIPT)
+    assert "mda-users.txt" in text
+    assert "printf '@\\tcompendium\\n'" in text
+    assert 'cmp -s "${tmp_users}" "${mda_users}"' in text

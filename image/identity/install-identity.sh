@@ -42,6 +42,11 @@ KANIDM_CONFIG="/etc/kanidmd/server.toml"
 SITE_CERT_DIR="/etc/arca/kanidm"
 ADMIN_CRED="/etc/arca/kanidm-admin"
 TOKEN_CRED="/etc/arca/kanidm-service-account"
+# arca-people admin surface (bootstrap_people): the first admin person's
+# credential and the OAuth2 client secret the unit reads as its
+# EnvironmentFile. Both root-only, never echoed.
+PEOPLE_ADMIN_CRED="/etc/arca/people-admin"
+PEOPLE_OIDC_ENV="/etc/arca/people-oidc-env"
 VENV_PYTHON="/opt/compendium/venv/bin/python"
 # Set by install_debs/render_config/ensure_tls: 1 when kanidm must restart
 # (package/config/cert changed); an unchanged re-run leaves the live IdP
@@ -333,6 +338,168 @@ bootstrap() {
     log "service-account token written to ${TOKEN_CRED} (0600 root, never echoed)"
 }
 
+bootstrap_people() {
+    # The arca-people admin surface (deferred from Tasks 3/4 to this live
+    # task): the 'admins' group the service's require_admin gates on, a
+    # first admin person inside it, the 'arca-people' OAuth2 client the
+    # service's OIDC flow runs against, and the client secret in a
+    # root-only env file the unit reads. Idempotent end to end: re-runs
+    # assert on OUTPUT (the 1.12.2 CLI exits 0 even on failure — T6 pin)
+    # and cmp-skip files whose content is unchanged.
+    local pack="$1"
+    log "bootstrapping the arca-people admin surface"
+    local -a KANIDM_CLI=(
+        kanidm -H "https://${SITE_DOMAIN}:8443"
+        -C "${SITE_CERT_DIR}/ca.pem" -D idm_admin
+    )
+    # The bootstrap() session above only exists on the first install; the
+    # cached session is also short-lived. Renew through the pty driver
+    # only when whoami no longer authenticates (university pack pattern).
+    # T7 LIVE VERIFY: on an EXPIRED session whoami PANICS (rc 101, "not a
+    # terminal" — it tries to re-prompt without a TTY) and the panic text
+    # CONTAINS "idm_admin" — a substring check alone mistakes the panic
+    # for a live session. rc 0 AND the name is the only sound shape.
+    local who rc
+    who="$("${KANIDM_CLI[@]}" self whoami 2>&1)" && rc=0 || rc=$?
+    if [[ "${rc}" -ne 0 ]] ||
+        ! printf '%s\n' "${who}" | grep -q "idm_admin@"; then
+        "${VENV_PYTHON}" "${pack}/kanidm-login-pty.py" "${ADMIN_CRED}" \
+            -- "${KANIDM_CLI[@]}" login ||
+            die "kanidm idm_admin login failed"
+    fi
+
+    # First admin person. T7 LIVE VERIFY: kanidmd recover-account is an
+    # ONLINE op for any account (the T6 pin was idm_admin) and prints the
+    # new password as `new_password: "<pw>"` — it is the CLI's only
+    # non-interactive password setter (`person credential update` is a
+    # menu-driven TUI the pty helper cannot drive reliably).
+    local get_out create_out
+    get_out="$("${KANIDM_CLI[@]}" person get arca_admin 2>&1)"
+    if printf '%s\n' "${get_out}" | grep -q "No matching entries"; then
+        create_out="$("${KANIDM_CLI[@]}" person create arca_admin \
+            "ARCA Administrator" 2>&1)" || true
+        if printf '%s\n' "${create_out}" | grep -qE "ERROR"; then
+            die "person create arca_admin failed: ${create_out}"
+        fi
+        log "person arca_admin created"
+    elif printf '%s\n' "${get_out}" | grep -qE "ERROR"; then
+        die "person get arca_admin failed: ${get_out}"
+    fi
+    if [[ ! -f "${PEOPLE_ADMIN_CRED}" ]]; then
+        local out pw
+        out="$(kanidmd recover-account arca_admin 2>/dev/null)" ||
+            die "kanidmd recover-account arca_admin failed"
+        # Same T6-pinned extraction as idm_admin: the `new_password:` log
+        # line, refused when absent or whitespace-bearing.
+        pw="$(printf '%s\n' "${out}" | sed -nE 's/.*new_password: "([^"]+)".*/\1/p' | tail -n 1 || true)"
+        [[ -n "${pw}" && "${pw}" != *' '* ]] ||
+            die "could not extract the arca_admin password from recover-account output"
+        install -m 0600 -o root -g root /dev/null "${PEOPLE_ADMIN_CRED}"
+        printf 'username: arca_admin\npassword: %s\n' "${pw}" >> "${PEOPLE_ADMIN_CRED}"
+        log "arca_admin credential written to ${PEOPLE_ADMIN_CRED} (0600 root, never echoed)"
+    fi
+
+    # The admins group + membership. T7 LIVE VERIFY: `group get` on a
+    # missing group prints "No matching group '<name>'" — NOT the "No
+    # matching entries" string the person/service-account probes use;
+    # match both shapes. `group add-members` on an existing member is an
+    # ERROR in 1.12.2, so membership is conditional on list-members, not
+    # blindly re-added.
+    get_out="$("${KANIDM_CLI[@]}" group get admins 2>&1)"
+    if printf '%s\n' "${get_out}" | grep -qE "No matching (entries|group)"; then
+        create_out="$("${KANIDM_CLI[@]}" group create admins 2>&1)" || true
+        if printf '%s\n' "${create_out}" | grep -qE "ERROR"; then
+            die "group create admins failed: ${create_out}"
+        fi
+        log "group admins created"
+    elif printf '%s\n' "${get_out}" | grep -qE "ERROR"; then
+        die "group get admins failed: ${get_out}"
+    fi
+    get_out="$("${KANIDM_CLI[@]}" group list-members admins 2>&1)" || true
+    if ! printf '%s\n' "${get_out}" | grep -q "arca_admin"; then
+        create_out="$("${KANIDM_CLI[@]}" group add-members admins arca_admin 2>&1)" || true
+        if printf '%s\n' "${create_out}" | grep -qE "ERROR"; then
+            die "group add-members admins arca_admin failed: ${create_out}"
+        fi
+        log "arca_admin added to the admins group"
+    fi
+
+    # The service account's API grants. T7 LIVE VERIFY: a bare service
+    # account sees NOTHING over the v1 API (/v1/person -> [], /v1/group/x
+    # -> null) — arca-people's directory client needs idm_people_admins
+    # (person CRUD + attribute reads) and idm_group_admins (group reads +
+    # membership toggles). Idempotent: membership is conditional on
+    # list-members (re-adding an existing member is an ERROR in 1.12.2).
+    local grp
+    for grp in idm_people_admins idm_group_admins; do
+        get_out="$("${KANIDM_CLI[@]}" group list-members "${grp}" 2>&1)" || true
+        if ! printf '%s\n' "${get_out}" | grep -q "svc_arca_people"; then
+            create_out="$("${KANIDM_CLI[@]}" group add-members "${grp}" \
+                svc_arca_people 2>&1)" || true
+            if printf '%s\n' "${create_out}" | grep -qE "ERROR"; then
+                die "group add-members ${grp} svc_arca_people failed: ${create_out}"
+            fi
+            log "svc_arca_people granted ${grp}"
+        fi
+    done
+
+    # The arca-people OAuth2 client. Posture differs from the kolibri
+    # client on purpose: arca-people DOES PKCE (authlib) so PKCE stays
+    # REQUIRED, and kanidm's default ES256 is in the service's
+    # JWT_ALGORITHMS so legacy crypto stays off. Scope map is the
+    # service's own default: openid profile (people attributes come from
+    # the directory API, not claims).
+    log "ensuring the kanidm OAuth2 client 'arca-people'"
+    local secret_out
+    get_out="$("${KANIDM_CLI[@]}" system oauth2 get arca-people 2>&1)"
+    if printf '%s\n' "${get_out}" | grep -q "No matching entries"; then
+        create_out="$("${KANIDM_CLI[@]}" system oauth2 create arca-people \
+            "ARCA People" "http://${SITE_DOMAIN}:8084" 2>&1)" || true
+        if printf '%s\n' "${create_out}" | grep -qE "ERROR"; then
+            die "oauth2 create arca-people failed: ${create_out}"
+        fi
+        create_out="$("${KANIDM_CLI[@]}" system oauth2 add-redirect-url \
+            arca-people "http://${SITE_DOMAIN}:8084/auth/callback" 2>&1)" || true
+        if printf '%s\n' "${create_out}" | grep -qE "ERROR"; then
+            die "oauth2 add-redirect-url failed: ${create_out}"
+        fi
+        log "oauth2 client arca-people created"
+    elif printf '%s\n' "${get_out}" | grep -qE "ERROR"; then
+        die "oauth2 get arca-people failed: ${get_out}"
+    fi
+    local subcmd out
+    for subcmd in \
+        "system oauth2 update-scope-map arca-people idm_all_persons openid profile" \
+        "system oauth2 disable-consent-prompt arca-people" \
+        "system oauth2 prefer-short-username arca-people"; do
+        out="$("${KANIDM_CLI[@]}" ${subcmd} 2>&1)" || true
+        if printf '%s\n' "${out}" | grep -qE "ERROR"; then
+            die "${subcmd} failed: ${out}"
+        fi
+    done
+    # Client secret -> the unit's EnvironmentFile (0600 root; the service
+    # reads ARCA_PEOPLE_OIDC_SECRET from the environment). T6-pinned
+    # extraction shape (the university client uses the same).
+    secret_out="$("${KANIDM_CLI[@]}" system oauth2 show-basic-secret \
+        arca-people 2>&1)" || true
+    if printf '%s\n' "${secret_out}" | grep -qE "ERROR"; then
+        die "show-basic-secret failed: ${secret_out}"
+    fi
+    local secret tmp
+    secret="$(printf '%s\n' "${secret_out}" | grep -oE '[A-Za-z0-9_-]{20,}' | tail -n 1 || true)"
+    [[ -n "${secret}" ]] || die "could not extract the arca-people client secret"
+    tmp="$(mktemp)"
+    printf 'ARCA_PEOPLE_OIDC_SECRET=%s\n' "${secret}" > "${tmp}"
+    if [[ -f "${PEOPLE_OIDC_ENV}" ]] && cmp -s "${tmp}" "${PEOPLE_OIDC_ENV}"; then
+        rm -f "${tmp}"
+        log "  = ${PEOPLE_OIDC_ENV} unchanged"
+    else
+        install -m 0600 -o root -g root "${tmp}" "${PEOPLE_OIDC_ENV}"
+        rm -f "${tmp}"
+        log "client secret written to ${PEOPLE_OIDC_ENV} (0600 root, never echoed)"
+    fi
+}
+
 write_enablement_marker() {
     # Pack-driven hub enablement: compendium-hub.service reads this file
     # as an optional EnvironmentFile and appends the unbraced
@@ -366,8 +533,24 @@ install_units() {
     install -m 0644 "${pack}/kanidmd.service" \
         "${pack}/arca-kanidm-backup.service" \
         "${pack}/arca-kanidm-backup.timer" /etc/systemd/system/
+    # arca-people (Task 7 wiring): rendered from the template — @SITE_DOMAIN@
+    # feeds both the kanidm URL and the OIDC redirect — then cmp-idempotent
+    # like render_config: an unchanged unit is left in place (and the
+    # running service alone), a changed one restarts.
+    local tmp
+    tmp="$(mktemp)"
+    sed -e "s|@SITE_DOMAIN@|${SITE_DOMAIN}|g" \
+        "${pack}/arca-people.service.tmpl" > "${tmp}"
+    PEOPLE_UNIT_CHANGED=0
+    if [[ -f /etc/systemd/system/arca-people.service ]] &&
+        ! cmp -s "${tmp}" /etc/systemd/system/arca-people.service; then
+        PEOPLE_UNIT_CHANGED=1
+    fi
+    install -m 0644 "${tmp}" /etc/systemd/system/arca-people.service
+    rm -f "${tmp}"
     systemctl daemon-reload
-    systemctl enable kanidmd.service arca-kanidm-backup.timer
+    systemctl enable kanidmd.service arca-kanidm-backup.timer \
+        arca-people.service
     if [[ "${KANIDM_NEEDS_RESTART}" -eq 1 ]]; then
         log "restarting kanidm (package/config/certs changed)"
         systemctl restart kanidmd.service
@@ -376,6 +559,11 @@ install_units() {
         # live IdP (restart re-arms the weekly backup timer regardless).
         systemctl start kanidmd.service
         systemctl restart arca-kanidm-backup.timer
+    fi
+    if [[ "${PEOPLE_UNIT_CHANGED}" -eq 1 ]]; then
+        systemctl restart arca-people.service
+    else
+        systemctl start arca-people.service
     fi
     # The hub reads the enablement marker at service start, and the base
     # installer restarts the hub BEFORE the pack hook runs — restart it
@@ -413,9 +601,12 @@ main() {
     ensure_hosts_entry
     ensure_tls
     bootstrap "${pack}"
+    bootstrap_people "${pack}"
     write_enablement_marker
     install_units "${pack}"
     log "done — kanidm on https://${SITE_DOMAIN}:8443 (LDAPS :3636);"
+    log "arca-people on http://${SITE_DOMAIN}:8084 (first admin: arca_admin,"
+    log "credential ${PEOPLE_ADMIN_CRED} — 0600 root, never echoed);"
     log "ops payload: ${SITE_CERT_DIR}/ca.pem + ca.fingerprint;"
     log "watch: journalctl -u kanidmd.service -f"
 }

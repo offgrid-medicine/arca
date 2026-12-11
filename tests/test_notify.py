@@ -785,3 +785,39 @@ def test_mda_pipe_exit_zero_and_enqueues_on_valid(tmp_path):
         assert row["channel"] == "smtp"
     finally:
         q.close()
+
+
+def test_smtp_transport_uses_a_null_envelope_sender(monkeypatch):
+    # T7 LIVE VERIFY: with a concrete envelope sender (arca-notify@...)
+    # a failed LAN delivery makes the MTA bounce to that address; on the
+    # appliance localhost always resolves to itself and the bounce
+    # self-delivers into port 25, spinning until the MTA's loop
+    # detection kills it (observed live: "Routing loop detected"). A
+    # null sender (MAIL FROM:<>) cannot be bounced — the header From:
+    # stays human-facing, the envelope is for the MTA.
+    from compendium.notify import consumers
+
+    sent = {}
+
+    class _FakeSMTP:
+        def __init__(self, host, port, timeout=0):
+            sent["target"] = (host, port)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def sendmail(self, from_addr, to_addrs, msg):
+            sent["from"] = from_addr
+            sent["to"] = to_addrs
+            sent["msg"] = msg
+
+    monkeypatch.setattr(consumers.smtplib, "SMTP", _FakeSMTP)
+    transport = consumers.make_smtp_transport("127.0.0.1", 587)
+    transport("nurse@hospital.lan", consumers.build_rfc822(
+        "nurse@hospital.lan", "hello"))
+    assert sent["from"] == ""
+    assert sent["to"] == ["nurse@hospital.lan"]
+    assert b"From: arca-notify@localhost" in sent["msg"]

@@ -84,12 +84,22 @@ def build_rfc822(to, message) -> "EmailMessage":
 def make_smtp_transport(host, port):
     """The default smtp relay: submit back into the appliance's own
     OpenSMTPD on localhost:587 (store-and-forward posture — the queue is
-    the audit trail, the MTA owns delivery and its spool/retry)."""
+    the audit trail, the MTA owns delivery and its spool/retry).
+
+    The envelope sender is NULL (MAIL FROM:<>): T7 live verify — with a
+    concrete sender (arca-notify@localhost) a failed LAN delivery makes
+    the MTA bounce to that address, localhost always resolves to the
+    appliance itself, and the bounce self-delivers into port 25 and spins
+    until OpenSMTPD's loop detection kills it (observed live: "Routing
+    loop detected"). A null sender cannot be bounced — failed LAN
+    deliveries die in the MTA's spool with the queue row already
+    'dispatched', and the operator's path is the spool, not a bounce
+    storm. (The header From: stays arca-notify@localhost — headers are
+    for humans, the envelope is for the MTA.)"""
 
     def transport(to, message):
         with smtplib.SMTP(host, port, timeout=30) as smtp:
-            smtp.sendmail("arca-notify@localhost", [to],
-                          message.as_bytes())
+            smtp.sendmail("", [to], message.as_bytes())
 
     return transport
 

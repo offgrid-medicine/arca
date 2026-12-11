@@ -104,9 +104,10 @@ install_packages() {
 
 ensure_queue_dir() {
     # One uid (compendium) writes the queue across all three paths: the
-    # API, the dispatcher, and the MDA pipe (its wrapper drops to this
-    # user before touching the db). Group write is headroom for an
-    # operator-side backup user, not a second writer.
+    # API, the dispatcher, and the MDA pipe (smtpd's `virtual
+    # <arca_mda_users>` expansion drops the pipe to this user before
+    # exec). Group write is headroom for an operator-side backup user,
+    # not a second writer.
     install -d -m 0770 -o compendium -g compendium "${QUEUE_DIR}"
 }
 
@@ -176,6 +177,23 @@ render_smtpd_conf() {
     # re-run never bounces the MTA.
     local pack="$1"
     log "rendering ${SMTPD_CONFIG}"
+    # The MDA pipe's recipient expansion table: the aliases-format `@`
+    # catch-all maps EVERY LAN recipient to the compendium service user
+    # (see the pins in smtpd.conf.tmpl — without it OpenSMTPD validates
+    # recipients against getpwnam and 550s every EMR address). Owned by
+    # root, world-readable: it names no user account secrets.
+    local mda_users=/etc/arca/mda-users.txt
+    local tmp_users
+    tmp_users="$(mktemp)"
+    printf '@\tcompendium\n' > "${tmp_users}"
+    if [[ -f "${mda_users}" ]] && cmp -s "${tmp_users}" "${mda_users}"; then
+        rm -f "${tmp_users}"
+        log "  = ${mda_users} unchanged"
+    else
+        install -m 0644 "${tmp_users}" "${mda_users}"
+        rm -f "${tmp_users}"
+        SMTPD_NEEDS_RESTART=1
+    fi
     local tmp
     tmp="$(mktemp)"
     cat "${pack}/smtpd.conf.tmpl" > "${tmp}"

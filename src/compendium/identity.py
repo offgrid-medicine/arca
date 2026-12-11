@@ -963,6 +963,12 @@ def main(argv: list[str] | None = None) -> int:
     except (BundleError, InviteError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
+    except ValueError as exc:
+        # key-material shapes (e.g. a PRIVATE key passed where the
+        # sender's PUBLIC signing key belongs) carry plain-language
+        # messages already — surface them, never a traceback.
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     except OSError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

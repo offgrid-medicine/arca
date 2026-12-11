@@ -167,7 +167,17 @@ class KanidmDirectory:
         if not isinstance(payload, dict):
             return False
         attrs = payload.get("attrs", payload)
-        return person in {str(value) for value in attrs.get("member", [])}
+        # T7 LIVE VERIFY (kanidm 1.12.2): the v1 group record lists
+        # members as SPNs — "arca_admin@pilot.arca.internal", never the
+        # bare name — while the session user is the bare name (the
+        # preferred_username claim with prefer-short-username). Match the
+        # bare name or its SPN prefix; an exact bare-name compare never
+        # fires and every admin is locked out.
+        members = {str(value) for value in attrs.get("member", [])}
+        return any(
+            member == person or member.startswith(person + "@")
+            for member in members
+        )
 
     def person_is_active(self, person: str) -> bool:
         """Account validity gate for require_admin. FAILS CLOSED: any
@@ -216,25 +226,30 @@ class KanidmDirectory:
         )
 
     def set_membership(self, group: str, person: str, member: bool) -> None:
-        # T7 LIVE VERIFY: pin the exact v1 membership add/remove calls
-        # against the pinned Kanidm build (the POST/DELETE shapes below are
-        # the documented v1 API).
+        # T7 LIVE VERIFY (kanidm 1.12.2): both calls hit
+        # /v1/group/{group}/_attr/member with a RAW JSON ARRAY body
+        # (["person"] — an object body 422s, and the person-in-path
+        # DELETE is a 404 route). Adding is POST, removing is DELETE on
+        # the SAME path.
         if member:
             self._request(
-                "POST", f"/v1/group/{group}/_attr/member", {"values": [person]}
+                "POST", f"/v1/group/{group}/_attr/member", [person]
             )
         else:
-            self._request("DELETE", f"/v1/group/{group}/_attr/member/{person}")
+            self._request("DELETE", f"/v1/group/{group}/_attr/member", [person])
 
     def reset_credential_link(self, person: str, ttl_seconds: int = 3600) -> str:
-        # T7 LIVE VERIFY: pin the update-intent response shape against the
-        # live IdP; the token mints the /ui/reset link the person opens to
-        # enrol their own credentials (credentials NEVER travel through
-        # arca-people).
+        # T7 LIVE VERIFY (kanidm 1.12.2): minting a reset intent is a
+        # GET with the TTL as a QUERY parameter — POST to the same path
+        # is answered 405. The 200 body is {"token": ..., "expiry_time":
+        # <epoch>}; the token mints the /ui/reset link the person opens
+        # to enrol their own credentials (credentials NEVER travel
+        # through arca-people). Live token shape is a short hyphenated
+        # string (~28 chars) — far inside the QR capacity.
         payload = self._request(
-            "POST",
-            f"/v1/person/{person}/_credential/_update_intent",
-            {"ttl": ttl_seconds},
+            "GET",
+            f"/v1/person/{person}/_credential/_update_intent"
+            f"?ttl={ttl_seconds}",
         )
         token = payload.get("token") if isinstance(payload, dict) else None
         if not token:

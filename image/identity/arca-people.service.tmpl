@@ -1,0 +1,27 @@
+[Unit]
+Description=arca-people: people administration service (OIDC via kanidm, port 8084)
+After=network.target kanidmd.service
+Wants=kanidmd.service
+
+[Service]
+Type=simple
+# Root, deliberately and bounded: the service reads the root-only
+# service-account token (/etc/arca/kanidm-service-account, 0600) and the
+# root-only OIDC client secret (EnvironmentFile below) — the same trust
+# posture as the kanidm bootstrap that wrote them. NoNewPrivileges bounds
+# the root the unit does hold.
+# Port 8084 (packs/identity/pack.yaml) — EXPLICITLY not 8083, which is
+# Kolibri's ZIP_CONTENT_PORT (Global Constraints, ports).
+# @SITE_DOMAIN@ renders the kanidm URL (https://<site-domain>:8443) and
+# the public OIDC redirect (http://<site-domain>:8084/auth/callback);
+# clients must browse the people page under the site domain, exactly like
+# Kolibri OIDC (runbook).
+# Required (no '-' prefix): without the OIDC secret the service cannot
+# run, and a missing file must fail loudly at unit start, not half-boot.
+EnvironmentFile=/etc/arca/people-oidc-env
+ExecStart=/opt/compendium/venv/bin/python -m compendium.people --site-domain @SITE_DOMAIN@
+Restart=on-failure
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

@@ -45,10 +45,19 @@ class OidcError(Exception):
     """
 
 
-# Kanidm serves an OAuth2 client's OIDC endpoints under this subpath.
-_AUTHORIZE_PATH = "oauth2/openid/{client_id}/authorize"
-_TOKEN_PATH = "oauth2/openid/{client_id}/token"
-_JWKS_PATH = "oauth2/openid/{client_id}/public_key.jwks"
+# Kanidm 1.12.2 endpoint layout, pinned LIVE on the preview VM (Task 7,
+# 2026-12-11 — the Task 4 guesses were close but wrong, and only a live
+# run could settle them):
+#   * the browser authorize endpoint is IdP-WIDE: /ui/oauth2 with the
+#     client_id carried as a query parameter. The per-client
+#     /oauth2/openid/<client>/authorize 404s;
+#   * the token endpoint is IdP-WIDE: /oauth2/token (the per-client
+#     .../token 404s too — verified both against the live daemon);
+#   * only the userinfo/JWKS endpoints are per-client, and the JWKS path
+#     is SINGULAR public_key.jwk — the plural .jwks 404s.
+_AUTHORIZE_PATH = "ui/oauth2"
+_TOKEN_PATH = "oauth2/token"
+_JWKS_PATH = "oauth2/openid/{client_id}/public_key.jwk"
 
 JWT_ALGORITHMS = ["ES256", "RS256"]  # Kanidm signs with ES256 (RS256 for interop)
 
@@ -56,7 +65,12 @@ JWT_ALGORITHMS = ["ES256", "RS256"]  # Kanidm signs with ES256 (RS256 for intero
 @dataclass
 class OidcConfig:
     """Everything the OIDC flow needs. `transport` is a test-only seam:
-    the MockTransport that stubs the token exchange and JWKS fetch."""
+    the MockTransport that stubs the token exchange and JWKS fetch.
+    `ca_cert` is the production seam: kanidm's cert chains to the
+    per-site CA, which is NOT in the system trust store, so every real
+    HTTPS call the flow makes must verify against it (T7 live verify:
+    without it httpx fails the exchange with CERTIFICATE_VERIFY_FAILED —
+    the IdP is only reachable over its own CA)."""
 
     issuer: str
     client_id: str
@@ -65,6 +79,7 @@ class OidcConfig:
     scope: str = "openid profile"
     timeout: float = 10.0
     transport: httpx.AsyncBaseTransport | None = None
+    ca_cert: str | None = None
 
     @property
     def issuer_rstrip(self) -> str:
@@ -113,7 +128,7 @@ def build_authorize_url(config: OidcConfig, state: str, challenge: str) -> str:
 async def fetch_jwks(config: OidcConfig) -> dict:
     """Kanidm's public key set, through the (possibly stubbed) transport."""
     async with httpx.AsyncClient(
-        transport=config.transport, timeout=config.timeout
+        transport=_transport_for(config), timeout=config.timeout
     ) as client:
         response = await client.get(config.jwks_uri)
     if response.status_code != 200:
@@ -138,9 +153,28 @@ def validate_id_token(config: OidcConfig, id_token: str, jwks: dict) -> dict:
         raise OidcError("the identity token could not be verified") from exc
     audience = claims.get("aud")
     audiences = audience if isinstance(audience, list) else [audience]
-    if claims.get("iss") != config.issuer_rstrip or config.client_id not in audiences:
+    # T7 LIVE VERIFY (kanidm 1.12.2): id_tokens are issued with the
+    # PER-CLIENT issuer <kanidm>/oauth2/openid/<client_id> — NOT the
+    # IdP-wide base URL the flow endpoints live under. A base-URL iss
+    # claim is exactly what a token minted for another client shape
+    # would carry, so the per-client form is the only one accepted.
+    expected_iss = f"{config.issuer_rstrip}/oauth2/openid/{config.client_id}"
+    if claims.get("iss") != expected_iss or config.client_id not in audiences:
         raise OidcError("the identity token belongs to another issuer or client")
     return claims
+
+
+def _transport_for(config: OidcConfig) -> httpx.AsyncBaseTransport | None:
+    """The transport the OIDC HTTP calls run over: the test seam when
+    injected, else a real transport pinned to the per-site CA (kanidm's
+    chain is unknown to the system trust store — verifying against it is
+    what makes the exchange/JWKS calls authenticate the IdP instead of
+    any TLS endpoint on the LAN)."""
+    if config.transport is not None:
+        return config.transport
+    if config.ca_cert:
+        return httpx.AsyncHTTPTransport(verify=config.ca_cert)
+    return None
 
 
 async def exchange_code(config: OidcConfig, code: str, verifier: str) -> dict:
@@ -151,7 +185,7 @@ async def exchange_code(config: OidcConfig, code: str, verifier: str) -> dict:
         async with AsyncOAuth2Client(
             client_id=config.client_id,
             client_secret=config.client_secret,
-            transport=config.transport,
+            transport=_transport_for(config),
             timeout=config.timeout,
         ) as client:
             return await client.fetch_token(

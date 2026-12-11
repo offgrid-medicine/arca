@@ -45,9 +45,14 @@ ISSUER = "https://idm.example.com"
 CLIENT_ID = "arca-people"
 CLIENT_SECRET = "test-client-secret"
 REDIRECT_URI = "http://arca.example:8084/auth/callback"
-TOKEN_ENDPOINT = f"{ISSUER}/oauth2/openid/{CLIENT_ID}/token"
-JWKS_URI = f"{ISSUER}/oauth2/openid/{CLIENT_ID}/public_key.jwks"
-AUTHORIZE_PREFIX = f"{ISSUER}/oauth2/openid/{CLIENT_ID}/authorize"
+# Endpoint layout pinned LIVE against kanidm 1.12.2 (Task 7): the
+# authorize + token endpoints are IdP-wide (/ui/oauth2, /oauth2/token —
+# the per-client /oauth2/openid/<client>/{authorize,token} 404), and the
+# JWKS path is singular public_key.jwk (plural .jwks 404s). Task 4's
+# guesses were wrong in all three spots; only the live run settled them.
+TOKEN_ENDPOINT = f"{ISSUER}/oauth2/token"
+JWKS_URI = f"{ISSUER}/oauth2/openid/{CLIENT_ID}/public_key.jwk"
+AUTHORIZE_PREFIX = f"{ISSUER}/ui/oauth2"
 SESSION_SECRET = b"test-session-secret-0123456789abcdef"
 
 KID = "test-key-1"
@@ -485,7 +490,9 @@ class OidcStub:
     def _make_token(self, username, **overrides):
         now = int(time.time())
         payload = {
-            "iss": ISSUER,
+            # kanidm 1.12.2 pins the per-client issuer form (T7 live
+            # verify): <kanidm>/oauth2/openid/<client_id>.
+            "iss": f"{ISSUER}/oauth2/openid/{CLIENT_ID}",
             "aud": CLIENT_ID,
             "sub": username,
             "preferred_username": username,
@@ -766,6 +773,19 @@ def test_id_token_with_the_wrong_audience_is_rejected(fake_dir):
 
 def test_id_token_from_the_wrong_issuer_is_rejected(fake_dir):
     stub = OidcStub(token_overrides={"iss": "https://evil.example.com"})
+    client = TestClient(build_app(fake_dir, stub.config))
+    callback, _ = begin_login(client)
+    assert callback.status_code == 400
+    assert "arca_people_session" not in client.cookies
+
+
+def test_id_token_with_the_idp_wide_base_issuer_is_rejected(fake_dir):
+    # T7 LIVE VERIFY (kanidm 1.12.2): the real id_token iss is the
+    # PER-CLIENT <kanidm>/oauth2/openid/<client_id>. A token carrying the
+    # IdP-wide base URL instead is the wrong-issuer shape — the fix for
+    # the live "token exchange or verification failed" was to require the
+    # per-client form, so this must stay refused.
+    stub = OidcStub(token_overrides={"iss": ISSUER})
     client = TestClient(build_app(fake_dir, stub.config))
     callback, _ = begin_login(client)
     assert callback.status_code == 400
@@ -1066,17 +1086,21 @@ def test_kanidm_client_updates_attributes():
 
 
 def test_kanidm_client_group_membership_add_and_remove():
+    # T7 LIVE VERIFY (kanidm 1.12.2): both calls use the SAME path with
+    # a raw JSON ARRAY body (an object body 422s; person-in-path DELETE
+    # is a 404). Adding is POST, removing is DELETE.
     transport, requests = kanidm_stub({
-        ("POST", "/v1/group/nurses/_attr/member"): (200, {}),
-        ("DELETE", "/v1/group/nurses/_attr/member/alice"): (200, {}),
+        ("POST", "/v1/group/nurses/_attr/member"): (200, None),
+        ("DELETE", "/v1/group/nurses/_attr/member"): (200, None),
     })
     client = make_kanidm(transport)
     client.set_membership("nurses", "alice", True)
     client.set_membership("nurses", "alice", False)
     post, delete = requests
     assert post.method == "POST"
-    assert json.loads(post.content) == {"values": ["alice"]}
+    assert json.loads(post.content) == ["alice"]
     assert delete.method == "DELETE"
+    assert json.loads(delete.content) == ["alice"]
 
 
 def test_kanidm_client_person_in_group():
@@ -1088,13 +1112,46 @@ def test_kanidm_client_person_in_group():
     assert client.person_in_group("bob", "nurses") is False
 
 
+def test_kanidm_client_person_in_group_matches_spn_members():
+    # T7 LIVE VERIFY (kanidm 1.12.2): the v1 group record lists members
+    # as SPNs ("alice@idm.example.com") — the bare-name session user must
+    # still match, or every admin is locked out of arca-people.
+    transport, _ = kanidm_stub({
+        ("GET", "/v1/group/nurses"): (
+            200,
+            {
+                "attrs": {
+                    "name": ["nurses"],
+                    "member": ["alice@idm.example.com", "bob@idm.example.com"],
+                }
+            },
+        ),
+    })
+    client = make_kanidm(transport)
+    assert client.person_in_group("alice", "nurses") is True
+    assert client.person_in_group("bob", "nurses") is True
+    assert client.person_in_group("carol", "nurses") is False
+    # a same-prefix different-name SPN must not match by prefix alone
+    transport2, _ = kanidm_stub({
+        ("GET", "/v1/group/nurses"): (
+            200,
+            {"attrs": {"name": ["nurses"], "member": ["alice2@idm.example.com"]}},
+        ),
+    })
+    assert make_kanidm(transport2).person_in_group("alice", "nurses") is False
+
+
 def test_kanidm_client_reset_credential_link():
+    # T7 LIVE VERIFY: GET with the TTL in the query string (POST is 405
+    # on the live IdP); the body carries token + expiry_time.
     transport, requests = kanidm_stub({
-        ("POST", "/v1/person/alice/_credential/_update_intent"): (200, {"token": "tok123"}),
+        ("GET", "/v1/person/alice/_credential/_update_intent"):
+            (200, {"token": "tok123", "expiry_time": 1796952511}),
     })
     link = make_kanidm(transport).reset_credential_link("alice")
     assert link == f"{KANIDM_BASE}/ui/reset?token=tok123"
-    assert requests[0].method == "POST"
+    assert requests[0].method == "GET"
+    assert "ttl=3600" in str(requests[0].url)
 
 
 def test_kanidm_client_apply_person_creates_with_groups():
@@ -1299,3 +1356,56 @@ def test_kanidm_client_person_is_active_fails_closed_on_directory_errors():
     # allow: an uncertain account is refused.
     transport, _ = kanidm_stub({})
     assert make_kanidm(transport).person_is_active("alice") is False
+
+
+def test_transport_for_pins_the_site_ca_in_production(tmp_path):
+    # T7 LIVE VERIFY (kanidm 1.12.2): the flow's HTTPS calls must verify
+    # kanidm against the per-site CA — without it the token exchange
+    # fails with CERTIFICATE_VERIFY_FAILED (the IdP's chain is unknown
+    # to the system trust store). The test seam passes through untouched.
+    from compendium.people.oidc import _transport_for
+
+    seam = httpx.MockTransport(lambda request: httpx.Response(200))
+    cfg = OidcConfig(
+        issuer=ISSUER, client_id=CLIENT_ID, client_secret=CLIENT_SECRET,
+        redirect_uri=REDIRECT_URI, transport=seam,
+    )
+    assert _transport_for(cfg) is seam
+
+    # The real transport loads the CA file eagerly — hand it a parseable
+    # (throwaway, self-signed) PEM, the same shape as the site CA.
+    import datetime
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.x509.oid import NameOID
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "t7")]))
+        .issuer_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "t7")]))
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(
+            datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=1)
+        )
+        .not_valid_after(
+            datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=1)
+        )
+        .sign(key, hashes.SHA256())
+    )
+    ca_file = tmp_path / "ca.pem"
+    ca_file.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    prod = OidcConfig(
+        issuer=ISSUER, client_id=CLIENT_ID, client_secret=CLIENT_SECRET,
+        redirect_uri=REDIRECT_URI, ca_cert=str(ca_file),
+    )
+    transport = _transport_for(prod)
+    assert isinstance(transport, httpx.AsyncHTTPTransport)
+
+    default = OidcConfig(
+        issuer=ISSUER, client_id=CLIENT_ID, client_secret=CLIENT_SECRET,
+        redirect_uri=REDIRECT_URI,
+    )
+    assert _transport_for(default) is None

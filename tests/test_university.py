@@ -708,3 +708,24 @@ def test_install_in_guest_hook_stays_domain_agnostic():
     # ...and the base installer learns NOTHING about any specific pack.
     assert "university" not in text.lower()
     assert "kolibri" not in text.lower()
+
+
+def test_oidc_shim_declares_no_frontend_bundle_hook():
+    # T7 LIVE VERIFY: the shim's WebpackBundleHook for a login button
+    # 500'd Kolibri's whole auth page (the official wheel ships no built
+    # frontend for the bundle id, and the auth render reads the missing
+    # build stats file: WebpackError/FileNotFoundError on *_stats.json).
+    # The SSO entry stays the documented /oidcauthenticate/ link; the
+    # shim must not register any webpack/user-auth hook.
+    plugin = (UNIVERSITY_IMAGE / "arca_oidc_shim" / "kolibri_plugin.py").read_text(encoding="utf-8")
+    # code lines only — the file's history comment may name what was
+    # removed; the assertions are about what the plugin REGISTERS.
+    code = "\n".join(
+        ln for ln in plugin.splitlines() if not ln.lstrip().startswith("#")
+    )
+    assert "WebpackBundleHook" not in code
+    assert "UserAuthSyncHook" not in code
+    assert "openid_login_item" not in code
+    # the logout redirect hook (IdP logout on Kolibri logout) stays
+    assert "LogoutRedirectHook" in plugin
+    assert "EnableOIDCClient" in plugin

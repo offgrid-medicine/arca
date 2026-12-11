@@ -2,7 +2,7 @@
 
 Kanidm's userinfo emits `preferred_username`, which the official plugin's
 backend does not read (it looks for `nickname`/`username` only, and fails
-with "The given username must be set"). This shim enables the official
+with "the given username must be set"). This shim enables the official
 package's flow (routes, options, settings) while substituting a backend
 subclass that falls back to `preferred_username` — the subclass hook the
 underlying mozilla-django-oidc library intends for exactly this.
@@ -11,10 +11,8 @@ from django.conf import settings
 from django.urls import reverse
 
 from kolibri.core.hooks import LogoutRedirectHook
-from kolibri.core.webpack import hooks as webpack_hooks
 from kolibri.plugins import KolibriPluginBase
 from kolibri.plugins.hooks import register_hook
-from kolibri.plugins.user_auth import hooks as user_auth_hooks
 
 
 class ARCAOIDCShim(KolibriPluginBase):
@@ -25,17 +23,14 @@ class ARCAOIDCShim(KolibriPluginBase):
     kolibri_options = "options"
 
 
-@register_hook
-class LoginItem(webpack_hooks.WebpackBundleHook):
-    # The official PyPI wheel ships no built frontend bundle for this id,
-    # so no button renders; the SSO entry URL is documented instead.
-    bundle_id = "openid_login_item"
-
-
-@register_hook
-class LoginItemInclusionHook(user_auth_hooks.UserAuthSyncHook):
-    bundle_class = LoginItem
-
+# NOTE (Task 7 live verify): the original shim also declared a
+# WebpackBundleHook for a Kolibri login-button bundle. The official PyPI
+# wheel ships no built frontend for that id, and Kolibri's auth page
+# render reads the (nonexistent) bundle's build stats file and 500s the
+# whole login page (WebpackError, FileNotFoundError on
+# *_stats.json) — local username/password login broke with it. The SSO
+# entry stays the documented operator link (/oidcauthenticate/); no
+# button renders either way, so the hook served nothing and is gone.
 
 @register_hook
 class EnableOIDCClient(LogoutRedirectHook):

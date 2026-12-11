@@ -145,6 +145,11 @@ def main() -> None:
         client_id=args.oidc_client_id,
         client_secret=secret,
         redirect_uri=redirect_uri,
+        # The flow's HTTPS calls (token exchange, JWKS) verify kanidm
+        # against the per-site CA — it is not in the system trust store
+        # (T7 live verify: without this the exchange dies with
+        # CERTIFICATE_VERIFY_FAILED).
+        ca_cert=str(args.ca_cert) if args.ca_cert.exists() else None,
     )
     app = create_app(
         kanidm=kanidm,

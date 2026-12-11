@@ -644,3 +644,112 @@ def test_pty_helper_prompt_ends_rejects_completed_output(pty_helper):
     assert not pty_helper.prompt_ends("Enter password: \r\nGOT:OK")
     assert not pty_helper.prompt_ends("")
     assert not pty_helper.prompt_ends("Login Success for admin@example.com")
+
+
+# --- Task 7: the arca-people admin surface (unit + bootstrap) -------------
+
+PEOPLE_SERVICE_TMPL = IDENTITY_IMAGE / "arca-people.service.tmpl"
+
+
+def test_arca_people_unit_is_the_people_service_on_8084():
+    # The people unit renders from a template (the installer substitutes
+    # @SITE_DOMAIN@ into both the kanidm URL and the OIDC redirect) and
+    # pins the pack port: 8084, never 8083 (Kolibri's ZIP_CONTENT_PORT).
+    unit = read(PEOPLE_SERVICE_TMPL)
+    assert "--site-domain @SITE_DOMAIN@" in unit
+    assert "8084" in unit
+    # Never Kolibri's ZIP_CONTENT_PORT on the actual command line (the
+    # comment above may name it; the ExecStart must not).
+    assert "8083" not in next(
+        line for line in unit.splitlines() if line.startswith("ExecStart=")
+    )
+    # The OIDC secret arrives as a REQUIRED EnvironmentFile: a missing
+    # file must fail loudly at unit start, not half-boot.
+    assert "EnvironmentFile=/etc/arca/people-oidc-env" in unit
+    assert "EnvironmentFile=-/etc/arca/people-oidc-env" not in unit
+    # Ordered after kanidm; bounded root (the service reads root-only
+    # credential files by design).
+    assert "After=network.target kanidmd.service" in unit
+    assert "NoNewPrivileges=true" in unit
+
+
+def test_install_identity_bootstraps_the_people_admin_surface():
+    # Task 7 live-verified CLI shapes (kanidm 1.12.2 on the preview VM):
+    # the first admin person, the admins group + membership, and the
+    # arca-people OAuth2 client. All existence checks assert on output
+    # ("No matching entries"), never on rc (the T6 pin).
+    text = read(INSTALL_SCRIPT)
+    assert 'PEOPLE_ADMIN_CRED="/etc/arca/people-admin"' in text
+    assert 'PEOPLE_OIDC_ENV="/etc/arca/people-oidc-env"' in text
+    # The whoami freshness check must not mistake the expired-session
+    # PANIC for a live session: rc 0 AND the name is required (the panic
+    # text contains "idm_admin" — Task 7 live pin).
+    assert 'whoami 2>&1)" && rc=0 || rc=$?' in text
+    assert 'grep -q "idm_admin@"' in text
+    # First admin person; recover-account is the CLI's only non-interactive
+    # password setter (person credential update is a menu TUI) and is an
+    # ONLINE op for any account (the T6 idm_admin pin generalizes — the
+    # same `new_password:` parser is reused). Person/service-account
+    # existence probes print "No matching entries"; the group probe
+    # prints "No matching group '<name>'" (both pinned live in T7).
+    assert "person create arca_admin" in text
+    assert "recover-account arca_admin" in text
+    assert "username: arca_admin" in text
+    # The admins group require_admin gates on; membership is conditional
+    # on list-members because add-members on an existing member is an
+    # ERROR in 1.12.2 (Task 7 live pin).
+    assert "group create admins" in text
+    assert "group list-members admins" in text
+    assert "group add-members admins arca_admin" in text
+    assert 'grep -qE "No matching (entries|group)"' in text
+    # The service account's v1 API grants (T7 LIVE VERIFY: a bare service
+    # account sees nothing — /v1/person -> [], /v1/group/x -> null).
+    assert "idm_people_admins" in text
+    assert "idm_group_admins" in text
+    assert 'group add-members "${grp}"' in text
+    assert "svc_arca_people granted" in text
+    # The arca-people OAuth2 client: origin + redirect on the pack port,
+    # the service's own scope (openid profile), no consent prompt on the
+    # LAN appliance, short usernames so preferred_username == the kanidm
+    # name (the claim require_admin's person_in_group looks up).
+    assert 'system oauth2 create arca-people' in text
+    assert '"http://${SITE_DOMAIN}:8084"' in text
+    assert '"http://${SITE_DOMAIN}:8084/auth/callback"' in text
+    assert (
+        "system oauth2 update-scope-map arca-people idm_all_persons openid profile"
+        in text
+    )
+    assert "system oauth2 disable-consent-prompt arca-people" in text
+    assert "system oauth2 prefer-short-username arca-people" in text
+    # Posture deltas vs the kolibri client, pinned as ABSENCE: arca-people
+    # DOES PKCE (authlib) and accepts kanidm's default ES256 — this script
+    # must never carry the kolibri client's pkce/legacy-crypto relaxations.
+    assert "warning-insecure-client-disable-pkce" not in text
+    assert "warning-enable-legacy-crypto" not in text
+    # The client secret lands in the root-only env file the unit reads;
+    # cmp-idempotent like the other rendered files.
+    assert "ARCA_PEOPLE_OIDC_SECRET=" in text
+    assert re.search(
+        r'install -m 0600 -o root -g root "\$\{tmp\}" "\$\{PEOPLE_OIDC_ENV\}"',
+        text,
+    )
+    assert 'cmp -s "${tmp}" "${PEOPLE_OIDC_ENV}"' in text
+
+
+def test_install_identity_installs_and_enables_the_people_unit():
+    text = read(INSTALL_SCRIPT)
+    # bootstrap_people runs before install_units (the unit start needs the
+    # secret env file); both are in main's flow.
+    main_body = text.split("main() {", 1)[1]
+    assert main_body.index("bootstrap_people") < main_body.index("install_units")
+    assert "arca-people.service.tmpl" in text
+    # Rendered (template -> /etc/systemd/system), enabled, and restarted
+    # only when the rendered content changed — an unchanged re-run starts
+    # the service but never bounces it.
+    install_units_fn = text.split("install_units()", 1)[1].split("\n}\n", 1)[0]
+    assert "arca-people.service" in install_units_fn
+    assert "PEOPLE_UNIT_CHANGED" in install_units_fn
+    assert "systemctl enable" in install_units_fn
+    assert re.search(
+        r"systemctl enable[^\n]*arca-kanidm-backup\.timer", install_units_fn
+    )
