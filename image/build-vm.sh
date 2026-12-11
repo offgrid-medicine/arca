@@ -209,7 +209,7 @@ boot_vm() {
             -monitor unix:"${MONITOR_SOCK}",server,nowait \
             -drive file="${VM_DISK}",if=virtio,format=qcow2 \
             -drive file="${SEED_ISO}",format=raw,if=virtio \
-            -netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22,hostfwd=tcp:127.0.0.1:8081-:80,hostfwd=tcp:127.0.0.1:8082-:8082 \
+            -netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22,hostfwd=tcp:127.0.0.1:8081-:80,hostfwd=tcp:127.0.0.1:8082-:8082,hostfwd=tcp:127.0.0.1:8084-:8084,hostfwd=tcp:127.0.0.1:8085-:8085,hostfwd=tcp:127.0.0.1:8443-:8443,hostfwd=tcp:127.0.0.1:3636-:3636,hostfwd=tcp:127.0.0.1:8025-:25 \
             -device virtio-net-pci,netdev=net0
         echo "VM booted (pid $(cat "${PIDFILE}"))"
     fi
@@ -218,6 +218,10 @@ boot_vm() {
     echo "  ssh -i ${SSH_KEY} -p 2222 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=${VM_DIR}/known_hosts arca@127.0.0.1"
     echo "smoke-test the appliance from this host:"
     echo "  HUB_PORT=8081 ${SCRIPT_DIR}/smoke-test.sh 127.0.0.1"
+    echo "identity pack forwards (Task 7): kanidm https on 127.0.0.1:8443"
+    echo "  (curl --resolve ${SITE_DOMAIN:-<site-domain>}:8443:127.0.0.1 --cacert <ca.pem>),"
+    echo "  ldaps on 127.0.0.1:3636, arca-people on 127.0.0.1:8084, arca-notify on"
+    echo "  127.0.0.1:8085, and guest SMTP (LAN ingress) on 127.0.0.1:8025"
     if ((BARE)); then
         echo
         echo "bare appliance: provision with ${SCRIPT_DIR}/provision-vm.sh (no content"

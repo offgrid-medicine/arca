@@ -1,7 +1,14 @@
 # Identity + Notify Packs — Design
 
 Date: 2026-12-07
-Status: DRAFT, AMENDED 2026-12-07 (builder-check found real defects — site naming, bundle restore, replication, data guarantees, people-page access, signing tooling, notify ingress; all eight amendments below are controller-resolved, owner reviews at check-in; pending owner review before planning)
+Status: IMPLEMENTED 2026-12-11 (wave complete: tasks 1–7 of
+`docs/superpowers/plans/2026-12-07-identity-notify.md`; live-verified
+end to end on the qemu preview VM — see Task 7's report in
+`.superpowers/sdd/2026-12-07-identity-notify/task-7-report.md`). Original
+DRAFT/AMENDED 2026-12-07 history: builder-check found real defects —
+site naming, bundle restore, replication, data guarantees, people-page
+access, signing tooling, notify ingress; all eight amendments below are
+controller-resolved, owner reviews at check-in.
 Parent: `2026-12-06-arca-platform-design.md` (platform map, step 4)
 Research: `docs/research/2026-12-07-identity-notify-vetting.md` (evidence base; its open questions are resolved or carried below)
 
@@ -439,6 +446,58 @@ greenfield module, scoped:
   the hub stays login-free; it gains only an "Administration" link card
   when identity is enabled. Bilingual, design tokens.
 - Notify ingress: trusted-LAN, no per-pack SMTP credentials by default.
+
+## Implemented — what the live run settled (Task 7, 2026-12-11)
+
+The 2026-12-11 VM validation passed end to end (kanidm ↔ arca-people
+OIDC round trip; send() → queue → OpenSMTPD → real delivery; bundle
+export → TOFU invite → admin-confirmed diff → import; Kolibri OIDC
+spot-checks). Beyond the acceptance criteria, the live run settled a
+batch of things no probe could, all pinned in code comments and tests:
+
+- **Kanidm 1.12.2 endpoint layout**: the browser authorize endpoint is
+  IdP-wide `/ui/oauth2` (per-client `/oauth2/openid/<client>/authorize`
+  404s); the token endpoint is IdP-wide `/oauth2/token`; the JWKS path
+  is singular `public_key.jwk`; id_tokens carry the **per-client issuer**
+  `<kanidm>/oauth2/openid/<client_id>` (the IdP-wide base is refused).
+- **arca-people's OIDC HTTPS calls must pin the per-site CA** — kanidm's
+  chain is unknown to the system trust store (the exchange otherwise
+  dies with CERTIFICATE_VERIFY_FAILED). Contrast: the Kolibri plugin
+  ships `OIDC_VERIFY_SSL = False` (T6 follow-up stands).
+- **Service-account grants**: a bare service account sees nothing over
+  the v1 API; arca-people's needs `idm_people_admins` + `idm_group_admins`
+  (installer grants both). Group records list members as **SPNs** —
+  membership checks must match the bare name or `name@` prefix.
+- **v1 write shapes**: `_update_intent` is a **GET** with `?ttl=`
+  (`{"token", "expiry_time"}`; POST is 405); membership add/remove is
+  POST/DELETE `/v1/group/<g>/_attr/member` with a **raw JSON array**
+  body (an object 422s; person-in-path DELETE 404s).
+- **First admin**: the installer's `arca_admin` person (credential at
+  `/etc/arca/people-admin`, 0600 root); the CLI's only non-interactive
+  password setter is the ONLINE `kanidmd recover-account` (same
+  `new_password:` parser as idm_admin). `group get` prints "No matching
+  group" (not "No matching entries"), and an expired `whoami` **panics**
+  (rc 101) with the account name in the panic text — freshness checks
+  must require rc 0 AND the name.
+- **OpenSMTPD 6.8 (Debian 12)**: an `mda` action delivers **locally** —
+  recipients are validated against getpwnam (arbitrary EMR addresses
+  550) and the pipe runs **as the recipient**; the shipped fix is a
+  `virtual <table>` aliases catch-all (`@ → compendium`) so smtpd drops
+  privileges itself (the old wrapper's `runuser` does not exist on
+  Debian 12). The MDA match is scoped by the port-25 listener plus the
+  `from local` loop-breaker — the original `match tag LAN` formulation
+  proved unreliable across source classes on the preview VM (tagged
+  sessions silently relayed instead of queued). OpenSMTPD resolves via
+  **DNS only** — `/etc/hosts` is not consulted for MX/A (LAN mail
+  domains need real DNS); the dispatcher's envelope sender is **null**
+  (`MAIL FROM:<>`) so failed deliveries cannot bounce into a self-loop.
+- **Kolibri**: the shim's `WebpackBundleHook` for a login-button bundle
+  500'd the whole auth page (no built frontend ships for the bundle id;
+  the auth render reads the missing build stats) — removed; the SSO
+  entry stays the documented `/oidcauthenticate/` operator link.
+- **Kanidm floors observed**: ~141 MB RSS (159 MB high-water) under
+  1,100 OIDC/API hits with zero growth — comfortably inside the pack's
+  provisional `ram_gb: 1` floor.
 
 ## Follow-ups (recorded, not this wave)
 

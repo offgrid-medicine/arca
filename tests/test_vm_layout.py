@@ -119,6 +119,18 @@ def test_build_vm_hostfwd_and_boot_shape():
     assert "hostfwd=tcp:127.0.0.1:8082-:8082" in text
     assert "hostfwd=tcp:127.0.0.1:8080-:8080" not in text
 
+    # Identity + notify pack forwards (Task 7): the people service (8084),
+    # the notify /send API (8085), kanidm https (8443) + ldaps (3636), and
+    # guest SMTP port 25 on host 8025 — the LAN-ingress path that lets the
+    # host play a LAN client for the MDA round trip (slirp forwards arrive
+    # from the gateway address, which the tagged port-25 listener accepts).
+    assert "hostfwd=tcp:127.0.0.1:8084-:8084" in text
+    assert "hostfwd=tcp:127.0.0.1:8085-:8085" in text
+    assert "hostfwd=tcp:127.0.0.1:8443-:8443" in text
+    assert "hostfwd=tcp:127.0.0.1:3636-:3636" in text
+    assert "hostfwd=tcp:127.0.0.1:8025-:25" in text
+    assert "hostfwd=tcp:127.0.0.1:25-:25" not in text
+
     # Headless, KVM-accelerated, 2 vCPU / 4 GiB.
     assert "-enable-kvm" in text or "accel=kvm" in text
     assert re.search(r"-smp\s+2\b", text)
