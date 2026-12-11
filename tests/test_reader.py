@@ -244,3 +244,54 @@ def test_reader_shell_is_not_upstream_proxied(db_path):
     assert 'class="reader"' in page.text
     raw = client.get(PDF_PATH, params={"raw": "1"})
     assert raw.status_code == 503
+
+
+# --- Final-review regressions: guard ordering + InvalidURL handling --------
+
+
+def test_dot_segment_document_path_404s_before_interception(db_path):
+    # The dot-segment guard used to run AFTER the reader interception, so
+    # GET /content/%2e%2e/x.pdf with a browser Accept rendered a 200 reader
+    # shell — and the nav fetch for the "book" normalized to kiwix's root,
+    # silently dropping parse_index_nav's prefix filter. Dot-segments are
+    # never legitimate article paths: 404, upstream never contacted.
+    seen: list[bytes] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.raw_path)
+        return httpx.Response(
+            200, content=b"ok", headers={"content-type": "text/plain"}
+        )
+
+    app = create_app(
+        db_path,
+        kiwix_base_url="http://localhost:8080",
+        kiwix_transport=httpx.MockTransport(handler),
+    )
+    client = TestClient(app)
+    page = client.get(
+        "/content/%2e%2e/x.pdf", headers={"accept": BROWSER_ACCEPT}
+    )
+    assert page.status_code == 404
+    assert 'class="reader"' not in page.text
+    assert seen == []
+
+
+def test_control_char_book_segment_renders_shell_with_empty_nav(db_path):
+    # A raw control char in the book segment (e.g. %0d, percent-decoded by
+    # Starlette) makes the nav URL unbuildable; httpx.InvalidURL inherits
+    # from Exception, not HTTPError, so it escaped the failure handler and
+    # surfaced as a 500. It must degrade to the empty-nav reader shell.
+    app = create_app(
+        db_path,
+        kiwix_base_url="http://localhost:8080",
+        kiwix_transport=httpx.MockTransport(
+            lambda request: httpx.Response(200)
+        ),
+    )
+    client = TestClient(app)
+    page = client.get(
+        "/content/bad%0db/A/x.pdf", headers={"accept": BROWSER_ACCEPT}
+    )
+    assert page.status_code == 200
+    assert 'class="reader"' in page.text

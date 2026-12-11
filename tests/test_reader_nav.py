@@ -456,3 +456,20 @@ def test_reader_renders_without_sidebar_when_index_missing(db_path):
     page = client.get(PDF_PATH, headers={"accept": BROWSER_ACCEPT})
     assert page.status_code == 200
     assert 'class="reader"' in page.text
+
+
+def test_load_book_nav_unbuildable_url_yields_empty_nav():
+    # A book segment with a raw control char makes the index URL
+    # unbuildable: httpx raises InvalidURL, which inherits from Exception
+    # (NOT httpx.HTTPError), so it must be caught explicitly — the nav
+    # degrades to empty exactly like any other upstream failure.
+    nav = run(
+        reader.load_book_nav(
+            "bad\rbook/A/x.pdf",
+            base_url=BASE,
+            transport=httpx.MockTransport(
+                lambda request: httpx.Response(200)
+            ),
+        )
+    )
+    assert nav == []

@@ -332,8 +332,8 @@ async def load_book_nav(
         response = await client.get(
             f"/content/{book}/", follow_redirects=True
         )
-    except httpx.HTTPError:
-        return []  # upstream down — sidebar degrades, page renders
+    except (httpx.HTTPError, httpx.InvalidURL):
+        return []  # upstream down or unbuildable URL — sidebar degrades
     finally:
         await client.aclose()
     if response.status_code != 200:

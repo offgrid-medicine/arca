@@ -1389,6 +1389,14 @@ def create_app(
         they resolve back onto the hub.
         """
         lang = _clamp_lang(request.query_params.get("lang", "en"))
+        # Starlette hands us the percent-DECODED path. Reject dot-segments
+        # outright BEFORE anything else (final review fix): they are never
+        # a legitimate article path, and letting the reader interception
+        # run first would fetch the "book" index for a normalized-away
+        # path, silently dropping the nav prefix filter (httpx normalizes
+        # /content/../ to kiwix's root).
+        if any(segment in (".", "..") for segment in path.split("/")):
+            return Response(status_code=404)
         # Reader interception (reader wave): browser-like GETs for PDF/EPUB
         # documents get the embedded reader shell; everything else —
         # ?raw=1, HEAD, XHR/fetch — falls through to the untouched
@@ -1431,13 +1439,8 @@ def create_app(
                 }
             )
             return templates.TemplateResponse(request, "reader.html", context)
-        # Starlette hands us the percent-DECODED path. Reject dot-segments
-        # outright (httpx would normalize them, letting /content/../search
-        # escape to kiwix's root — never a legitimate article path), then
-        # re-quote per segment so '?'/'#'/spaces/unicode in article titles
+        # Re-quote per segment so '?'/'#'/spaces/unicode in article titles
         # reach kiwix as data, not as URL delimiters.
-        if any(segment in (".", "..") for segment in path.split("/")):
-            return Response(status_code=404)
         upstream_path = "/content/" + quote(path, safe="/")
         client = httpx.AsyncClient(
             base_url=kiwix_base_url,

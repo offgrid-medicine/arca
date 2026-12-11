@@ -377,3 +377,7 @@
 - Task 6: VM smoke of the epub rendition proper (open a Borden EPUB,
   spread/prev/next, theme follows toggle, resume after reload, corrupt
   file error path), whole-branch review, PR.
+- Whole-branch review (non-blocking a11y): drawer focus management —
+  move keyboard/screen-reader focus into the nav drawer when it opens
+  and trap/restore it on close — plus `:focus-visible` styles so
+  keyboard users get a visible focus ring on reader chrome controls.
