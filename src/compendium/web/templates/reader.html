@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }}</title>
+  {#- pdf_viewer.css is the vendored pdf.js page/text-layer stylesheet
+      (license: Apache-2.0, see static/vendor/pdfjs/LICENSE). Same-origin
+      /static reference: the reader page is hub-served, so a cacheable
+      <link> beats inlining ~169 KB into every shell render. The chrome
+      styles ride the single inline block per the content-page pattern. -#}
+  <link rel="stylesheet" href="/static/vendor/pdfjs/pdf_viewer.css">
+  {{ reader_styles | safe }}
+</head>
+<body
+  class="reader"
+  data-theme="{{ theme }}"
+  data-sidebar-default="{{ sidebar_default }}"
+  data-raw-url="{{ raw_url }}"
+  data-format="{{ format }}"
+>
+  <header class="reader-topbar">
+    <a class="reader-back" href="{{ back_url }}">{{ t('reader_back') }}</a>
+    {% if nav_available %}
+    <button
+      type="button"
+      class="reader-sidebar-toggle"
+      aria-controls="reader-sidebar"
+      aria-expanded="false"
+    >{{ t('reader_sidebar_toggle') }}</button>
+    {% endif %}
+    <h1 class="reader-title">{{ title }}</h1>
+    <div class="reader-topbar-actions">
+      {% if format == "pdf" %}
+      <button type="button" class="reader-zoom" data-zoom="out" aria-label="{{ t('reader_zoom_out') }}">−</button>
+      <span class="reader-zoom-level" aria-hidden="true">100%</span>
+      <button type="button" class="reader-zoom" data-zoom="in" aria-label="{{ t('reader_zoom_in') }}">+</button>
+      {% endif %}
+      {% if format == "epub" %}
+      <button type="button" class="reader-page-nav" data-nav="prev" aria-label="{{ t('reader_prev') }}">‹</button>
+      <button type="button" class="reader-page-nav" data-nav="next" aria-label="{{ t('reader_next') }}">›</button>
+      {% endif %}
+      <div class="reader-theme" role="group" aria-label="{{ t('reader_theme_toggle') }}">
+        {% for option in ("light", "dark", "system") %}
+        <button
+          type="button"
+          class="reader-theme-option"
+          data-theme-option="{{ option }}"
+          aria-pressed="{% if theme == option %}true{% else %}false{% endif %}"
+        >{{ t('reader_theme_' + option) }}</button>
+        {% endfor %}
+      </div>
+      <a class="reader-download" href="{{ raw_url }}" download>{{ t('reader_download') }}</a>
+      <a class="reader-lang-toggle" href="{{ toggle_url }}" lang="{{ 'es' if lang == 'en' else 'en' }}">{{ 'Español' if lang == 'en' else 'English' }}</a>
+    </div>
+  </header>
+  <div class="reader-body">
+    {% if nav_available %}
+    <div class="reader-scrim" hidden></div>
+    <nav class="reader-sidebar" id="reader-sidebar" aria-label="{{ t('reader_sidebar_toggle') }}">
+      <div class="reader-sidebar-head">
+        <span>{{ t('reader_sidebar_toggle') }}</span>
+        <button type="button" class="reader-sidebar-close">{{ t('reader_sidebar_close') }}</button>
+      </div>
+      <ul class="reader-nav">
+        {% for entry in nav %}
+        <li><a
+          href="{{ entry.href }}"
+          {% if entry.is_current %}class="current" aria-current="page"{% endif %}
+        >{{ entry.title }}</a></li>
+        {% endfor %}
+      </ul>
+    </nav>
+    {% endif %}
+    <main class="reader-main">
+      <div id="reader-pages" class="reader-pages{% if format == 'pdf' %} pdfViewer{% endif %}"></div>
+      <p
+        id="reader-status"
+        class="reader-status"
+        role="status"
+        data-loading="{{ t('reader_loading') }}"
+        data-error="{{ t('reader_load_error') }}"
+        {% if format not in ("pdf", "epub") %}hidden{% endif %}
+      >{% if format in ("pdf", "epub") %}{{ t('reader_loading') }}{% endif %}</p>
+    </main>
+  </div>
+  <noscript><p class="reader-notice">{{ t('reader_js_required') }}</p></noscript>
+  {% if format == "epub" %}
+  {#- epub.js 0.3.93 takes JSZip as an external UMD dependency, so jszip
+      loads first; both are vendored (license: BSD-2-Clause / MIT, see
+      static/vendor/{epubjs,jszip}/LICENSE). reader.js drives the rendition. -#}
+  <script src="/static/vendor/jszip/jszip.min.js" defer></script>
+  <script src="/static/vendor/epubjs/epub.min.js" defer></script>
+  {% endif %}
+  <script src="/static/reader.js" defer></script>
+</body>
+</html>
