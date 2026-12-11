@@ -415,8 +415,9 @@ def test_harvest_item_cap_stops_cleanly(tmp_path):
 def test_harvest_bytes_cap_cuts_cache_warm_items_cleanly(tmp_path):
     # On a cache-warm run the staged size is known before the admission
     # decision, so the byte cap cuts cleanly (recorded, in priority
-    # order); an uncached item whose fetch overruns the cap is the loud
-    # SphereError path (test_harvest_overrun_is_loud).
+    # order); an uncached item whose fetch would overrun the cap is
+    # downloaded, dropped, and recorded
+    # (test_harvest_bytes_cap_cuts_cold_items_after_fetch).
     big = b"%PDF-1.4 " + b"x" * 100
     items = [
         ("sphere-a", new_layout_html("Sphere"), "sphere-a.pdf"),

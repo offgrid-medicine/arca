@@ -67,8 +67,8 @@ PACK_NAME = "humanitarian-standards"
 
 # Harvest caps (spec builder's call B4): ~20 items / ~150 MB, breadth over
 # depth. The cutoff stops cleanly at the first item that would exceed a
-# cap (in manifest priority order) and is logged + recorded in index.json;
-# an actual overrun is a loud SphereError, never a silent exceedance.
+# cap (in manifest priority order) and is logged + recorded in index.json —
+# a cap exceedance is never silent.
 SPHERE_MAX_ITEMS = 20
 SPHERE_MAX_BYTES = 150_000_000
 
@@ -129,8 +129,8 @@ _SPHERE_NAMES = frozenset({"sphere", "esfera", "esphera"})
 
 
 class SphereError(Exception):
-    """A harvest failure: bad manifest shape, missing staged state, cap
-    overrun, or a fetch the fallback chain could not serve."""
+    """A harvest failure: bad manifest shape, missing staged state, or a
+    fetch the fallback chain could not serve."""
 
 
 @dataclass
@@ -240,16 +240,10 @@ def _explicit_license(page_html: str) -> str | None:
     all-rights-reserved statement, or ``None`` when the page states none.
     """
     for match in _CC_HREF_RE.finditer(page_html):
-        key = f"cc-{match.group('kind').lower()}-{match.group('version')}"
-        if key not in ("cc-by-4.0",):
-            return key
-        return key
+        return f"cc-{match.group('kind').lower()}-{match.group('version')}"
     text = html_module.unescape(_TAG_RE.sub(" ", page_html))
     for match in _CC_TEXT_RE.finditer(text):
-        key = f"cc-by{match.group('rest').lower()}-{match.group('version')}"
-        if key in ("cc-by-4.0",):
-            return key
-        return key
+        return f"cc-by{match.group('rest').lower()}-{match.group('version')}"
     if _ARR_RE.search(text):
         return "arr"
     return None
@@ -593,11 +587,6 @@ def harvest_items(
             result.staged.append(fetch)
             staged_count += 1
             staged_bytes += fetch.bytes
-        if staged_bytes > max_bytes:
-            raise SphereError(
-                f"Sphere pack harvest exceeded the {max_bytes}-byte cap "
-                f"at item {slug!r} ({staged_bytes} bytes staged)"
-            )
         outcome = ItemOutcome(
             slug=slug,
             title=title,
