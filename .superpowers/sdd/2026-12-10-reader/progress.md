@@ -57,3 +57,67 @@
 - Task 4 must reference these vendored paths from the reader template:
   `static/vendor/pdfjs/pdf.min.mjs` (+ `pdf.worker.min.mjs`,
   `pdf_viewer.css`) and `static/vendor/epubjs/epub.min.js`.
+
+## Task 2 — Reader routing + settings (done 2026-12-10)
+
+- New pure module `src/compendium/reader.py`:
+  - `wants_reader(path, query, method, accept)` — the spec's interception
+    table: `.pdf`/`.epub` suffix (case-insensitive), no exact `raw=1`
+    query pair, GET only, Accept including `text/html` or `*/*`. Accepts
+    the query as a mapping (`request.query_params`) or a raw string.
+  - `reader_settings(environ)` → frozen `ReaderSettings(theme, sidebar)`
+    dataclass; `ARCA_READER_THEME` (light|dark|system) and
+    `ARCA_READER_SIDEBAR` (open|closed), matched case-insensitively after
+    stripping; unrecognized/unset falls back to the default.
+  - `build_reader_context(path, query, environ)` — the Task 3 seam:
+    settings + `raw_url` (same URL + `raw=1`, existing query preserved,
+    prior `raw` param replaced) + filename-derived `title` + `nav: []`
+    (Task 3 fills it). Also `title_from_path` / `raw_url` helpers.
+- `src/compendium/web/app.py` `kiwix_content`: interception branch before
+  the proxy (renders `templates/reader.html` with the reader context);
+  route now registered `methods=["GET", "HEAD"]` — see R7. HEAD gets the
+  upstream GET's status+headers with no body.
+- `templates/reader.html`: minimal placeholder shell (topbar with title +
+  download link to `?raw=1`, `data-theme`/`data-sidebar-default`/
+  `data-raw-url` attributes). Task 4 replaces the body with the real
+  chrome and the PDF.js viewer reading `data-raw-url`.
+- `tests/test_reader.py`: 53 tests — full decision table (36 cases:
+  case/extensions, raw=0/raw=yes/raw key case, HEAD/POST/lowercase get,
+  non-doc paths incl. `.pdf`-less and trailing-dotless names, Accept
+  variants incl. q-values, text/*, XHR JSON, empty Accept), query-string
+  form, 15 settings cases, context/raw_url/title units, and app-level
+  MockTransport tests (reader shell rendered, `?raw=1` byte-identical,
+  HEAD/XHR passthrough, env overrides render into the shell, shell
+  renders with upstream down).
+- `just check` green apart from the two pre-existing environmental
+  `test_pipeline.py` failures (missing `zimwriterfs` binary), unrelated
+  to this task.
+
+### Rulings
+
+- **R6 (sidebar env default):** plan leaves "default open desktop/closed
+  mobile is presentation" to Task 4; the server-side `ARCA_READER_SIDEBAR`
+  default is `open`, and the value lands in `data-sidebar-default` for
+  Task 4's client-side presentation logic.
+- **R7 (HEAD registration):** Starlette 1.10 no longer auto-adds HEAD to
+  GET routes, so a HEAD on `/content/*.pdf` 405'd at routing before ever
+  reaching the handler — the spec's "HEAD passes through raw" was
+  unreachable. The route is now `methods=["GET", "HEAD"]`; HEAD is never
+  intercepted (`wants_reader` requires GET) and returns the upstream
+  GET's status and headers with no body. This is new behavior for HEAD
+  on ALL `/content/` paths (previously 405), a strict improvement and
+  required by the spec's interception table.
+- **R8 (raw= matching):** only the exact pair `raw=1` opts out of the
+  reader (`raw=0`, `raw=yes`, key-case variants like `RAW=1` do not);
+  pinned in the decision table. `raw_url` replaces any existing
+  case-exact `raw=` param rather than duplicating it.
+- **R9 (Accept matching):** only literal `text/html` and `*/*` media
+  ranges intercept; `text/*`, `application/*`, and empty/missing Accept
+  pass through raw. q-values are not interpreted (split off before
+  matching) — browsers never q=0 their html offer in practice, and
+  pinning the literal table keeps the decision auditable.
+- **R10 (reader render touches no upstream):** the reader branch renders
+  from path + env only — no kiwix fetch. Sidebar nav (Task 3) will add an
+  upstream fetch with its own cache/degradation; until then a dead kiwix
+  still serves reader shells for `.pdf` GETs while `?raw=1` on the same
+  URL 502/503s, pinned by a test.

@@ -37,6 +37,7 @@ page lives at ``tests/fixtures/web/kiwix_search_paracetamol.html``.
 """
 
 import json
+import os
 import re
 import sqlite3
 from contextlib import closing
@@ -57,6 +58,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup, escape
 
+from compendium import reader as reader_mod
 from compendium.curriculum import (
     Curriculum,
     load_curriculum,
@@ -1329,11 +1331,15 @@ def create_app(
             + injected_styles
         )
 
-    @app.get("/content/{path:path}")
+    @app.api_route("/content/{path:path}", methods=["GET", "HEAD"])
     async def kiwix_content(request: Request, path: str):
         """Reverse proxy to the localhost-bound kiwix-serve.
 
-        text/html responses get the hub top bar injected after <body>
+        Browser-like GETs for .pdf/.epub documents are intercepted first
+        and get the reader shell instead (the reader loads the document
+        from the same URL with ?raw=1, which falls through to this
+        passthrough). For everything else: text/html responses get the hub
+        top bar injected after <body>
         (buffered up to MAX_INJECT_BYTES; larger pages stream untouched);
         everything else streams through with the upstream content-type.
         Upstream errors pass through with their status; an unreachable
@@ -1342,6 +1348,26 @@ def create_app(
         they resolve back onto the hub.
         """
         lang = _clamp_lang(request.query_params.get("lang", "en"))
+        # Reader interception (reader wave): browser-like GETs for PDF/EPUB
+        # documents get the embedded reader shell; everything else —
+        # ?raw=1, HEAD, XHR/fetch — falls through to the untouched
+        # passthrough below.
+        if reader_mod.wants_reader(
+            path,
+            request.query_params,
+            request.method,
+            request.headers.get("accept", ""),
+        ):
+            context = reader_mod.build_reader_context(
+                request.url.path, request.url.query, os.environ
+            )
+            context.update(
+                {
+                    "request": request,
+                    "lang": lang,
+                }
+            )
+            return templates.TemplateResponse(request, "reader.html", context)
         # Starlette hands us the percent-DECODED path. Reject dot-segments
         # outright (httpx would normalize them, letting /content/../search
         # escape to kiwix's root — never a legitimate article path), then
@@ -1388,6 +1414,12 @@ def create_app(
         async def close_upstream() -> None:
             await upstream.aclose()
             await client.aclose()
+
+        # HEAD (never intercepted — wants_reader passes it through) gets the
+        # upstream GET's status and headers with no body.
+        if request.method == "HEAD":
+            await close_upstream()
+            return Response(status_code=upstream.status_code, headers=headers)
 
         media_type = upstream.headers.get("content-type", "")
         if media_type.split(";")[0].strip().lower() == "text/html":

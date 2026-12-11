@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }}</title>
+</head>
+<body
+  class="reader"
+  data-theme="{{ theme }}"
+  data-sidebar-default="{{ sidebar_default }}"
+  data-raw-url="{{ raw_url }}"
+>
+  <!-- Placeholder shell (reader wave Task 2). Task 4 replaces this with
+       the real chrome: title bar, back link, download button, sidebar
+       drawer, and the PDF.js/EPUB viewer loading data-raw-url. -->
+  <header class="reader-topbar">
+    <h1 class="reader-title">{{ title }}</h1>
+    <a class="reader-download" href="{{ raw_url }}" download>Download</a>
+  </header>
+  <main class="reader-main" id="reader-main"></main>
+</body>
+</html>
