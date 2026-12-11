@@ -270,3 +270,76 @@ unrelated to this task, reported not fixed. Ruff (scoped src tests) clean.
 
 Budget: 94210958 B — the row-12 estimate was ~90 MB; exact match, no
 STOP-and-report trigger.
+
+### Task 4 — Ready.gov/listo.gov L0 civil-defense layer (spec row 11) — 2026-12-10 — DONE
+
+PROBE CONSTRAINT (recorded in full, manifest Task-4 header): www.ready.gov,
+www.fema.gov and listo.gov HARD-BLOCK this network's egress — Akamai edge 403
+"Access Denied" (errors.edgesuite.net) on every host/UA/http-https variant,
+so the preview VM's shared NAT cannot reach them either and no live
+byte-compare is possible from this network. Probe method (never-invent
+intact, tranche-1 CDC Wayback discipline inverted): official item pages read
+as same-week archived captures (2026-10..2026-12, timestamps per entry);
+every PDF href full-byte fetched as a timestamp-pinned `id_` RAW-BYTES
+replay (%PDF-magic verified, sha256-pinned 2026-12-10). Entries carry the
+OFFICIAL URL FIRST + the id_ pin SECOND (pipeline falls back to the pin; a
+future unblocked fetch self-heals to the origin). usa.gov/government-
+copyright fetched LIVE (reachable) for the §105 verbatim evidence.
+
+listo.gov ruling: 301/302-redirects to www.ready.gov/es (capture
+20261204214507) — ready.gov/es IS the official ES lane; probed there.
+
+ES verification was CONTENT-level (OpenStax-ES lesson): two ES-PAGE-linked
+files extracted as ENGLISH and REPLACED — 2020-03/ready_emergency-supply-
+kit-checklist.pdf (116466 B) and 2021-01/ready_financial-emergency_info-
+sheet.pdf (326228 B); genuine _spanish files used instead. Every shipped ES
+file's Spanish content verified by pdftotext 2026-12-10. Third-party scan:
+full-text extraction of all shipped files, zero third-party credit lines.
+
+ADMITTED (5 entries, 28 files, 19,220,845 B total — within B3 ~20 MB cap):
+
+- ready-gov-household-en (4 files, 5825410 B): Are You Ready? in-depth guide
+  (2021-11, 4233522 B), supply-kit checklist (2024-05, 242977 B), family
+  communication plan fillable card (2025-06, 640035 B), safeguard critical
+  documents (2020-03, 708876 B).
+- ready-gov-household-es (4 files, 5119230 B): ¿Está listo? (2021-11,
+  4255969 B), kit checklist ES (2021-03, 381864 B), family comms fillable
+  form ES (2025-06, 185607 B), 12-maneras postcard ES (2020-11, 295790 B).
+- ready-gov-hazards-en (10 files, 3856389 B): 2024 earthquake/flood/
+  hurricane/wildfire/tornado/winter-storm/extreme-heat/power-outage/tsunami/
+  volcano sheets. Flood note: the /be-informed 2024-11 flood href is STALE
+  (its capture records a live 404); the current sheet per the /floods item
+  page is 2025-01/fema_flood-hazard-info-sheet.pdf (352615 B).
+- ready-gov-hazards-es (9 files, 2961202 B): ES counterparts — 2024-07/08
+  sheets for earthquake/wildfire/tsunami/volcano/extreme-heat/power-outage/
+  winter-storm from the es/* item pages + 2021-08 hurricane/tornadoes ES
+  editions from es/publicaciones.
+- fema-nrf (1 file, 1458614 B): National Response Framework FOURTH Edition
+  (2019). LEDGER-FLAGGED CANDIDATE ADMITTED: the IS-800.d overview (fetched
+  LIVE 2026-12-10 from training.fema.gov, which is not Akamai-blocked) links
+  fema.gov/emergency-managers/national-preparedness/frameworks/response,
+  whose capture 20261128071256 carries the NRF PDF href — the entry resolves
+  the task-2 IS-800.d drop pointer; §105 clean; fits the L0-through-L4
+  framework intent; recorded as ADMITTED in the manifest header.
+
+DROPS (all recorded in the manifest Task-4 header):
+- B3 budget: five EN 2024-03 sheets (thunderstorm, landslide, cyberattack,
+  avalanche, novel-pandemic; all fetched + verified) with three fetched ES
+  2021-08 counterparts; EN 12-ways postcard (ES ships); pet-owners pair
+  (EN probed on /plan, ES on es/publicaciones); 2020-11 ES family-comms plan
+  (superseded by the 2025-06 fillable ES form); EFFAK EN + know-your-alerts
+  EN/ES (alerts content already inside Are You Ready?).
+- Upstream-absent ES: NO ES flood hazard sheet exists (es/inundaciones links
+  only a flood-insurance doc) — flood is EN-only, recorded; NRF has no ES
+  edition on fema.gov — EN-only, recorded.
+
+Verification: 8 new tests in tests/test_manifest.py (presence/gating,
+official-URL-first + id_-replay-second pairing with replay==official-origin,
+verbatim usa.gov §105 evidence + third-party caveat + per-file check result,
+ES disposition explicit incl. content-level ES verification, same-week
+capture freshness, 28-file/19,220,845-byte B3 budget record, NRF IS-800.d
+pointer resolution, drop records incl. listo.gov redirect + EN-content
+disproofs). Suite: 1071 passed, 3 failed — the same pre-existing
+environmental failures reported at tasks 1-3 (test_identity_install pinned
+debs, 2 test_pipeline zimwriterfs — this worktree lacks data/tools),
+unrelated to this task, reported not fixed. Ruff (scoped src tests) clean.

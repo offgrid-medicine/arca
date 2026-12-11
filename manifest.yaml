@@ -3181,3 +3181,362 @@ sources:
       variants of the official path plus the legacy /sr/dohs/ path and two
       filename variants: ZERO captures), so no id_ pin is carried —
       documented absence. Budget: 94210958 bytes.
+
+  # --- Content tranche 2, Task 4: Ready.gov/listo.gov L0 civil-defense layer
+  # --- (spec row 11)
+  # The L0 household-preparedness layer (spec row 11: chw L0-L1) + the
+  # ledger-flagged fema.gov framework item (the NRF document). Live probe
+  # 2026-12-10, under an Akamai constraint recorded here in full:
+  # www.ready.gov, www.fema.gov and listo.gov HARD-BLOCK this network's
+  # egress (HTTP 403 "Access Denied" from errors.edgesuite.net on every
+  # host/UA/http-https variant — Akamai IP-reputation, so the preview VM's
+  # NAT shares the block and no live byte-compare is possible from here).
+  # Probe method (never-invent intact, tranche-1 CDC Wayback discipline
+  # inverted): official item pages were read as same-week archived captures
+  # (2026-10..2026-12, timestamps per entry) and every PDF href was
+  # full-byte fetched as a timestamp-pinned `id_` RAW-BYTES replay (the
+  # archived original response body, %PDF-magic verified). Entries carry the
+  # official URL FIRST and the id_ pin SECOND — the pipeline tries the
+  # official host and falls back to the pin, so a future unblocked fetch
+  # self-heals to the origin. listo.gov itself 301/302-redirects to
+  # www.ready.gov/es (capture 20261204214507: the ES hub's own canonical
+  # link is ready.gov/es) — the ES counterpart lane IS ready.gov/es.
+  # ES verification was CONTENT-level, not filename-level (OpenStax-ES
+  # lesson): two files linked FROM ES pages extracted as ENGLISH —
+  # 2020-03/ready_emergency-supply-kit-checklist.pdf (fetched, 116466 B,
+  # ENGLISH body) and 2021-01/ready_financial-emergency_info-sheet.pdf
+  # (fetched, 326228 B, ENGLISH body) — and were REPLACED by the genuine
+  # _spanish files (es/kit links 2021-03/ready_emergency-supply-kit-checklist_
+  # spanish.pdf; es/haga-un-plan links 2020-05/effak_spanish.pdf). Every
+  # shipped ES file's Spanish content was verified by pdftotext 2026-12-10.
+  # Third-party check (per-file, full text extraction 2026-12-10, all 28
+  # files): zero "used/reprinted with permission", "all rights reserved" or
+  # third-party copyright-credit lines anywhere; the usa.gov caveat is
+  # carried per entry regardless.
+  # DROPS (recorded, never forced):
+  # - BUDGET (B3, ~20 MB cap): five EN 2024-03 hazard sheets dropped —
+  #   thunderstorm, landslide, cyberattack, avalanche, novel-pandemic — with
+  #   their three fetched 2021-08 ES counterparts (ready_landslide_spanish,
+  #   ready_avalanche_spanish, ready_cyberattack_spanish); the EN 12-ways
+  #   postcard (2020-11/ready_12-ways-to-prepare_postcard.pdf, 1611151 B —
+  #   its ES counterpart ships); the pet-owners fact sheet pair (EN
+  #   2020-04/pet-owners-fact-sheet_printer-friendly.pdf probed on /plan;
+  #   ES 2021-05/ready_prepare-pets-for-disasters.pdf on es/publicaciones);
+  #   the 2020-11 ES family-communication-plan (superseded by the 2025-06
+  #   fillable ES form); the EFFAK EN (2020-03/ready_emergency-financial-
+  #   first-aid-toolkit.pdf) + know-your-alerts EN/ES sheets (alerts content
+  #   already inside Are You Ready?).
+  # - UPSTREAM-ABSENT ES: no ES flood hazard sheet exists — es/inundaciones
+  #   (capture 20261121211852) links only a flood-INSURANCE doc (2020-03/
+  #   los-seguros-de-vivienda-no-cubren-inundaciones.pdf), so the flood sheet
+  #   is EN-only, recorded (never silently EN-only). The 2024-11 flood href
+  #   on /be-informed is STALE (its capture 20261211034504 records a live
+  #   404); the current flood sheet per the /floods item page (capture
+  #   20261209203204) is 2025-01/fema_flood-hazard-info-sheet.pdf.
+  # NRF ADMISSION (ledger-flagged possible L0/framework candidate): ADMITTED.
+  # The NRF is the framework canon the task-2 IS-800.d drop banner points
+  # at — the IS-800.d overview (fetched LIVE 2026-12-10 from
+  # training.fema.gov, which is not Akamai-blocked) links
+  # fema.gov/emergency-managers/national-preparedness/frameworks/response,
+  # whose capture 20261128071256 carries the fourth-edition NRF PDF href
+  # below. DHS/FEMA federal work, §105 public domain, zero third-party
+  # credits in full-text extraction.
+  # Budget: 5 entries, 28 files, 19,220,845 bytes total (<= ~20 MB B3 cap:
+  # household-en 5825410 + household-es 5119230 + hazards-en 3856389 +
+  # hazards-es 2961202 + nrf 1458614).
+
+  # L0 household core (EN): the Are You Ready? in-depth guide + the three
+  # highest-value household leaflets from /plan, /kit, /publications.
+  - name: ready-gov-household-en
+    content_type: guideline
+    title: "Ready.gov Household Preparedness Guides: Are You Ready? + family plan, kit checklist, document safeguarding (EN)"
+    payload: pdf
+    license: public-domain-us-gov
+    urls:
+      - "https://www.ready.gov/sites/default/files/2021-11/are-you-ready-guide.pdf#are-you-ready-guide.pdf"
+      - "https://web.archive.org/web/20261104212409id_/https://www.ready.gov/sites/default/files/2021-11/are-you-ready-guide.pdf#are-you-ready-guide.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-05/ready_supply-kit-checklist.pdf#ready_supply-kit-checklist.pdf"
+      - "https://web.archive.org/web/20261209081225id_/https://www.ready.gov/sites/default/files/2024-05/ready_supply-kit-checklist.pdf#ready_supply-kit-checklist.pdf"
+      - "https://www.ready.gov/sites/default/files/2025-06/family-communication-plan_fillable-card.pdf#family-communication-plan_fillable-card.pdf"
+      - "https://web.archive.org/web/20261028081016id_/https://www.ready.gov/sites/default/files/2025-06/family-communication-plan_fillable-card.pdf#family-communication-plan_fillable-card.pdf"
+      - "https://www.ready.gov/sites/default/files/2020-03/fema_safeguard-critical-documents-and-valuables.pdf#fema_safeguard-critical-documents-and-valuables.pdf"
+      - "https://web.archive.org/web/20261201041940id_/https://www.ready.gov/sites/default/files/2020-03/fema_safeguard-critical-documents-and-valuables.pdf#fema_safeguard-critical-documents-and-valuables.pdf"
+    languages: [en]
+    tiers: [0, 1, 2]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      are-you-ready-guide.pdf: 3873f8ae7528389adacab72259c37b9ae3c507bd3ae23783122e06586560040c
+      ready_supply-kit-checklist.pdf: 008baa92f414aaf695d77e2255d91e5fb43504cd809271aefd59b13d7c2493fe
+      family-communication-plan_fillable-card.pdf: 9573270bafce5291d9baa98ba8a0490415e118c1fea3f9a70a7cb259ca121d60
+      fema_safeguard-critical-documents-and-valuables.pdf: 275b19479109cb249e00cf6dd33389c494855a23bd9569f17d432d1f6eb9452a
+    license_note: >-
+      Ready.gov is the official national public-service preparedness
+      campaign of the U.S. Department of Homeland Security / FEMA; these
+      guides are federal government works — public domain under 17 U.S.C.
+      105 (https://www.usa.gov/government-copyright, fetched live
+      2026-12-10): "Government work is something created by a U.S.
+      government officer or employee as part of their official duties.";
+      the same page cautions "Not everything that appears on a federal
+      government website is a government work... Content on federal
+      websites may include protected intellectual property used with the
+      right holder's permission." Per-file full text extraction 2026-12-10:
+      no third-party credit lines in any of the four files. Files (href seen
+      on the archived official item page, capture in parentheses; id_ replay
+      full-byte fetched, %PDF magic, bytes + sha256 pinned 2026-12-10): Are
+      You Ready? An In-Depth Guide to Citizen Preparedness (2021-11,
+      /publications, cap 20261209013808, 4233522 B — the spec's flagship
+      household guide); Ready emergency supply kit checklist (2024-05, /kit,
+      cap 20261209080635, 242977 B); family communication plan fillable card
+      (2025-06, /plan, cap 20261203015221, 640035 B); FEMA safeguard
+      critical documents and valuables (2020-03, /plan, cap 20261203015221,
+      708876 B). Live-host note: www.ready.gov 403-blocks this network's
+      egress (Akamai edge denial, all variants, 2026-12-10), so the official
+      URL is carried first and the timestamp-pinned id_ raw-bytes replay
+      second (pipeline falls back to the pin; a future unblocked fetch
+      self-heals to the origin). ES counterparts ship as
+      ready-gov-household-es; the EN 12-ways postcard and the pet-owners
+      fact sheet probed on /plan were dropped for the B3 ~20 MB cap
+      (recorded in the section header).
+
+  # L0 household core (ES): the genuine Spanish editions, verified by
+  # content (pdftotext), from es/publicaciones, es/kit, es/haga-un-plan.
+  - name: ready-gov-household-es
+    content_type: guideline
+    title: "Ready.gov Guías de Preparación del Hogar: ¿Está listo? + plan familiar, lista del kit, 12 maneras (ES)"
+    payload: pdf
+    license: public-domain-us-gov
+    urls:
+      - "https://www.ready.gov/sites/default/files/2021-11/are-you-ready-guide_spanish.pdf#are-you-ready-guide_spanish.pdf"
+      - "https://web.archive.org/web/20261026223456id_/https://www.ready.gov/sites/default/files/2021-11/are-you-ready-guide_spanish.pdf#are-you-ready-guide_spanish.pdf"
+      - "https://www.ready.gov/sites/default/files/2021-03/ready_emergency-supply-kit-checklist_spanish.pdf#ready_emergency-supply-kit-checklist_spanish.pdf"
+      - "https://web.archive.org/web/20260311054450id_/https://www.ready.gov/sites/default/files/2021-03/ready_emergency-supply-kit-checklist_spanish.pdf#ready_emergency-supply-kit-checklist_spanish.pdf"
+      - "https://www.ready.gov/sites/default/files/2025-06/ready_family-communications-plan_fillable-form_spanish.pdf#ready_family-communications-plan_fillable-form_spanish.pdf"
+      - "https://web.archive.org/web/20261026223408id_/https://www.ready.gov/sites/default/files/2025-06/ready_family-communications-plan_fillable-form_spanish.pdf#ready_family-communications-plan_fillable-form_spanish.pdf"
+      - "https://www.ready.gov/sites/default/files/2020-11/ready_12-ways-to-prepare_postcard_spanish.pdf#ready_12-ways-to-prepare_postcard_spanish.pdf"
+      - "https://web.archive.org/web/20260812115434id_/https://www.ready.gov/sites/default/files/2020-11/ready_12-ways-to-prepare_postcard_spanish.pdf#ready_12-ways-to-prepare_postcard_spanish.pdf"
+    languages: [es]
+    tiers: [0, 1, 2]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      are-you-ready-guide_spanish.pdf: 27694d00d62f7ca28478e4321a3ac2f5b78d263f7b03abe1502821d4f7bbbdbf
+      ready_emergency-supply-kit-checklist_spanish.pdf: 539374a1c5530738af943d8133c70e6031c796cf7ba2d3dbc83e27d3cec2366e
+      ready_family-communications-plan_fillable-form_spanish.pdf: d4b86d9b0f518dff75d5d48eb85cb361c5e72eaf6a0267eea877ab88c3d0e462
+      ready_12-ways-to-prepare_postcard_spanish.pdf: d32a8e988c000e0e4550ff91bdc8907cca1912a4ebaa1b0abc279d3108a1d5c5
+    license_note: >-
+      FEMA/DHS federal government works in their official Spanish editions
+      — public domain under 17 U.S.C. 105
+      (https://www.usa.gov/government-copyright, fetched live 2026-12-10):
+      "Government work is something created by a U.S. government officer or
+      employee as part of their official duties."; the same page cautions
+      "Content on federal websites may include protected intellectual
+      property used with the right holder's permission." Per-file full text
+      extraction 2026-12-10: no third-party credit lines. ES verification is
+      by CONTENT, not filename (OpenStax-ES lesson): every file below was
+      pdftotext-extracted 2026-12-10 and confirmed Spanish ("Spanish content
+      verified"); two ES-PAGE-linked files that extracted as ENGLISH were
+      rejected and replaced — 2020-03/ready_emergency-supply-kit-checklist.
+      pdf (116466 B, English body, from es/publicaciones) replaced by the
+      2021-03 _spanish checklist linked on es/kit, and 2021-01/ready_
+      financial-emergency_info-sheet.pdf (326228 B, English body) replaced
+      by effak_spanish... which itself was dropped for the B3 cap with its
+      EN twin (section header). Files (href page capture in parentheses; id_
+      replay full-byte fetched, %PDF magic, bytes + sha256 pinned
+      2026-12-10): ¿Está listo? Una guía detallada para la preparación
+      ciudadana (2021-11, /es/publicaciones, cap 20261028080150, 4255969 B);
+      lista de artículos para un kit de emergencias (2021-03, /es/kit, cap
+      20261202165022, 381864 B); plan de comunicaciones familiar formulario
+      llenable (2025-06, /es/haga-un-plan, cap 20261124140557, 185607 B); 12
+      maneras de prepararse postal (2020-11, /es/haga-un-plan, cap
+      20261124140557, 295790 B). listo.gov redirects to www.ready.gov/es
+      (capture 20261204214507) — ready.gov/es IS the official ES lane. The
+      EN counterparts ship as ready-gov-household-en; the ES financial-first-
+      aid (EFFAK) counterpart exists upstream (2020-05/effak_spanish.pdf,
+      Spanish content verified) but both EFFAK editions dropped for the B3
+      ~20 MB cap (recorded in the section header).
+
+  # Hazard-specific information sheets (EN): the 2024 ready.gov hazard
+  # info-sheet set (natural hazards, L0 household focus).
+  - name: ready-gov-hazards-en
+    content_type: guideline
+    title: "Ready.gov Hazard Information Sheets: earthquake, flood, hurricane, wildfire, tornado, winter storm, extreme heat, power outage, tsunami, volcano (EN)"
+    payload: pdf
+    license: public-domain-us-gov
+    urls:
+      - "https://www.ready.gov/sites/default/files/2024-03/ready.gov_earthquake_hazard-info-sheet.pdf#ready.gov_earthquake_hazard-info-sheet.pdf"
+      - "https://web.archive.org/web/20261205010940id_/https://www.ready.gov/sites/default/files/2024-03/ready.gov_earthquake_hazard-info-sheet.pdf#ready.gov_earthquake_hazard-info-sheet.pdf"
+      - "https://www.ready.gov/sites/default/files/2025-01/fema_flood-hazard-info-sheet.pdf#fema_flood-hazard-info-sheet.pdf"
+      - "https://web.archive.org/web/20261120064809id_/https://www.ready.gov/sites/default/files/2025-01/fema_flood-hazard-info-sheet.pdf#fema_flood-hazard-info-sheet.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-07/ready.gov_hurricane_info-sheet.pdf#ready.gov_hurricane_info-sheet.pdf"
+      - "https://web.archive.org/web/20260811105930id_/https://www.ready.gov/sites/default/files/2024-07/ready.gov_hurricane_info-sheet.pdf#ready.gov_hurricane_info-sheet.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-03/ready.gov_wildfire_hazard-info-sheet.pdf#ready.gov_wildfire_hazard-info-sheet.pdf"
+      - "https://web.archive.org/web/20261028081910id_/https://www.ready.gov/sites/default/files/2024-03/ready.gov_wildfire_hazard-info-sheet.pdf#ready.gov_wildfire_hazard-info-sheet.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-03/ready.gov_tornado_hazard-info-sheet.pdf#ready.gov_tornado_hazard-info-sheet.pdf"
+      - "https://web.archive.org/web/20261122002840id_/https://www.ready.gov/sites/default/files/2024-03/ready.gov_tornado_hazard-info-sheet.pdf#ready.gov_tornado_hazard-info-sheet.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-03/ready.gov_winter-storm_hazard-info-sheet.pdf#ready.gov_winter-storm_hazard-info-sheet.pdf"
+      - "https://web.archive.org/web/20261028080944id_/https://www.ready.gov/sites/default/files/2024-03/ready.gov_winter-storm_hazard-info-sheet.pdf#ready.gov_winter-storm_hazard-info-sheet.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-03/ready.gov_extreme-heat_hazard-info-sheet.pdf#ready.gov_extreme-heat_hazard-info-sheet.pdf"
+      - "https://web.archive.org/web/20261122001021id_/https://www.ready.gov/sites/default/files/2024-03/ready.gov_extreme-heat_hazard-info-sheet.pdf#ready.gov_extreme-heat_hazard-info-sheet.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-03/ready.gov_power-outage_hazard-info-sheet.pdf#ready.gov_power-outage_hazard-info-sheet.pdf"
+      - "https://web.archive.org/web/20261205010940id_/https://www.ready.gov/sites/default/files/2024-03/ready.gov_power-outage_hazard-info-sheet.pdf#ready.gov_power-outage_hazard-info-sheet.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-03/ready.gov_tsunami_hazard-info-sheet.pdf#ready.gov_tsunami_hazard-info-sheet.pdf"
+      - "https://web.archive.org/web/20261122004326id_/https://www.ready.gov/sites/default/files/2024-03/ready.gov_tsunami_hazard-info-sheet.pdf#ready.gov_tsunami_hazard-info-sheet.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-03/ready.gov_volcano_hazard-info-sheet.pdf#ready.gov_volcano_hazard-info-sheet.pdf"
+      - "https://web.archive.org/web/20261205010940id_/https://www.ready.gov/sites/default/files/2024-03/ready.gov_volcano_hazard-info-sheet.pdf#ready.gov_volcano_hazard-info-sheet.pdf"
+    languages: [en]
+    tiers: [0, 1, 2]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      ready.gov_earthquake_hazard-info-sheet.pdf: 08a970a1439b329c11cc197a976a8e77fa7ef8dd506d753dd81e750539a4b2af
+      fema_flood-hazard-info-sheet.pdf: 14e122a5873f0cd693ab2e8276e2beddc3f3252cb33d9db5301b7f69875d26f5
+      ready.gov_hurricane_info-sheet.pdf: 8c1ce13ca829752e92b149a6e02a66bc238843464046ea0d7a2ae5961d472e8a
+      ready.gov_wildfire_hazard-info-sheet.pdf: 5f1a733b469ad6f45584642a93152cf699d257d2db8c5f77ed78db17231412dc
+      ready.gov_tornado_hazard-info-sheet.pdf: 571700b8e6bce2e5d83847184c4a27aba26fac72d7d86fca556ff84cef63784a
+      ready.gov_winter-storm_hazard-info-sheet.pdf: 503b0d44f7ff4337551e96371fed686b34f6d3f5e4bc032a2c8b703e0e3ccb61
+      ready.gov_extreme-heat_hazard-info-sheet.pdf: bd7562cdd637a9037d33580e3f74c9e6c5a6dcd923352f4c48fc0da7fe131137
+      ready.gov_power-outage_hazard-info-sheet.pdf: d98a6ca01ba91c8b5a6d4772ce46dec7ecc8481eab5778373b5d1b54e49f4697
+      ready.gov_tsunami_hazard-info-sheet.pdf: 54aaedeb7e15b8eee90f85c96cf9c5ed14a13688bc3de8f05e278ee91ef4ac5a
+      ready.gov_volcano_hazard-info-sheet.pdf: 4053c01b154c40deefbbc4b896d3e9c3e608bb2df18658c39874ba80358b22f7
+    license_note: >-
+      FEMA/DHS federal government works — public domain under 17 U.S.C. 105
+      (https://www.usa.gov/government-copyright, fetched live 2026-12-10):
+      "Government work is something created by a U.S. government officer or
+      employee as part of their official duties."; third-party material on
+      federal websites "may include protected intellectual property used
+      with the right holder's permission." Per-file full text extraction
+      2026-12-10: no third-party credit lines in any of the ten sheets.
+      Files (href page capture in parentheses; id_ replay full-byte fetched,
+      %PDF magic, bytes + sha256 pinned 2026-12-10): earthquake (2024-03,
+      /be-informed, cap 20261209122305, 370865 B); flood (2025-01, /floods
+      item page, cap 20261209203204, 352615 B — the /be-informed 2024-11
+      flood href is stale, its capture records a live 404; the /floods item
+      page carries this 2025-01 file); hurricane (2024-07, /hurricanes item
+      page, cap 20261209235823, 350589 B); wildfire (2024-03, /be-informed,
+      cap 20261209122305, 455659 B); tornado (2024-03, /be-informed, cap
+      20261209122305, 515808 B); winter storm (2024-03, /be-informed, cap
+      20261209122305, 355037 B); extreme heat (2024-03, /be-informed, cap
+      20261209122305, 417238 B); power outage (2024-03, /be-informed, cap
+      20261209122305, 317550 B); tsunami (2024-03, /be-informed, cap
+      20261209122305, 337586 B); volcano (2024-03, /be-informed, cap
+      20261209122305, 383442 B). ES counterparts ship as ready-gov-hazards-es
+      for nine of the ten (tornadoes and hurricane at their 2021-08 ES
+      editions); no ES counterpart exists upstream (flood) — es/inundaciones
+      links only a flood-insurance doc — so flood is EN-only, recorded. Five
+      further EN 2024-03 sheets (thunderstorm, landslide, cyberattack,
+      avalanche, novel-pandemic) probed and fetched but dropped for the B3
+      ~20 MB cap (section header).
+
+  # Hazard-specific information sheets (ES): official Spanish editions from
+  # the es/* item pages (2024-07/08 sheets) and es/publicaciones (2021-08).
+  - name: ready-gov-hazards-es
+    content_type: guideline
+    title: "Ready.gov Hojas de Información sobre Amenazas: terremotos, incendios forestales, huracanes, tornados, calor extremo, apagones, invierno, tsunamis, volcanes (ES)"
+    payload: pdf
+    license: public-domain-us-gov
+    urls:
+      - "https://www.ready.gov/sites/default/files/2024-07/ready.gov_earthquake_info-sheet_spanish.pdf#ready.gov_earthquake_info-sheet_spanish.pdf"
+      - "https://web.archive.org/web/20250629195018id_/https://www.ready.gov/sites/default/files/2024-07/ready.gov_earthquake_info-sheet_spanish.pdf#ready.gov_earthquake_info-sheet_spanish.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-08/ready-gov_wildfire_info-sheet_spanish.pdf#ready-gov_wildfire_info-sheet_spanish.pdf"
+      - "https://web.archive.org/web/20250805072514id_/https://www.ready.gov/sites/default/files/2024-08/ready-gov_wildfire_info-sheet_spanish.pdf#ready-gov_wildfire_info-sheet_spanish.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-08/ready-gov_tsunami_info-sheet_spanish.pdf#ready-gov_tsunami_info-sheet_spanish.pdf"
+      - "https://web.archive.org/web/20250805111221id_/https://www.ready.gov/sites/default/files/2024-08/ready-gov_tsunami_info-sheet_spanish.pdf#ready-gov_tsunami_info-sheet_spanish.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-08/ready-gov_volcano_info-sheet_spanish.pdf#ready-gov_volcano_info-sheet_spanish.pdf"
+      - "https://web.archive.org/web/20250806094543id_/https://www.ready.gov/sites/default/files/2024-08/ready-gov_volcano_info-sheet_spanish.pdf#ready-gov_volcano_info-sheet_spanish.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-07/ready.gov_extreme-heat_info-sheet_spanish.pdf#ready.gov_extreme-heat_info-sheet_spanish.pdf"
+      - "https://web.archive.org/web/20250625091317id_/https://www.ready.gov/sites/default/files/2024-07/ready.gov_extreme-heat_info-sheet_spanish.pdf#ready.gov_extreme-heat_info-sheet_spanish.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-08/ready.gov_power-outage_info-sheet_spanish.pdf#ready.gov_power-outage_info-sheet_spanish.pdf"
+      - "https://web.archive.org/web/20250807042756id_/https://www.ready.gov/sites/default/files/2024-08/ready.gov_power-outage_info-sheet_spanish.pdf#ready.gov_power-outage_info-sheet_spanish.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-08/ready-gov_winter-storm_info-sheet_spanish.pdf#ready-gov_winter-storm_info-sheet_spanish.pdf"
+      - "https://web.archive.org/web/20250810072102id_/https://www.ready.gov/sites/default/files/2024-08/ready-gov_winter-storm_info-sheet_spanish.pdf#ready-gov_winter-storm_info-sheet_spanish.pdf"
+      - "https://www.ready.gov/sites/default/files/2021-08/ready_hurricane_spanish.pdf#ready_hurricane_spanish.pdf"
+      - "https://web.archive.org/web/20260421034217id_/https://www.ready.gov/sites/default/files/2021-08/ready_hurricane_spanish.pdf#ready_hurricane_spanish.pdf"
+      - "https://www.ready.gov/sites/default/files/2021-08/ready_tornadoes_spanish.pdf#ready_tornadoes_spanish.pdf"
+      - "https://web.archive.org/web/20260421034202id_/https://www.ready.gov/sites/default/files/2021-08/ready_tornadoes_spanish.pdf#ready_tornadoes_spanish.pdf"
+    languages: [es]
+    tiers: [0, 1, 2]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      ready.gov_earthquake_info-sheet_spanish.pdf: 94a7907d121c61b9bb78793dac3dd980516a9009c0a3d9b185fb89db7bb442ef
+      ready-gov_wildfire_info-sheet_spanish.pdf: 53eaf61b516c8f81f9467617c05e265a360adc63ac6f28d120edfbf8ed3f3b1e
+      ready-gov_tsunami_info-sheet_spanish.pdf: fc64ec0efa4bb41c26e9dc9083e7db90dffb771d55677709a2f5be4ca6c8a8f6
+      ready-gov_volcano_info-sheet_spanish.pdf: dbf809ff50656f468bd089b2a35e944026d8e9301be1e537d4dbbe7eac336a5c
+      ready.gov_extreme-heat_info-sheet_spanish.pdf: 10be8ea4ccaa146fa18f2e28bb95bdddbe197077d6812fe6ed85a3b46764acd1
+      ready.gov_power-outage_info-sheet_spanish.pdf: 85ce6aebc02aa62a278ee004a7de322093e0d7663f85f1724fcd66c0e39a2125
+      ready-gov_winter-storm_info-sheet_spanish.pdf: 97a6ef25c5c5691cc05efc88d981e3ee57daa0f204b5b94fa88e14bfdaba6b11
+      ready_hurricane_spanish.pdf: 79143c9a4eabf7c9218c6a787f6f605dd0b36f7deed2939d10a2c1b8d0d97ea1
+      ready_tornadoes_spanish.pdf: 7db34125785a5dd032de9a0def1c4aabafd56ec34733ff216fa8d159852443ce
+    license_note: >-
+      FEMA/DHS federal government works in their official Spanish editions
+      — public domain under 17 U.S.C. 105
+      (https://www.usa.gov/government-copyright, fetched live 2026-12-10):
+      "Government work is something created by a U.S. government officer or
+      employee as part of their official duties."; third-party material on
+      federal websites "may include protected intellectual property used
+      with the right holder's permission." Per-file full text extraction
+      2026-12-10: no third-party credit lines. Spanish content verified by
+      pdftotext on every file 2026-12-10 (content-level check, not
+      filename). Files (href page capture in parentheses; id_ replay
+      full-byte fetched, %PDF magic, bytes + sha256 pinned 2026-12-10):
+      terremotos (2024-07, /es/terremotos, cap 20261028075408, 371127 B);
+      incendios forestales (2024-08, /es/incendios-forestales, cap
+      20261120063944, 458331 B); tsunamis (2024-08, /es/tsunamis, cap
+      20261121211846, 321877 B); volcanes (2024-08, /es/volcanes, cap
+      20261028074748, 396184 B); calor extremo (2024-07, /es/calor-extremo,
+      cap 20261122001021, 405562 B); apagones (2024-08, /es/apagones, cap
+      20261128113410, 326815 B); tormentas invernales (2024-08, /es/invierno,
+      cap 20261119112252, 368899 B); huracanes (2021-08 edition,
+      /es/publicaciones, cap 20261028080150, 143222 B); tornados (2021-08
+      edition, /es/publicaciones, cap 20261028080150, 169185 B). No ES flood
+      sheet exists upstream (es/inundaciones links only a flood-insurance
+      doc) — flood stays EN-only in ready-gov-hazards-en, recorded. The
+      2021-08 landslide/avalanche/cyberattack ES sheets were fetched and
+      content-verified but dropped with their EN twins for the B3 ~20 MB cap
+      (section header).
+
+  # The ledger-flagged fema.gov framework item: National Response Framework,
+  # Fourth Edition — the document the task-2 IS-800.d drop banner points at.
+  - name: fema-nrf
+    content_type: reference
+    title: "FEMA National Response Framework, Fourth Edition (October 2019)"
+    payload: pdf
+    license: public-domain-us-gov
+    urls:
+      - "https://www.fema.gov/sites/default/files/documents/NRF_FINALApproved_2011028.pdf#NRF_FINALApproved_2011028.pdf"
+      - "https://web.archive.org/web/20261109023520id_/https://www.fema.gov/sites/default/files/documents/NRF_FINALApproved_2011028.pdf#NRF_FINALApproved_2011028.pdf"
+    languages: [en]
+    tiers: [3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      NRF_FINALApproved_2011028.pdf: 47d529accb5a397a4bba47fc4d29d7ae0f7ef5dcbd57cd36a1771ddcf2add209
+    license_note: >-
+      FEMA/DHS federal government work — public domain under 17 U.S.C. 105
+      (https://www.usa.gov/government-copyright, fetched live 2026-12-10):
+      "Government work is something created by a U.S. government officer or
+      employee as part of their official duties."; third-party material on
+      federal websites "may include protected intellectual property used
+      with the right holder's permission." Full text extraction 2026-12-10:
+      no third-party credit lines; cover confirms "National Response
+      Framework, Fourth Edition, October 28, 2019". Provenance: the IS-800.d
+      course overview (fetched LIVE 2026-12-10 from training.fema.gov, which
+      remains reachable) links www.fema.gov/emergency-managers/national-
+      preparedness/frameworks/response — the NRF framework page whose
+      capture 20261128071256 carries this PDF href; this entry resolves the
+      task-2 IS-800.d drop pointer (the dropped course's banner directs
+      students to this document). Resolution ruling: ADMITTED — the NRF is
+      the L0-through-L4 response doctrine the household layer plugs into,
+      its provenance chain is fully live-recorded, and it fits the B3 budget.
+      id_ replay full-byte fetched 2026-12-10, %PDF magic, 1458614 bytes,
+      sha256 pinned above; the official URL is carried first (www.fema.gov
+      403-blocks this network's egress — Akamai edge denial — so the
+      timestamp-pinned id_ raw-bytes replay is the fetch fallback). ES
+      disposition: no ES edition of the NRF exists on fema.gov (frameworks
+      page carries EN annexes only) — EN only, recorded.

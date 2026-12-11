@@ -1798,3 +1798,240 @@ def test_tranche2_nih_monograph_resolves_parked_owner_question():
     by_name = _tranche2_sources()
     note = by_name[TRANCHE2_NIH_SOURCE].license_note or ""
     assert "include-if-license-clean" in note or "Q1" in note or "owner" in note.lower()
+
+
+# --- Content tranche 2, Task 4: Ready.gov/listo.gov L0 civil-defense layer ---
+# Live probe 2026-12-10. www.ready.gov / www.fema.gov / listo.gov are
+# Akamai-fronted and hard-block this network's egress (HTTP 403 edge denial,
+# all UA variants), so the probe ran the tranche-1 CDC discipline inverted:
+# official item pages were read as same-week Wayback captures (2026-10 through
+# 2026-12), every PDF href was then full-byte fetched as a timestamp-pinned
+# `id_` raw-bytes replay (the archived original response body, %PDF-magic
+# verified, sha256-pinned), and each entry carries the official URL FIRST plus
+# the Wayback pin SECOND (pipeline tries the official host, falls back to the
+# pin). listo.gov itself 301/302-redirects to www.ready.gov/es (capture
+# 20261204214507), so the ES counterpart lane is ready.gov/es item pages.
+# ES verification was content-level, not filename-level: two files linked FROM
+# ES pages (2020-03 ready_emergency-supply-kit-checklist.pdf, 2021-01
+# ready_financial-emergency_info-sheet.pdf) extracted as ENGLISH and were
+# REPLACED by the genuine _spanish files (OpenStax-ES lesson); every shipped
+# ES file's Spanish content was verified by pdftotext 2026-12-10.
+# DROPS, all recorded in the manifest's Task-4 section header: five EN hazard
+# sheets (thunderstorm, landslide, cyberattack, avalanche, novel-pandemic) and
+# their three fetched 2021-08 ES counterparts dropped for the B3 ~20 MB cap;
+# the EN 12-ways postcard dropped for the same cap (its ES counterpart ships);
+# the pet-owners fact sheet pair probed but budget-passed; the 2020-11 ES
+# family-communication-plan dropped (superseded by the 2025-06 fillable ES
+# form). Flood ES counterpart does not exist upstream (es/inundaciones links
+# only a flood-insurance doc) -> flood sheet is EN-only, recorded.
+
+TRANCHE2_READY_SOURCES = {
+    # L0 household core, EN + ES (spec row 11: chw L0-L1 layer).
+    "ready-gov-household-en": (["en"], [0, 1, 2]),
+    "ready-gov-household-es": (["es"], [0, 1, 2]),
+    # Hazard-specific information sheets, EN + ES.
+    "ready-gov-hazards-en": (["en"], [0, 1, 2]),
+    "ready-gov-hazards-es": (["es"], [0, 1, 2]),
+    # The ledger-flagged fema.gov framework item: the NRF document the
+    # task-2 IS-800.d drop banner points at (fourth edition).
+    "fema-nrf": (["en"], [3, 4]),
+}
+
+TRANCHE2_READY_HOSTS = ("www.ready.gov", "www.fema.gov", "web.archive.org")
+
+# Staged-file counts per entry (probe 2026-12-10) and the B3 budget total.
+TRANCHE2_READY_FILE_COUNTS = {
+    "ready-gov-household-en": 4,
+    "ready-gov-household-es": 4,
+    "ready-gov-hazards-en": 10,
+    "ready-gov-hazards-es": 9,
+    "fema-nrf": 1,
+}
+TRANCHE2_READY_TOTAL_BYTES = 19_220_845
+
+
+def test_tranche2_ready_sources_present_and_gated():
+    by_name = _tranche2_sources()
+    for name, (languages, tiers) in TRANCHE2_READY_SOURCES.items():
+        source = by_name[name]
+        assert source.payload == "pdf", name
+        assert source.fetch_method == "http", name
+        assert source.license == "public-domain-us-gov", name
+        assert source.languages == languages, name
+        assert source.tiers == tiers, name
+        assert source.redistributable is True, name
+        assert source.placeholder is False, name
+        expected_type = "reference" if name == "fema-nrf" else "guideline"
+        assert source.content_type == expected_type, name
+        assert source.title, f"{name}: tranche-2 entries must carry a display title"
+
+
+def test_tranche2_ready_urls_are_probe_recorded_with_id_replays():
+    # Never-invent discipline under the Akamai block: every official URL is an
+    # href read on an archived official item page 2026-12-10 (capture
+    # timestamps in the license notes), and every file carries its
+    # timestamp-pinned `id_` raw-bytes replay second (tranche-1 CDC fallback
+    # pattern), full-byte fetched and sha256-pinned that day.
+    by_name = _tranche2_sources()
+    for name in TRANCHE2_READY_SOURCES:
+        source = by_name[name]
+        urls = source.urls
+        assert len(urls) == 2 * TRANCHE2_READY_FILE_COUNTS[name], (
+            f"{name}: official URL + id_ replay per staged file"
+        )
+        staged = [url.split("#", 1)[1] for url in urls]
+        assert len(set(staged)) == TRANCHE2_READY_FILE_COUNTS[name], (
+            f"{name}: exactly one official+replay pair per staged file"
+        )
+        for official, replay in zip(urls[::2], urls[1::2]):
+            assert official.split("/", 3)[2] in TRANCHE2_READY_HOSTS[:2], (
+                f"{name}: {official} is not an official ready.gov/fema.gov URL"
+            )
+            assert official.split("#", 1)[1].endswith(".pdf"), name
+            assert replay.startswith("https://web.archive.org/web/"), (
+                f"{name}: {replay} is not a Wayback replay"
+            )
+            marker = replay.split("web.archive.org/web/", 1)[1].split("/", 1)[0]
+            assert "id_" in marker, f"{name}: {replay} must be a raw-bytes id_ replay"
+            replay_origin = replay.split("id_/", 1)[1].split("#", 1)[0]
+            assert replay_origin == official.split("#", 1)[0], (
+                f"{name}: replay must reproduce the official URL {official}"
+            )
+        pins = source.sha256 or {}
+        assert len(pins) == TRANCHE2_READY_FILE_COUNTS[name], (
+            f"{name}: one sha256 pin per staged file"
+        )
+        for staged_name, digest in pins.items():
+            assert staged_name.endswith(".pdf"), name
+            assert len(digest) == 64, f"{name}: pin for {staged_name} must be 64-hex"
+
+
+def test_tranche2_ready_license_notes_carry_verbatim_evidence():
+    # Same gate as every US-gov lane: verbatim public-domain evidence
+    # (usa.gov government-copyright page, fetched live 2026-12-10), the
+    # usa.gov third-party caveat, the per-file front-matter third-party
+    # check result, the probe date, per-file bytes, and the id_ replay pins.
+    by_name = _tranche2_sources()
+    for name in TRANCHE2_READY_SOURCES:
+        note = by_name[name].license_note or ""
+        assert "17 U.S.C. 105" in note and "public domain" in note, name
+        assert "usa.gov/government-copyright" in note, name
+        assert (
+            "Government work is something created by a U.S. government "
+            "officer or employee" in note
+        ), f"{name}: verbatim usa.gov quote required"
+        assert "protected intellectual property used with the right holder's permission" in note, (
+            f"{name}: usa.gov third-party caveat required"
+        )
+        lowered = note.lower()
+        assert "full text extraction" in lowered and "no third-party credit lines" in lowered, (
+            f"{name}: per-file third-party check result required"
+        )
+        assert "2026-12-10" in note, name
+        assert " bytes" in note, f"{name}: per-file byte counts required"
+
+
+def test_tranche2_ready_es_disposition_explicit():
+    # ES disposition is never silent, and this lane verifies ES by CONTENT
+    # (pdftotext), not filename. ES entries record the Spanish-content check;
+    # EN entries record, per missing counterpart, either the shipped -es
+    # companion or the upstream-absence/flood-only finding.
+    by_name = _tranche2_sources()
+    for name in TRANCHE2_READY_SOURCES:
+        source = by_name[name]
+        assert name.endswith(f"-{source.languages[0]}") or name == "fema-nrf", name
+        note = source.license_note or ""
+        if name.endswith("-es"):
+            assert "Spanish content verified" in note, (
+                f"{name}: ES entry must carry the pdftotext content verification"
+            )
+    en_household = by_name["ready-gov-household-en"].license_note or ""
+    assert "ES counterparts ship as ready-gov-household-es" in en_household
+    en_hazards = by_name["ready-gov-hazards-en"].license_note or ""
+    assert "ES counterparts ship as ready-gov-hazards-es" in en_hazards
+    assert "no ES counterpart exists upstream (flood)" in en_hazards, (
+        "flood's EN-only status must be recorded upstream-absence, not silence"
+    )
+    nrf_note = by_name["fema-nrf"].license_note or ""
+    assert "no ES edition" in nrf_note, "NRF's EN-only status must be recorded"
+
+
+def test_tranche2_ready_wayback_replays_are_same_week_captures():
+    # The Akamai block made same-week archived item pages the probe source;
+    # the pins must be 2025-2026 captures (no stale replays), and each
+    # license note names the item page the href was read on.
+    by_name = _tranche2_sources()
+    for name in TRANCHE2_READY_SOURCES:
+        note = by_name[name].license_note or ""
+        assert "ready.gov/" in note or "fema.gov/" in note or "cap 2026" in note, (
+            f"{name}: license_note must name the official item page(s)"
+        )
+        for replay in [u for u in by_name[name].urls if "web.archive.org" in u]:
+            ts = replay.split("web.archive.org/web/", 1)[1].split("id_", 1)[0]
+            year = int(ts[:4])
+            assert 2025 <= year <= 2026, f"{name}: stale replay {replay}"
+
+
+def test_tranche2_ready_budget_within_b3_cap():
+    by_name = _tranche2_sources()
+    total = 0
+    for name, count in TRANCHE2_READY_FILE_COUNTS.items():
+        urls = by_name[name].urls
+        assert len({u.split('#', 1)[1] for u in urls}) == count, name
+        total += count
+    assert total == 28, "28 staged files across the 5 entries"
+    text = (REPO_ROOT / "manifest.yaml").read_text()
+    header = text.index("Content tranche 2, Task 4")
+    section = text[header:]
+    assert "19,220,845 bytes" in section, "probe-total must be recorded in the header"
+    assert "B3" in section and "20 MB" in section, "the B3 cap ruling must be recorded"
+    assert TRANCHE2_READY_TOTAL_BYTES <= 20_000_000
+
+
+def test_tranche2_nrf_framework_entry_resolves_is800d_pointer():
+    # Ledger-flagged L0/framework candidate, admitted: the NRF document is
+    # the fema.gov framework item the task-2 IS-800.d drop banner points at
+    # (live IS-800.d overview on training.fema.gov fetched 2026-12-10 ->
+    # frameworks/response page -> NRF fourth-edition PDF href).
+    by_name = _tranche2_sources()
+    source = by_name["fema-nrf"]
+    assert "National Response Framework" in source.title
+    assert "Fourth" in source.title
+    note = source.license_note or ""
+    assert "frameworks/response" in note, "provenance: the FEMA frameworks page"
+    assert "IS-800.d" in note, "the entry must record the task-2 drop pointer it resolves"
+    assert "2026-12-10" in note
+
+
+TRANCHE2_READY_DROPPED = (
+    "thunderstorm",
+    "landslide",
+    "cyberattack",
+    "avalanche",
+    "novel-pandemic",
+)
+
+
+def test_tranche2_ready_drops_recorded():
+    # Budget/upstream drops are recorded in the Task-4 section header, per
+    # the tranche-1 OpenStax-ES precedent, and no dropped file leaked in.
+    text = (REPO_ROOT / "manifest.yaml").read_text()
+    header = text.index("Content tranche 2, Task 4")
+    section = text[header:]
+    for topic in TRANCHE2_READY_DROPPED:
+        assert topic in section, f"drop record must name {topic}"
+    assert "dropped for the B3" in section, "drop records must cite the budget ruling"
+    assert "listo.gov" in section and "ready.gov/es" in section, (
+        "the listo.gov -> ready.gov/es redirect must be recorded"
+    )
+    assert "ready_emergency-supply-kit-checklist.pdf" in section and "ENGLISH" in section, (
+        "the 2020-03 ES-page/EN-content disproof must be recorded"
+    )
+    assert "ready_financial-emergency_info-sheet.pdf" in section, (
+        "the 2021-01 ES-page/EN-content disproof must be recorded"
+    )
+    assert "flood-insurance" in section, "flood ES-absence record must cite the probed ES page"
+    by_name = _tranche2_sources()
+    all_urls = " ".join(u for name in TRANCHE2_READY_SOURCES for u in by_name[name].urls)
+    for topic in TRANCHE2_READY_DROPPED:
+        assert topic not in all_urls, f"dropped sheet leaked into a URL: {topic}"
