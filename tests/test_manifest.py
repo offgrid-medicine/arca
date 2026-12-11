@@ -1219,3 +1219,228 @@ def test_tranche1_openstax_es_drop_recorded():
     # record above documents why the drop happened.
     for name in TRANCHE1_OPENSTAX_ES_DROPPED:
         assert name not in by_name, f"{name}: dropped entry must stay absent"
+
+
+# --- Content tranche 2, Task 1: iris/PAHO batch completion (spec rows 1-6) ----
+# Live probe 2026-12-10 via the DSpace REST chain (pid/find -> bundles ->
+# bitstreams) on iris.who.int / iris.paho.org; every URL below is a bitstream
+# UUID resolved that day, full-byte fetched, and sha256-pinned. Every title's
+# dc.rights metadata AND fetched-PDF copyright page carry CC BY-NC-SA 3.0 IGO
+# (the standing iris discipline; LBM4e was NEW and verified first-hand, both
+# sources agreeing).
+# ROW 4 (WHO Hospital Safety Index) WAS DROPPED at probe: both PDFs of the
+# current edition (guide for evaluators 2e + evaluation forms, WHO/PAHO 2015)
+# print "All rights reserved" on their copyright pages and the iris item has
+# no dc.rights license metadata — the per-title license gate failed. The drop
+# record lives in the manifest's tranche-2 section header comment and is
+# asserted below (tranche-1 OpenStax-ES-drop precedent).
+
+TRANCHE2_IRIS_SOURCES = {
+    # Row 1: WHO/PAHO IPC-outbreak framework & toolkit (2021) — the title the
+    # tranche-1 spec table named but that never shipped (gap closure).
+    "who-ipc-outbreak-toolkit": (["en"], [2, 3]),
+    "who-ipc-outbreak-toolkit-es": (["es"], [2, 3]),
+    # Row 2: PAHO ES administration curation (8 hand-picked ES-native titles).
+    "paho-es-admin": (["es"], [2, 4]),
+    # Row 3: WHO WASH FIT 2e (2022), EN + ES.
+    "who-wash-fit-2e": (["en"], [2, 4]),
+    "who-wash-fit-2e-es": (["es"], [2, 4]),
+    # Row 5: WHO Quality immunization services: a planning guide (2022), EN+ES.
+    "who-quality-immunization-2022": (["en"], [2, 4]),
+    "who-quality-immunization-2022-es": (["es"], [2, 4]),
+    # Row 6: WHO Laboratory Biosafety Manual, 4th ed (2020), EN + ES — [NEW]
+    # title, admitted only after first-hand dc.rights + copyright-page CC.
+    "who-laboratory-biosafety-manual-4e": (["en"], [3]),
+    "who-laboratory-biosafety-manual-4e-es": (["es"], [3]),
+}
+
+# Entries whose probe found a byte-identical Wayback `id_` replay (verified by
+# full-byte fetch 2026-12-10, same sha256 as the official bitstream).
+TRANCHE2_WAYBACK_PINNED = {
+    "who-ipc-outbreak-toolkit": ["20251207234118"],
+    "who-wash-fit-2e": ["20251104054642"],
+    "who-laboratory-biosafety-manual-4e-es": ["20260925013604"],
+    # The PAHO curation pins two of its eight files.
+    "paho-es-admin": ["20261013013929", "20261012201351"],
+}
+
+TRANCHE2_IRIS_HOSTS = ("iris.who.int", "iris.paho.org", "web.archive.org")
+
+
+def _tranche2_sources():
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    return {source.name: source for source in sources}
+
+
+def test_tranche2_iris_sources_present_and_gated():
+    by_name = _tranche2_sources()
+    for name, (languages, tiers) in TRANCHE2_IRIS_SOURCES.items():
+        source = by_name[name]
+        assert source.payload == "pdf", name
+        assert source.fetch_method == "http", name
+        assert source.license == "cc-by-nc-sa-3.0-igo", name
+        assert source.languages == languages, name
+        assert source.tiers == tiers, name
+        assert source.redistributable is True, name
+        assert source.placeholder is False, name
+        assert source.content_type == "guideline", name
+        assert source.title, f"{name}: tranche-2 entries must carry a display title"
+
+
+def test_tranche2_ipc_toolkit_gap_closure():
+    # Tranche-1 ruling T2-R1: this title was in the tranche-1 spec table but
+    # never planned or shipped. Its presence here IS the recorded gap closure
+    # (spec row 1); the entry must name the 2021 framework-and-toolkit title.
+    by_name = _tranche2_sources()
+    source = by_name["who-ipc-outbreak-toolkit"]
+    assert source.languages == ["en"]
+    note = source.license_note or ""
+    assert "Framework and toolkit" in note
+    assert "2021" in note
+    # The ES edition (spec row 1's per-title ES check) resolved on
+    # iris.who.int and ships as its own entry.
+    assert by_name["who-ipc-outbreak-toolkit-es"].languages == ["es"]
+
+
+def test_tranche2_urls_are_live_probed_iris_bitstreams():
+    # Every URL is a bitstream UUID resolved live via the DSpace REST chain
+    # (or a timestamped Wayback id_ replay of one) — never an invented path.
+    by_name = _tranche2_sources()
+    for name in TRANCHE2_IRIS_SOURCES:
+        for url in by_name[name].urls:
+            assert url.startswith("https://"), f"{name}: {url} must be https"
+            host = url.split("/", 3)[2]
+            assert host in TRANCHE2_IRIS_HOSTS, f"{name}: unexpected host {host}"
+            if host == "web.archive.org":
+                replay = url.split("web.archive.org/web/", 1)[1].split("/", 1)[0]
+                assert "id_" in replay, (
+                    f"{name}: Wayback fallback must be a raw-bytes id_ replay"
+                )
+            else:
+                assert "/server/api/core/bitstreams/" in url, (
+                    f"{name}: {url} is not a resolved DSpace bitstream"
+                )
+                staged = url.split("#", 1)[1]
+                assert staged.endswith(".pdf"), (
+                    f"{name}: no .pdf staging name in {url}"
+                )
+
+
+def test_tranche2_license_notes_carry_verbatim_evidence():
+    # Every license_note records the verbatim CC BY-NC-SA 3.0 IGO evidence
+    # (dc.rights and/or copyright page), the live-probe date, and per-staged-
+    # file sha256 pins from the 2026-12-10 full-byte fetch.
+    by_name = _tranche2_sources()
+    for name in TRANCHE2_IRIS_SOURCES:
+        source = by_name[name]
+        note = source.license_note or ""
+        assert "CC BY-NC-SA 3.0 IGO" in note, name
+        assert "2026-12-10" in note, name
+        assert "URL verified live 2026-12-10" in note, (
+            f"{name}: license_note must record the live verification line"
+        )
+        pins = source.sha256 or {}
+        official = [
+            url
+            for url in source.urls
+            if url.split("/", 3)[2] != "web.archive.org"
+        ]
+        assert len(pins) == len(official), (
+            f"{name}: one sha256 pin per staged file ({len(official)} official "
+            f"URLs, {len(pins)} pins)"
+        )
+        for url in official:
+            staged = url.split("#", 1)[1]
+            assert len(pins[staged]) == 64, (
+                f"{name}: pin for {staged} must be a full 64-hex digest"
+            )
+
+
+def test_tranche2_wayback_pins_where_byte_identical():
+    # Spec: non-US-gov entries get a Wayback `id_` pin WHERE a byte-identical
+    # replay exists. Pinned entries carry the id_ URL as an ordered fallback
+    # candidate (same #name.pdf fragment as its official predecessor) and say
+    # "byte-identical" in the note; unpinned entries must document the absence
+    # so a silently missing pin fails here.
+    by_name = _tranche2_sources()
+    for name in TRANCHE2_IRIS_SOURCES:
+        source = by_name[name]
+        timestamps = TRANCHE2_WAYBACK_PINNED.get(name, [])
+        wayback_urls = [
+            url for url in source.urls if url.split("/", 3)[2] == "web.archive.org"
+        ]
+        assert len(wayback_urls) == len(timestamps), (
+            f"{name}: {len(timestamps)} byte-identical replay(s) expected, "
+            f"{len(wayback_urls)} pinned"
+        )
+        for url, ts in zip(wayback_urls, timestamps, strict=True):
+            assert f"web.archive.org/web/{ts}id_/" in url, (
+                f"{name}: unexpected Wayback timestamp in {url}"
+            )
+        note = source.license_note or ""
+        if timestamps:
+            assert "byte-identical" in note, (
+                f"{name}: pinned replay must be recorded as byte-identical"
+            )
+        else:
+            assert "no byte-identical Wayback replay exists" in note, (
+                f"{name}: unpinned entry must document the CDX probe result"
+            )
+
+
+def test_tranche2_lbm4_first_hand_license_evidence():
+    # Row 6 was [NEW]: admitted only because BOTH first-hand sources agree —
+    # the iris item's dc.rights metadata and the fetched PDF's copyright page.
+    by_name = _tranche2_sources()
+    source = by_name["who-laboratory-biosafety-manual-4e"]
+    note = source.license_note or ""
+    assert "dc.rights" in note
+    assert "copyright page" in note
+    assert "CC BY-NC-SA 3.0 IGO" in note
+    # The EN capture found in the Wayback Machine (20251106193410) is STALE —
+    # iris re-served the file after capture, and the replay is NOT byte-
+    # identical to the pinned official bytes, so no pin is carried and the
+    # note records why.
+    assert "not byte-identical" in note
+    es_note = by_name["who-laboratory-biosafety-manual-4e-es"].license_note or ""
+    assert "byte-identical" in es_note  # ES replay verified identical
+
+
+def test_tranche2_paho_es_admin_curation():
+    # Row 2 (B1): 6-10 hand-picked ES-native iris.paho.org titles across
+    # health-services management, immunization-program management, and
+    # epidemiological-surveillance field guides.
+    by_name = _tranche2_sources()
+    source = by_name["paho-es-admin"]
+    assert source.languages == ["es"]
+    official = [
+        url for url in source.urls if url.split("/", 3)[2] == "iris.paho.org"
+    ]
+    assert 6 <= len(official) <= 10, f"B1 curation size: {len(official)} titles"
+    note = source.license_note or ""
+    # Verbatim PAHO permissions evidence (spec license gate).
+    assert "PAHO's open access applies to: all publications published by PAHO" in note
+    # The per-title probe census (title -> bytes + license source) is recorded.
+    assert "dc.rights" in note
+    assert "copyright page" in note
+
+
+TRANCHE2_HSI_DROPPED = "who-hospital-safety-index"
+
+
+def test_tranche2_hospital_safety_index_drop_recorded():
+    # Row 4 DROPPED at probe (2026-12-10): the current HSI edition's two PDFs
+    # (guide for evaluators 2e + evaluation forms, WHO/PAHO 2015) both print
+    # "All rights reserved" and the iris item carries no dc.rights license —
+    # the per-title license gate failed, never assumed. The drop must be
+    # RECORDED in the manifest section header (tranche-1 OpenStax-ES precedent).
+    text = (REPO_ROOT / "manifest.yaml").read_text()
+    header = text.index("Content tranche 2, Task 1")
+    section = text[header:]
+    assert TRANCHE2_HSI_DROPPED in section, "drop record must name the entry"
+    assert "DROPPED" in section, "drop record must carry the DROPPED marker"
+    assert "All rights reserved" in section, "drop record must cite the evidence"
+    by_name = _tranche2_sources()
+    assert TRANCHE2_HSI_DROPPED not in by_name, (
+        "dropped entry must stay absent from the manifest sources"
+    )

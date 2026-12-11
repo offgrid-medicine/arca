@@ -2398,3 +2398,375 @@ sources:
       under static_resources/ with the standard 32-hex content-hash name
       prefixes). Download page checked live 2026-12-07 (HTTP 200):
       https://ocw.mit.edu/courses/hst-176-cellular-and-molecular-immunology-fall-2005/download/
+
+  # --- Content tranche 2, Task 1: iris/PAHO batch completion (spec rows 1-6) ---
+  # The tranche-1 gap closure + facility-resilience batch, probed live
+  # 2026-12-10 via the DSpace REST chain (pid/find -> item -> bundles ->
+  # bitstreams) on iris.who.int / iris.paho.org. Every URL below is a
+  # bitstream UUID resolved that day (never invented), full-byte fetched,
+  # sha256-pinned per staged file. Every title's license was verified
+  # PER-TITLE, both sources: the iris item's dc.rights metadata AND the
+  # fetched PDF's copyright page must carry CC BY-NC-SA 3.0 IGO.
+  # Wayback pins (non-US-gov standing rule): only where a byte-identical
+  # `id_` replay exists — each candidate was full-byte fetched 2026-12-10
+  # and its sha256 compared to the pinned official bytes. Captures that
+  # exist but are NOT byte-identical (iris re-served the file after capture)
+  # are documented in the entry note, never pinned.
+  # DROPPED at probe 2026-12-10 (license gate): who-hospital-safety-index —
+  # spec row 4. The current edition (Hospital safety index: guide for
+  # evaluators, 2nd ed, WHO/PAHO 2015, iris 10665/258966) and its companion
+  # evaluation-forms PDF BOTH print "All rights reserved. Publications are
+  # available on the WHO web site (www.who.int) and PAHO web site
+  # (www.paho.org)." on their copyright pages (checked on the fetched
+  # files), and the iris item carries NO dc.rights license metadata (its
+  # LICENSE bundle reads "Some rights reserved for titles under CC BY-NC-SA
+  # 3.0 IGO licence. OTHERWISE, ALL RIGHTS RESERVED."). No newer edition
+  # exists on iris (2015 2e is current). Row 4 is dropped with this record,
+  # not assumed, per the spec's per-title gate. ES edition check moot.
+  # Row-2 curation REJECTED candidates (all "Todos los derechos
+  # reservados" on the fetched copyright pages, no dc.rights — ARR,
+  # documented not forced): Hospitales en redes integradas de servicios de
+  # salud (2018, 10665.2/49098), Guía de campo sobre la inmunización
+  # materna y neonatal (2017, 10665.2/34149), Curso de gerencia PAI
+  # (2006, 10665.2/51772), MOPECE Módulos 4+5 (2017, 10665.2/55842/.55843),
+  # Detección temprana, evaluación y respuesta (2015, 10665.2/10115).
+  # Budget: 16 PDFs, 67,513,572 bytes total (rows 1-6 estimate was ~80 MB).
+
+  # Row 1 (gap closure per ruling T2-R1): the WHO/PAHO IPC-outbreak
+  # framework & toolkit the tranche-1 spec table named but that never
+  # shipped. EN = 2021 national-level edition; the ES edition check
+  # resolved on iris.who.int (the 2023-published Spanish translation of
+  # the same document) and ships as its own entry. ES disposition for all
+  # other rows recorded per entry below.
+  - name: who-ipc-outbreak-toolkit
+    content_type: guideline
+    title: "WHO Framework and Toolkit for Infection Prevention and Control in Outbreak Preparedness, Readiness and Response at the National Level (2021)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.who.int/server/api/core/bitstreams/1688ac8b-9559-48fc-aac9-7a3a4f20c8da/content#who-ipc-outbreak-toolkit-en.pdf"
+      - "https://web.archive.org/web/20251207234118id_/https://iris.who.int/server/api/core/bitstreams/1688ac8b-9559-48fc-aac9-7a3a4f20c8da/content#who-ipc-outbreak-toolkit-en.pdf"
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      who-ipc-outbreak-toolkit-en.pdf: 03277861988c1394f4ef52609571d1d8a9853f1039c7fcb3e4b03ad2d23bdd03
+    license_note: >-
+      Tranche-1 gap closure (ruling T2-R1): the IPC-outbreak framework &
+      toolkit was in the tranche-1 spec table but never shipped; this entry
+      records the closure. iris item 10665/345251 dc.rights: "CC BY-NC-SA
+      3.0 IGO"; PDF copyright page (checked 2026-12-10 on the fetched file):
+      "Some rights reserved. This work is available under the Creative
+      Commons Attribution-NonCommercial-ShareAlike 3.0 IGO licence (CC
+      BY-NC-SA 3.0 IGO; https://creativecommons.org/licenses/by-nc-sa/3.0/
+      igo)." WHO copyright policy:
+      https://www.who.int/about/policies/publishing/copyright. IGO
+      re-license condition: verbatim copies keep the CC BY-NC-SA 3.0 IGO
+      notice; any adapted or translated derivative re-licenses CC BY-NC-SA
+      (plain) with the WHO non-endorsement disclaimer. Title: Framework and
+      toolkit for infection prevention and control in outbreak
+      preparedness, readiness and response at the national level, Geneva:
+      WHO; 2021, ISBN 9789240032729. ES edition: ships as
+      who-ipc-outbreak-toolkit-es (resolved on iris.who.int 2026-12-10).
+      URL verified live 2026-12-10: HTTP 200, %PDF magic, 779557 bytes;
+      Wayback pin 20251207234118 id_ full-byte fetched and byte-identical
+      (same sha256).
+
+  - name: who-ipc-outbreak-toolkit-es
+    content_type: guideline
+    title: "OMS Marco y conjunto de herramientas para la prevención y el control de infecciones frente a los brotes, nivel nacional (edición en español)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.who.int/server/api/core/bitstreams/d74757a1-d307-4171-98fe-c34d5fcb318a/content#who-ipc-outbreak-toolkit-es.pdf"
+    languages: [es]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      who-ipc-outbreak-toolkit-es.pdf: 469b122cc45a780f1c729a609596d4c888bf40ab43fff37de0b0b0d888e9ef21
+    license_note: >-
+      Spanish edition of the 2021 IPC-outbreak framework & toolkit (ISBN
+      9789240118645; the Spanish translation iris published 2023). iris
+      item 10665/384371 dc.rights: "CC BY-NC-SA 3.0 IGO"; PDF copyright
+      page (checked 2026-12-10 on the fetched file): "Algunos derechos
+      reservados. Esta obra está disponible en virtud de la licencia 3.0
+      OIG Reconocimiento-NoComercial-CompartirIgual de Creative Commons
+      (CC BY-NC-SA 3.0 IGO;
+      https://creativecommons.org/licenses/by-nc-sa/3.0/igo)." WHO
+      copyright policy:
+      https://www.who.int/about/policies/publishing/copyright. IGO
+      re-license condition applies (verbatim copies keep the IGO notice;
+      derivatives re-license CC BY-NC-SA plain with the WHO
+      non-endorsement disclaimer). URL verified live 2026-12-10: HTTP 200,
+      %PDF magic, 2235083 bytes. Wayback: no byte-identical Wayback replay
+      exists (CDX query 2026-12-10: zero captures of this bitstream URL).
+
+  # Row 2 (B1): PAHO ES administration curation — 8 hand-picked ES-native
+  # titles from iris.paho.org across the three syllabus pillars (2
+  # health-services management / network governance, 3 immunization-program
+  # management, 3 epidemiological-surveillance field guides). Every title
+  # passed the per-title gate: dc.rights "Attribution-NonCommercial-
+  # ShareAlike 3.0 IGO" AND a fetched copyright page carrying CC BY-NC-SA
+  # 3.0 IGO. ES disposition: ES-native (zero MT). Rejected ARR candidates
+  # recorded in the section header.
+  - name: paho-es-admin
+    content_type: guideline
+    title: "OPS Gestión y Administración de Servicios de Salud (curaduría ES)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.paho.org/server/api/core/bitstreams/dde93e86-a6b1-4c68-9ad4-82c126a639f7/content#paho-redes-integradas-marco-2025.pdf"
+      - "https://iris.paho.org/server/api/core/bitstreams/5019a4de-7b5c-4fc9-9604-eb0cdb19c143/content#paho-evaluacion-sistemas-informacion-salud-2022.pdf"
+      - "https://iris.paho.org/server/api/core/bitstreams/62fc16da-7969-40fc-86cb-2f9d30285371/content#paho-estrategia-nacional-inmunizacion-2023.pdf"
+      - "https://iris.paho.org/server/api/core/bitstreams/8bf77670-bc84-4ba7-97f3-a996023f2a00/content#paho-plan-despliegue-vacunacion-covid19-2021.pdf"
+      - "https://web.archive.org/web/20261013013929id_/https://iris.paho.org/server/api/core/bitstreams/8bf77670-bc84-4ba7-97f3-a996023f2a00/content#paho-plan-despliegue-vacunacion-covid19-2021.pdf"
+      - "https://iris.paho.org/server/api/core/bitstreams/ffa4b0d0-ff09-4b61-a46d-1c89aaecbac3/content#paho-plan-accion-inmunizacion-2030-2025.pdf"
+      - "https://iris.paho.org/server/api/core/bitstreams/f62157b7-dfea-4ae2-8fff-2829762dc08e/content#paho-brotes-patogenos-establecimientos-2026.pdf"
+      - "https://iris.paho.org/server/api/core/bitstreams/d2aeb131-c449-4460-b064-c3eacc968647/content#paho-alerta-respuesta-temprana-dengue-2021.pdf"
+      - "https://web.archive.org/web/20261012201351id_/https://iris.paho.org/server/api/core/bitstreams/d2aeb131-c449-4460-b064-c3eacc968647/content#paho-alerta-respuesta-temprana-dengue-2021.pdf"
+      - "https://iris.paho.org/server/api/core/bitstreams/a73fa58c-e1ef-4c8b-9e90-0baa2c84fc63/content#paho-vigilancia-eventos-comunidad-2026.pdf"
+    languages: [es]
+    tiers: [2, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      paho-redes-integradas-marco-2025.pdf: 8b543f750b643d68e97bcbf4d8b478abec25d212dce0db791dfb2e7b8a0de22e
+      paho-evaluacion-sistemas-informacion-salud-2022.pdf: 2ee00d68645b8e29df3091ec7281fd660a8d901a642c706460ecf53badfeb4bf
+      paho-estrategia-nacional-inmunizacion-2023.pdf: f8aa01ecc97b9d79048b6973366b572a2414be6d1b6a6cf2bafd946b19737f5b
+      paho-plan-despliegue-vacunacion-covid19-2021.pdf: 4a412c7318f4e3554c7e45c39f3f84d585cfcef961be0f5c67fd9bf804fee3df
+      paho-plan-accion-inmunizacion-2030-2025.pdf: 31e77d5bdc93aea1c8c5173d6f7f16eafa5f3fe06e1624d9ceab2c3b6062e21e
+      paho-brotes-patogenos-establecimientos-2026.pdf: de465dbffe09a342cdccea942869c81748a488fbcff2f61cb80af48a9bb60d8a
+      paho-alerta-respuesta-temprana-dengue-2021.pdf: aa5cbebe32dae04c3ff5449ae12935f747d41eab9a7378e8e1ca3a21f98b48d2
+      paho-vigilancia-eventos-comunidad-2026.pdf: 3baa6b7ba1030bbea0fa519bf7f956f036e59aaaf4ce20707fd686b1fa990f02
+    license_note: >-
+      PAHO permissions page (paho.org/en/publications/permissions-and-licensing,
+      quoted in the tranche-2 spec, baseline verified 2026-12-07): "PAHO's
+      open access applies to: all publications published by PAHO CC BY-NC-SA
+      3.0 IGO" and "Permission from PAHO is not required for the use of PAHO
+      materials issued under the Creative Commons
+      Attribution-NonCommercial-ShareAlike 3.0 Intergovernmental Organization
+      (CC BY-NC-SA 3.0 IGO) license." Every title below was verified per-title
+      2026-12-10: the iris item's dc.rights reads "Attribution-
+      NonCommercial-ShareAlike 3.0 IGO" AND the fetched PDF's copyright page
+      carries "Algunos derechos reservados. Esta obra está disponible en
+      virtud de la licencia ... (CC BY-NC-SA 3.0 IGO)". IGO re-license
+      condition: verbatim copies keep the IGO notice; any adapted or
+      translated derivative re-licenses CC BY-NC-SA (plain, non-IGO) with
+      the OPS/PAHO non-endorsement disclaimer. Titles (iris.paho.org, all
+      verified live 2026-12-10 with %PDF magic; pillar in parentheses):
+      Actualización del marco conceptual y operacional para las redes
+      integradas de servicios de salud en las Américas (2025, 10665.2/69016,
+      1668453 B — health-services management); Evaluación funcional en
+      sistemas de información para la salud (2022, 10665.2/55941, 1532671 B
+      — management / information systems); Guía para elaborar una estrategia
+      nacional de inmunización (2023, 10665.2/58584, 351593 B — immunization
+      management); Guía para elaborar un plan nacional de despliegue y
+      vacunación para las vacunas contra la COVID-19 (2021, 10665.2/53345,
+      20157180 B — immunization management; Wayback pin 20261013013929 id_
+      full-byte fetched and byte-identical, same sha256); Plan de acción
+      regional sobre inmunización para las Américas 2030 (2025,
+      10665.2/67808, 5601173 B — immunization policy); Guía práctica para el
+      abordaje de brotes por patógenos transmisibles en establecimientos de
+      salud en las Américas (2026, 10665.2/72286, 1980008 B — outbreak
+      field guide); Sistema de alerta y respuesta temprana ante brotes de
+      dengue: guía operativa (2021, 10665.2/53961, 7852443 B — surveillance
+      field guide; Wayback pin 20261012201351 id_ full-byte fetched and
+      byte-identical, same sha256); Guía para la aplicación de la
+      vigilancia de eventos basada en la comunidad (2026, 10665.2/71960,
+      8859047 B — community event-based surveillance). The other six
+      bitstreams have no byte-identical Wayback replay (CDX query
+      2026-12-10: zero captures). URL verified live 2026-12-10: every
+      bitstream HTTP 200, %PDF magic, byte counts as listed. ES status:
+      ES-native, zero MT.
+
+  # Row 3: WHO WASH FIT 2e (2022). ES edition check resolved on
+  # iris.who.int (2023-published Spanish translation of the 2nd edition).
+  - name: who-wash-fit-2e
+    content_type: guideline
+    title: "WHO/UNICEF WASH FIT: A Practical Guide for Improving Quality of Care through Water, Sanitation and Hygiene in Health Care Facilities, 2nd ed (2022)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.who.int/server/api/core/bitstreams/e992081c-6d92-4511-b091-ce2059820ae7/content#who-wash-fit-2e-en.pdf"
+      - "https://web.archive.org/web/20251104054642id_/https://iris.who.int/server/api/core/bitstreams/e992081c-6d92-4511-b091-ce2059820ae7/content#who-wash-fit-2e-en.pdf"
+    languages: [en]
+    tiers: [2, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      who-wash-fit-2e-en.pdf: 44e27f6b4d9d2b308de02f26b936bc55e13546a805064c0a1f22f1f85b0ad1d4
+    license_note: >-
+      iris item 10665/353411 dc.rights: "CC BY-NC-SA 3.0 IGO"; PDF copyright
+      page (checked 2026-12-10 on the fetched file): "Some rights reserved.
+      This work is available under the Creative Commons
+      Attribution-NonCommercial-ShareAlike 3.0 IGO licence (CC BY-NC-SA 3.0
+      IGO; https://creativecommons.org/licenses/by-nc-sa/3.0/igo)." WHO
+      copyright policy:
+      https://www.who.int/about/policies/publishing/copyright. IGO re-license
+      condition applies (verbatim copies keep the IGO notice; derivatives
+      re-license CC BY-NC-SA plain with the WHO non-endorsement disclaimer).
+      Title: Water and sanitation for health facility improvement tool
+      (WASH FIT): a practical guide for improving quality of care through
+      water, sanitation and hygiene in health care facilities, 2nd ed,
+      Geneva: WHO/UNICEF; 2022, ISBN 9789240043237. ES edition: ships as
+      who-wash-fit-2e-es (resolved on iris.who.int 2026-12-10). URL verified
+      live 2026-12-10: HTTP 200, %PDF magic, 5810085 bytes; Wayback pin
+      20251104054642 id_ full-byte fetched and byte-identical (same sha256).
+
+  - name: who-wash-fit-2e-es
+    content_type: guideline
+    title: "OMS/UNICEF Instrumento de mejora del agua, el saneamiento y la higiene en los establecimientos de salud (WASH FIT), 2a ed (edición en español)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.who.int/server/api/core/bitstreams/6f6cdcf0-1c73-4206-963a-49ed4f0fd5d3/content#who-wash-fit-2e-es.pdf"
+    languages: [es]
+    tiers: [2, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      who-wash-fit-2e-es.pdf: 849b941459b4072a01ea1ccd10313b9765ec43e385efa0c3971dff5f19136bb8
+    license_note: >-
+      Spanish edition of WASH FIT 2e (ISBN 9789240068278; the Spanish
+      translation iris published 2023). iris item 10665/368026 dc.rights:
+      "CC BY-NC-SA 3.0 IGO"; PDF copyright page (checked 2026-12-10 on the
+      fetched file): "Algunos derechos reservados. Esta obra está disponible
+      en virtud de la licencia 3.0 OIG Reconocimiento-NoComercial-
+      CompartirIgual ... (CC BY-NC-SA 3.0 IGO)." WHO copyright policy:
+      https://www.who.int/about/policies/publishing/copyright. IGO re-license
+      condition applies. URL verified live 2026-12-10: HTTP 200, %PDF magic,
+      4563540 bytes. Wayback: no byte-identical Wayback replay exists (CDX
+      query 2026-12-10: zero captures of this bitstream URL).
+
+  # Row 5: WHO Quality immunization services: a planning guide (2022).
+  # ES edition check resolved on iris.who.int (2022 Spanish edition).
+  - name: who-quality-immunization-2022
+    content_type: guideline
+    title: "WHO/UNICEF Quality Immunization Services: A Planning Guide (2022)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.who.int/server/api/core/bitstreams/0737e09d-6a8b-4af6-90c9-b0b5c034b811/content#who-quality-immunization-2022-en.pdf"
+    languages: [en]
+    tiers: [2, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      who-quality-immunization-2022-en.pdf: 2b077ad09f564c2057fd70cdd6720e08a04077a26707d06de5c641b0d81ca08a
+    license_note: >-
+      iris item 10665/354403 dc.rights: "CC BY-NC-SA 3.0 IGO"; PDF copyright
+      page (checked 2026-12-10 on the fetched file): "Some rights reserved.
+      This work is available under the Creative Commons
+      Attribution-NonCommercial-ShareAlike ... (CC BY-NC-SA 3.0 IGO)." WHO
+      copyright policy:
+      https://www.who.int/about/policies/publishing/copyright. IGO re-license
+      condition applies (verbatim copies keep the IGO notice; derivatives
+      re-license CC BY-NC-SA plain with the WHO non-endorsement disclaimer).
+      Title: Quality immunization services: a planning guide, Geneva:
+      WHO/UNICEF; 2022, ISBN 9789240048775. ES edition: ships as
+      who-quality-immunization-2022-es (resolved on iris.who.int
+      2026-12-10). URL verified live 2026-12-10: HTTP 200, %PDF magic,
+      486484 bytes. Wayback: no byte-identical Wayback replay exists (CDX
+      query 2026-12-10: zero captures of this bitstream URL).
+
+  - name: who-quality-immunization-2022-es
+    content_type: guideline
+    title: "OMS/UNICEF Servicios de vacunación de calidad: guía de planificación (edición en español, 2022)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.who.int/server/api/core/bitstreams/f037532b-71fe-4aa0-9eb8-1a50b0b2c451/content#who-quality-immunization-2022-es.pdf"
+    languages: [es]
+    tiers: [2, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      who-quality-immunization-2022-es.pdf: 89c03f2800c7d2447607872a213d7a0f81b7d0a1d72f253734fea8a912bf42a8
+    license_note: >-
+      Spanish edition of the 2022 planning guide (ISBN 9789240062283). iris
+      item 10665/365327 dc.rights: "CC BY-NC-SA 3.0 IGO"; PDF copyright page
+      (checked 2026-12-10 on the fetched file): "Algunos derechos
+      reservados. Esta obra está disponible en virtud de la licencia 3.0 OIG
+      Reconocimiento-NoComercial-CompartirIgual de Creative Commons (CC
+      BY-NC-SA 3.0 IGO;
+      https://creativecommons.org/licenses/by-nc-sa/3.0/igo)." WHO copyright
+      policy: https://www.who.int/about/policies/publishing/copyright. IGO
+      re-license condition applies. URL verified live 2026-12-10: HTTP 200,
+      %PDF magic, 633544 bytes. Wayback: no byte-identical Wayback replay
+      exists (CDX query 2026-12-10: zero captures of this bitstream URL).
+
+  # Row 6 [NEW]: WHO Laboratory Biosafety Manual, 4th ed (2020) — the
+  # lab-methods companion to BMBL 6e. NOT in the research survey, so
+  # admitted ONLY after first-hand per-title verification (ruling T2-R6,
+  # tranche-1 OpenStax-ES-disproof lesson): both the iris item's dc.rights
+  # AND the fetched PDF's copyright page confirm CC BY-NC-SA 3.0 IGO. ES
+  # edition check resolved on iris.who.int (2023 Spanish translation).
+  - name: who-laboratory-biosafety-manual-4e
+    content_type: guideline
+    title: "WHO Laboratory Biosafety Manual, 4th Edition (2020)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.who.int/server/api/core/bitstreams/41034b03-94b4-4fd6-9c6b-7662117127ac/content#who-laboratory-biosafety-manual-4e-en.pdf"
+    languages: [en]
+    tiers: [3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      who-laboratory-biosafety-manual-4e-en.pdf: dc0dfd4e65a0dc87410aa73280fe12bfe412df3affd97bd27dc8a4e733379fba
+    license_note: >-
+      [NEW source, first-hand license verification 2026-12-10, ruling
+      T2-R6]: iris item 10665/337956 dc.rights: "CC BY-NC-SA 3.0 IGO"; PDF
+      copyright page (checked 2026-12-10 on the fetched file): "Some rights
+      reserved. This work is available under the Creative Commons
+      Attribution-NonCommercial-ShareAlike 3.0 IGO licence (CC BY-NC-SA 3.0
+      IGO; https://creativecommons.org/licenses/by-nc-sa/3.0/igo)." — both
+      sources agree, admitted. WHO copyright policy:
+      https://www.who.int/about/policies/publishing/copyright. IGO re-license
+      condition applies (verbatim copies keep the IGO notice; derivatives
+      re-license CC BY-NC-SA plain with the WHO non-endorsement disclaimer).
+      Title: Laboratory biosafety manual, 4th ed, Geneva: WHO; 2020, ISBN
+      9789240011311. ES edition: ships as who-laboratory-biosafety-manual-
+      4e-es (resolved on iris.who.int 2026-12-10). URL verified live
+      2026-12-10: HTTP 200, %PDF magic, 3142655 bytes. Wayback: a capture
+      exists (20251106193410) but is not byte-identical — iris re-served
+      the file after capture (full-byte fetch of the id_ replay 2026-12-10
+      hashes differently from the pinned official bytes) — so no pin is
+      carried per the byte-identical rule: no byte-identical Wayback replay
+      exists for the current pinned bytes (CDX re-query 2026-12-10).
+
+  - name: who-laboratory-biosafety-manual-4e-es
+    content_type: guideline
+    title: "OMS Manual de bioseguridad en el laboratorio, 4a edición (edición en español)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.who.int/server/api/core/bitstreams/b4c43021-920b-4f90-8d30-11c746028d1a/content#who-laboratory-biosafety-manual-4e-es.pdf"
+      - "https://web.archive.org/web/20260925013604id_/https://iris.who.int/server/api/core/bitstreams/b4c43021-920b-4f90-8d30-11c746028d1a/content#who-laboratory-biosafety-manual-4e-es.pdf"
+    languages: [es]
+    tiers: [3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      who-laboratory-biosafety-manual-4e-es.pdf: 811f07d3ff83d83987f856973242da04065233615087230e9034396d19020520
+    license_note: >-
+      Spanish edition of LBM 4e (ISBN 9789240059306; the Spanish translation
+      iris published 2023). iris item 10665/365600 dc.rights: "CC BY-NC-SA
+      3.0 IGO"; PDF copyright page (checked 2026-12-10 on the fetched file):
+      "Algunos derechos reservados. Esta obra está disponible en virtud de
+      la licencia 3.0 OIG ... (CC BY-NC-SA 3.0 IGO)." WHO copyright policy:
+      https://www.who.int/about/policies/publishing/copyright. IGO re-license
+      condition applies. URL verified live 2026-12-10: HTTP 200, %PDF magic,
+      1853156 bytes; Wayback pin 20260925013604 id_ full-byte fetched and
+      byte-identical (same sha256).

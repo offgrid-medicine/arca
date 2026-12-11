@@ -78,4 +78,63 @@ Q5 ES MT-with-label textbooks — still an owner decision, unaffected by this wa
 
 ## Execution log
 
-(not started — controller reviews spec + plan first)
+### Task 1 — iris/PAHO batch completion (spec rows 1-6) — 2026-12-10 — DONE
+
+Live probe 2026-12-10 via the DSpace REST chain (pid/find → item → bundles →
+bitstreams) on iris.who.int / iris.paho.org; every URL a bitstream UUID
+resolved that day, full-byte fetched, sha256-pinned. Per-title gate: iris
+dc.rights AND fetched-PDF copyright page must both carry CC BY-NC-SA 3.0 IGO.
+
+ADMITTED (16 PDFs, 67,513,572 B total; rows 1–6 estimate was ~80 MB — inside):
+
+- Row 1 (gap closure, T2-R1): who-ipc-outbreak-toolkit EN (2021 national
+  level, 10665/345251, 779,557 B) + -es (iris 10665/384371 ES translation,
+  2,235,083 B). Both dc.rights + copyright page CC. Wayback pin EN only
+  (20251207234118, byte-identical).
+- Row 2 (B1 curation, 8 ES-native titles, grouped paho-es-admin):
+  redes-integradas-marco-2025 (10665.2/69016, 1,668,453 B — health-services
+  mgmt); evaluacion-sistemas-informacion-salud-2022 (10665.2/55941,
+  1,532,671 B — mgmt/info systems); estrategia-nacional-inmunizacion-2023
+  (10665.2/58584, 351,593 B); plan-despliegue-vacunacion-covid19-2021
+  (10665.2/53345, 20,157,180 B; Wayback 20261013013929 byte-identical);
+  plan-accion-inmunizacion-2030-2025 (10665.2/67808, 5,601,173 B);
+  brotes-patogenos-establecimientos-2026 (10665.2/72286, 1,980,008 B);
+  alerta-respuesta-temprana-dengue-2021 (10665.2/53961, 7,852,443 B; Wayback
+  20261012201351 byte-identical); vigilancia-eventos-comunidad-2026
+  (10665.2/71960, 8,859,047 B). All dc.rights + copyright page CC.
+- Row 3: who-wash-fit-2e EN (2e 2022, 10665/353411, 5,810,085 B; Wayback
+  20251104054642 byte-identical) + -es (10665/368026, 4,563,540 B).
+- Row 5: who-quality-immunization-2022 EN (10665/354403, 486,484 B) + -es
+  (10665/365327, 633,544 B).
+- Row 6 [NEW, T2-R6 first-hand gate PASSED]: who-laboratory-biosafety-
+  manual-4e EN (10665/337956, 3,142,655 B; dc.rights "CC BY-NC-SA 3.0 IGO" +
+  copyright page CC — both agree) + -es (10665/365600, 1,853,156 B; Wayback
+  20260925013604 byte-identical). NOTE: the EN Wayback capture that exists
+  (20251106193410) is NOT byte-identical — iris re-served the PDF after
+  capture — so it is documented, not pinned.
+
+DROPPED / REJECTED at probe (never assumed):
+
+- Row 4 who-hospital-safety-index — DROPPED. Current edition (guide for
+  evaluators 2e + evaluation forms, WHO/PAHO 2015, iris 10665/258966): both
+  PDFs print "All rights reserved…" on their copyright pages; item has no
+  dc.rights (LICENSE bundle: "Some rights reserved for titles under CC
+  BY-NC-SA 3.0 IGO licence. OTHERWISE, ALL RIGHTS RESERVED."); no newer
+  edition on iris. ES check moot. Recorded in the manifest section header
+  (tranche-1 OpenStax-ES precedent) + asserted by test.
+- Row-2 ARR candidates (fetched copyright pages all "Todos los derechos
+  reservados", no dc.rights): Hospitales en redes integradas (2018),
+  Inmunización materna y neonatal field guide (2017), Curso de gerencia PAI
+  (2006), MOPECE Módulos 4+5 (2017 — ideal surveillance texts but ARR),
+  Detección temprana y respuesta (2015). Documented in the section header.
+
+ES disposition: all four per-title ES checks RESOLVED on iris.who.int (2023
+Spanish translations of IPC toolkit / WASH FIT 2e / LBM4; 2022 for the
+immunization guide) — zero EN-only rows among admitted titles; zero MT.
+
+Verification: 8 new tests in tests/test_manifest.py (presence/gating, probe
+provenance, verbatim evidence + pins, Wayback-pin-or-documented-absence per
+entry, IPC gap closure, LBM4 first-hand + stale-capture record, PAHO curation
+size/quotes, HSI drop record). Suite: 1048 passed; 3 failures pre-exist on
+base a31547f (test_identity_install pinned-debs, 2 pipeline zims-json tests)
+— unrelated to this task, reported not fixed. Ruff (scoped src tests) clean.
