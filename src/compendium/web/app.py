@@ -37,6 +37,7 @@ page lives at ``tests/fixtures/web/kiwix_search_paracetamol.html``.
 """
 
 import json
+import os
 import re
 import sqlite3
 from contextlib import closing
@@ -57,6 +58,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup, escape
 
+from compendium import reader as reader_mod
 from compendium.curriculum import (
     Curriculum,
     load_curriculum,
@@ -477,6 +479,31 @@ STRINGS: dict[str, dict[str, str]] = {
         "en": "Playback arrives with a future update",
         "es": "La reproducción llegará en una actualización futura",
     },
+    # Reader chrome (reader wave Task 4): the embedded PDF/EPUB viewer has
+    # its own topbar/sidebar chrome (no kiwix-injected bar on reader pages).
+    "reader_back": {"en": "Back to the book", "es": "Volver al libro"},
+    "reader_sidebar_toggle": {"en": "Contents", "es": "Contenido"},
+    "reader_sidebar_close": {"en": "Close contents", "es": "Cerrar contenido"},
+    "reader_download": {"en": "Download", "es": "Descargar"},
+    "reader_theme_toggle": {"en": "Theme", "es": "Tema"},
+    "reader_theme_light": {"en": "Light", "es": "Claro"},
+    "reader_theme_dark": {"en": "Dark", "es": "Oscuro"},
+    "reader_theme_system": {"en": "System", "es": "Sistema"},
+    "reader_zoom_in": {"en": "Zoom in", "es": "Acercar"},
+    "reader_zoom_out": {"en": "Zoom out", "es": "Alejar"},
+    "reader_prev": {"en": "Previous page", "es": "Página anterior"},
+    "reader_next": {"en": "Next page", "es": "Página siguiente"},
+    "reader_loading": {"en": "Loading document…", "es": "Cargando documento…"},
+    "reader_load_error": {
+        "en": "The document could not be loaded.",
+        "es": "No se pudo cargar el documento.",
+    },
+    "reader_js_required": {
+        "en": "The embedded reader needs JavaScript — use the download "
+        "link instead.",
+        "es": "El lector integrado necesita JavaScript; use el enlace de "
+        "descarga.",
+    },
 }
 
 
@@ -888,6 +915,11 @@ def create_app(
     # /content/ URLs. kiwix_transport exists so tests can stub the
     # upstream with httpx.MockTransport (no network in tests).
     kiwix_base_url = kiwix_base_url.rstrip("/")
+    # Bundle-index nav cache (reader wave): app-owned so entries never
+    # cross upstreams/transports (tests stub kiwix per app). Content is
+    # immutable per boot, so entries live for the process lifetime; the
+    # reader module decides what gets cached (failures are not).
+    reader_nav_cache: dict = {}
     # university_url enables the University destination (Kolibri). It is
     # the server-side upstream the appliance runs (loopback); Kolibri
     # itself binds the appliance LAN (Task 5 spike's port fallback), so
@@ -922,6 +954,17 @@ def create_app(
         "<style>\n"
         + (package_dir / "static" / "tokens.css").read_text()
         + (package_dir / "static" / "content.css").read_text()
+        + "</style>"
+    )
+    # Reader shell styles (reader wave Task 4): same single-inline-block
+    # pattern as the reading-page payload — tokens.css + reader.css
+    # concatenated once at startup. The reader page is hub-served, but
+    # inlining keeps one pattern for "styles that belong to one page
+    # surface" and costs nothing extra on a LAN appliance.
+    reader_styles = (
+        "<style>\n"
+        + (package_dir / "static" / "tokens.css").read_text()
+        + (package_dir / "static" / "reader.css").read_text()
         + "</style>"
     )
     # Snippets (formulary FTS and kiwix) are raw text + <b> markers; the
@@ -1329,11 +1372,15 @@ def create_app(
             + injected_styles
         )
 
-    @app.get("/content/{path:path}")
+    @app.api_route("/content/{path:path}", methods=["GET", "HEAD"])
     async def kiwix_content(request: Request, path: str):
         """Reverse proxy to the localhost-bound kiwix-serve.
 
-        text/html responses get the hub top bar injected after <body>
+        Browser-like GETs for .pdf/.epub documents are intercepted first
+        and get the reader shell instead (the reader loads the document
+        from the same URL with ?raw=1, which falls through to this
+        passthrough). For everything else: text/html responses get the hub
+        top bar injected after <body>
         (buffered up to MAX_INJECT_BYTES; larger pages stream untouched);
         everything else streams through with the upstream content-type.
         Upstream errors pass through with their status; an unreachable
@@ -1343,12 +1390,57 @@ def create_app(
         """
         lang = _clamp_lang(request.query_params.get("lang", "en"))
         # Starlette hands us the percent-DECODED path. Reject dot-segments
-        # outright (httpx would normalize them, letting /content/../search
-        # escape to kiwix's root — never a legitimate article path), then
-        # re-quote per segment so '?'/'#'/spaces/unicode in article titles
-        # reach kiwix as data, not as URL delimiters.
+        # outright BEFORE anything else (final review fix): they are never
+        # a legitimate article path, and letting the reader interception
+        # run first would fetch the "book" index for a normalized-away
+        # path, silently dropping the nav prefix filter (httpx normalizes
+        # /content/../ to kiwix's root).
         if any(segment in (".", "..") for segment in path.split("/")):
             return Response(status_code=404)
+        # Reader interception (reader wave): browser-like GETs for PDF/EPUB
+        # documents get the embedded reader shell; everything else —
+        # ?raw=1, HEAD, XHR/fetch — falls through to the untouched
+        # passthrough below.
+        if reader_mod.wants_reader(
+            path,
+            request.query_params,
+            request.method,
+            request.headers.get("accept", ""),
+        ):
+            # Bundle nav: the book's index page from the same kiwix
+            # upstream (cached per book). Any failure degrades to an
+            # empty nav — the shell always renders.
+            nav = await reader_mod.load_book_nav(
+                path,
+                request.url.path,
+                base_url=kiwix_base_url,
+                transport=kiwix_transport,
+                cache=reader_nav_cache,
+            )
+            context = reader_mod.build_reader_context(
+                request.url.path, request.url.query, os.environ, nav=nav
+            )
+            context.update(
+                {
+                    "request": request,
+                    "lang": lang,
+                    "t": lambda key: STRINGS[key][lang],
+                    "toggle_url": topbar_toggle_url(request, lang),
+                    "reader_styles": reader_styles,
+                    # Back link: the referring bundle page when the Referer
+                    # is a same-origin page inside this book, else the
+                    # bundle root (kiwix redirects it to the book page).
+                    "back_url": reader_mod.referer_back_url(
+                        request.headers.get("referer", ""),
+                        path,
+                        f"{request.url.scheme}://{request.url.netloc}",
+                    )
+                    or reader_mod.bundle_url(path),
+                }
+            )
+            return templates.TemplateResponse(request, "reader.html", context)
+        # Re-quote per segment so '?'/'#'/spaces/unicode in article titles
+        # reach kiwix as data, not as URL delimiters.
         upstream_path = "/content/" + quote(path, safe="/")
         client = httpx.AsyncClient(
             base_url=kiwix_base_url,
@@ -1388,6 +1480,12 @@ def create_app(
         async def close_upstream() -> None:
             await upstream.aclose()
             await client.aclose()
+
+        # HEAD (never intercepted — wants_reader passes it through) gets the
+        # upstream GET's status and headers with no body.
+        if request.method == "HEAD":
+            await close_upstream()
+            return Response(status_code=upstream.status_code, headers=headers)
 
         media_type = upstream.headers.get("content-type", "")
         if media_type.split(";")[0].strip().lower() == "text/html":

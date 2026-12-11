@@ -56,3 +56,16 @@ reads AGENTS.md first; user asks that outlive a wave land here.
 - Future complementary projects (parked by user): offline LMS beyond
   Kolibri (done via university pack), EMR/HMR with FHIR between sites,
   ERP, transcription, comms (Meshtastic/SDR), telephony/email.
+
+## 2026-12-10 — Reader: embedded PDF.js/EPUB viewer with bundle navigation
+
+Clicking a document inside a content bundle must open an embedded reader,
+not a raw file download: PDF via PDF.js, EPUB via epub.js, both with
+dark-mode theming and the bundle's own file navigation available beside
+the document (sidebar or overlay toggle). Example in the wild:
+`/content/<bundle>/<path>/index.html` linking chapter PDFs. Server-side
+configurability (default theme, sidebar state) plus per-user override
+(localStorage). Assumption recorded (auto mode, no check-in): raw download
+stays reachable from the reader chrome; non-PDF/EPUP requests pass through
+untouched; vendor assets are fetched once at build time with sha256 pins
+(license gate: pdf.js Apache-2.0, epub.js BSD — vet lines required).

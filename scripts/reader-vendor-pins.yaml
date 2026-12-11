@@ -1,0 +1,47 @@
+# Reader wave (Task 1): pinned viewer vendor assets.
+# Dev-time only: scripts/fetch-reader-vendor.sh downloads each package
+# tarball (`url`, pinned `version`) once, extracts `member`, verifies the
+# per-file `sha256`, and writes `dest` under
+# src/compendium/web/static/vendor/. Runtime never fetches; the wheel/pin
+# test (tests/test_reader_vendor.py) asserts these files exist in-tree.
+pdfjs-dist:
+  version: "6.5.438"
+  url: https://registry.npmjs.org/pdfjs-dist/-/pdfjs-dist-6.5.438.tgz
+  license: Apache-2.0
+  files:
+    - member: package/legacy/build/pdf.min.mjs
+      dest: pdfjs/pdf.min.mjs
+      sha256: 522ad2c83bc8a0010e7f0cc60d0892b77c8d2bf2c9702dc12288311d94270f42
+    - member: package/legacy/build/pdf.worker.min.mjs
+      dest: pdfjs/pdf.worker.min.mjs
+      sha256: b4c8353ded0d88d2e2009574a29eb4e0c3ff7e942ecdf51ef5f71566a9667f31
+    - member: package/web/pdf_viewer.css
+      dest: pdfjs/pdf_viewer.css
+      sha256: d341eac2069f7f3c1f68d1edc297b665fd8a0e2a593e145b85200729823df2a2
+    - member: package/LICENSE
+      dest: pdfjs/LICENSE
+      sha256: 0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594
+epubjs:
+  version: "0.3.93"
+  url: https://registry.npmjs.org/epubjs/-/epubjs-0.3.93.tgz
+  license: BSD-2-Clause
+  files:
+    - member: package/dist/epub.min.js
+      dest: epubjs/epub.min.js
+      sha256: 06eae15745107b4aa508c95538275251f69bfb9f1175621fc458d9f42ed082d4
+    - member: package/license
+      dest: epubjs/LICENSE
+      sha256: 8663e726f4194e1a34913b223c2e4745ed06f3ec645a66a41ab70b735070b692
+jszip:
+  version: "3.10.1"
+  url: https://registry.npmjs.org/jszip/-/jszip-3.10.1.tgz
+  license: MIT
+  files:
+    # epub.js 0.3.93 takes JSZip as an EXTERNAL UMD dependency (its dist
+    # build calls window.JSZip at load time); without it ePub is undefined.
+    - member: package/dist/jszip.min.js
+      dest: jszip/jszip.min.js
+      sha256: acc7e41455a80765b5fd9c7ee1b8078a6d160bbbca455aeae854de65c947d59e
+    - member: package/LICENSE.markdown
+      dest: jszip/LICENSE
+      sha256: 566c953c6090b1218ca6217dd7359d45dde46581968586dc607d59a78af6a9c4
