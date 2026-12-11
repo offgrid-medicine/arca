@@ -345,6 +345,12 @@ def test_reader_js_epub_rendition_wiring():
     assert "arca.reader.epub-loc.v1" in source
     assert 'rendition.themes.register("light"' in source
     assert 'rendition.themes.register("dark"' in source
+    # epub.js 0.3.93's registerRules serializer only supports the
+    # [selector, [[prop, value, important], ...]] array form (the
+    # {selector: [[prop, value, important]]} object form serializes to
+    # empty rules — Task 6 live-smoke finding). Pin the working form and
+    # the night-reading colors.
+    assert '["body", [["background", "#141519", true], ["color", "#e6e8eb", true]]]' in source
     assert 'rendition.themes.select(' in source
     assert 'rendition.on("relocated"' in source
     assert 'spread: "auto"' in source

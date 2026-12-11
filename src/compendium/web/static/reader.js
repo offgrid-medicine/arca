@@ -349,12 +349,14 @@
         rendition.themes.register("light", {
           body: { background: "#ffffff", color: "#1a1c20" },
         });
-        rendition.themes.register("dark", {
-          body: [
-            ["background", "#141519", true],
-            ["color", "#e6e8eb", true],
-          ],
-        });
+        rendition.themes.register("dark", [
+          // epub.js 0.3.93 rule form: [selector, [[prop, value, important]]].
+          // The {selector: [[prop, value, important]]} object form is NOT
+          // supported by its registerRules serializer (live-smoke finding:
+          // it emits empty `body {}` rules) — !important keeps publisher
+          // styles from overriding night-reading colors.
+          ["body", [["background", "#141519", true], ["color", "#e6e8eb", true]]],
+        ]);
         syncTheme();
         rendition.on("relocated", function (location) {
           var cfi = location && location.start && location.start.cfi;
