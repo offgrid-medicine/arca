@@ -46,7 +46,12 @@ runs the whole content build in stage order:
     (every ``payload: video`` source's lecture-video collection is staged
     under ``media/<course-slug>/`` with per-file pins and a 20 GB budget —
     NO ZIM is built and zims.json is untouched: store now, serve later,
-    ruling W2-R11) -> formulary db
+    ruling W2-R11) -> sphere stage (tranche 2, Task 6: the manifest's
+    ``payload: sphere-resource`` sources are per-item licensed harvests —
+    every item page classifies BEFORE its file stages, and admitted
+    items build the on-demand ``humanitarian-standards`` pack under
+    ``data/humanitarian-standards/`` — outside the core bundle and
+    zims.json by design, spec row 15) -> formulary db
     build -> bundle manifest printout with per-file sha256 + provenance
     and a 64 GB budget check.
 
@@ -2009,6 +2014,94 @@ def _build_borden_source_zims(
     return records
 
 
+def _stage_sphere(
+    sources,
+    *,
+    staging_root: Path,
+    content_dir: Path,
+    skip_fetch: bool,
+    skip_zim: bool,
+    transport=None,
+) -> list[dict]:
+    """Sphere resources harvest (tranche 2, Task 6, spec row 15): pack only.
+
+    Every non-placeholder ``payload: sphere-resource`` source is a
+    per-item licensed harvest (see :mod:`compendium.sphere`): each
+    manifest-listed item page is fetched through the cache (official URL
+    first, Wayback ``id_`` pin second), CLASSIFIED before its file is
+    staged (CC BY 4.0 per the site's grant admits; third-party CC
+    BY-NC-ND defaults drop; ambiguous never admits), and admitted items
+    stage into the on-demand pack payload directory
+    ``content_dir / "humanitarian-standards"`` (the data/<pack>/
+    convention provisioning's generic pack hook pushes). The harvest is
+    capped at ~20 items / ~150 MB (spec B4; clean cutoff, loud overrun).
+
+    The pack is OUTSIDE the core bundle by design (spec: it never enters
+    the core ZIM set or zims.json): its files are not bundle-manifest
+    artifacts and do not count against the 64 GB budget. One record per
+    source is returned for the log + source-versions only.
+    """
+    from compendium.sphere import PACK_NAME, harvest_items
+
+    records = []
+    for source in sources:
+        if source.payload != "sphere-resource":
+            continue
+        if source.placeholder:
+            _log(
+                "sphere",
+                f"{source.name}: skipped (placeholder — license pending, ruling R7)",
+            )
+            continue
+        if skip_zim:
+            _log("sphere", f"{source.name}: pack build skipped (--skip-zim)")
+            continue
+        pack_dir = Path(content_dir) / PACK_NAME
+        result = harvest_items(
+            source,
+            pack_dir=pack_dir,
+            pages_dir=Path(staging_root) / source.name / "pages",
+            transport=transport,
+            skip_fetch=skip_fetch,
+        )
+        for outcome in result.outcomes:
+            _log(
+                "sphere",
+                f"{source.name}: {outcome.slug}: {outcome.verdict} — "
+                f"{outcome.reason}",
+            )
+        for staged in result.staged:
+            provenance = "cached" if staged.from_cache else staged.served_url
+            _log(
+                "sphere",
+                f"{source.name}: {staged.path.name} sha256:{staged.sha256} "
+                f"provenance:{provenance} ({_human(staged.bytes)})",
+            )
+        _log(
+            "sphere",
+            f"{source.name}: pack '{PACK_NAME}' — {len(result.admitted())} "
+            f"admitted, {len(result.dropped())} dropped, "
+            f"{_human(result.bytes)} -> {pack_dir} (on-demand pack; outside "
+            "the core bundle and zims.json)",
+        )
+        records.append(
+            {
+                "source": source.name,
+                "slug": PACK_NAME,
+                "status": "staged",
+                "files": result.staged,
+                "bytes": result.bytes,
+                "detail": (
+                    f"on-demand pack '{PACK_NAME}': {len(result.admitted())} "
+                    f"admitted / {len(result.dropped())} dropped "
+                    f"(per-item license filter; pack index at "
+                    f"{pack_dir / 'index.json'})"
+                ),
+            }
+        )
+    return records
+
+
 def _sha256_file(path: Path) -> str:
     hasher = hashlib.sha256()
     with open(path, "rb") as f:
@@ -2426,6 +2519,22 @@ def run_pipeline(args) -> int:
     media_records.extend(khan_media_records)
     media_records.extend(khan_es_media_records)
 
+    # --- sphere (tranche 2, Task 6: per-item licensed harvest -> pack) ---
+    # On-demand pack ONLY: the staged files never enter the bundle
+    # manifest or the 64 GB core budget (spec row 15: outside core
+    # zims.json by design).
+    sphere_records = _stage(
+        "sphere",
+        lambda: _stage_sphere(
+            sources,
+            staging_root=content_dir / "staging",
+            content_dir=content_dir,
+            skip_fetch=args.skip_fetch,
+            skip_zim=args.skip_zim,
+            transport=transport,
+        ),
+    )
+
     # --- db-build ---
     today = datetime.now(UTC).date().isoformat()
     source_versions = {
@@ -2448,6 +2557,10 @@ def run_pipeline(args) -> int:
             )
         else:
             source_versions[record["source"]] = record["detail"]
+    for record in sphere_records:
+        # The pack is outside the core budget; its record contributes
+        # visibility (source versions) only, never bundle artifacts.
+        source_versions[record["source"]] = record["detail"]
     for artifact in university_artifacts:
         if "sha256" in artifact:
             source_versions[artifact["path"].stem] = (

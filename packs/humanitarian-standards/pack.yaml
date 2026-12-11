@@ -1,0 +1,27 @@
+name: humanitarian-standards
+class: content
+version: 1
+# Reference pack, no services of its own: the payload is the staged file
+# tree (data/humanitarian-standards/, emitted by the pipeline's sphere
+# stage) plus its self-describing index.json. Serving is the hub/reader
+# route's fast-follow, same posture as other staged reference content.
+services: []
+ports: {}
+hardware_floor:
+  ram_gb: 0
+  storage_gb: 1
+state: []
+depends: [hub]
+# On-demand by design (spec row 15): the pack never enters the core bundle
+# or zims.json; a "bare" appliance carries no content, so the pack must
+# not demand content at first boot.
+requires_content_at_first_boot: false
+# Sphere resources subset (CC BY 4.0 per-item licensed; the per-item
+# admission census lives in the payload's index.json and the manifest
+# entry's license_note). Provenance: spherestandards.org resources pages,
+# probed 2026-12-11 (official URL first + timestamp-pinned Wayback id_
+# replay second; see manifest.yaml, Task-6 section header).
+content:
+  pack: humanitarian-standards
+  payload_dir: data/humanitarian-standards
+  index: data/humanitarian-standards/index.json

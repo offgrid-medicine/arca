@@ -3189,3 +3189,227 @@ def test_libretexts_lane_fetches_pages_and_export_with_mock_transport(
     (input_result,) = record["inputs"]
     assert input_result.sha256 == LIBRETEXTS_EXPORT_SHA256
     assert not input_result.from_cache
+
+
+# --- Content tranche 2, Task 6: Sphere resources on-demand pack -------------
+
+SPHERE_RESOURCES_URL = "https://spherestandards.org/resources"
+
+SPHERE_SOURCE_YAML = """
+
+  - name: sphere-resources
+    title: "Sphere resources: humanitarian minimum standards (CC BY 4.0 subset)"
+    payload: sphere-resource
+    content_type: guideline
+    license: cc-by-4.0
+    urls:
+      - "https://spherestandards.org/resources/sphere-for-assessments/#sphere-for-assessments.html"
+      - "https://web.archive.org/web/20261022083707id_/https://spherestandards.org/resources/sphere-for-assessments/#sphere-for-assessments.html"
+      - "https://sphere-standards-media.s3.eu-central-1.amazonaws.com/app/uploads/2018/10/20165903/sphere-for-assessments.pdf#sphere-for-assessments.pdf"
+      - "https://web.archive.org/web/20261117225024id_/https://sphere-standards-media.s3.eu-central-1.amazonaws.com/app/uploads/2018/10/20165903/sphere-for-assessments.pdf#sphere-for-assessments.pdf"
+      - "https://spherestandards.org/resources/inee-english/#inee-english.html"
+      - "https://web.archive.org/web/20241009221051id_/https://spherestandards.org/resources/inee-english/#inee-english.html"
+      - "https://spherestandards.org/wp-content/uploads/INEE-Minimum-Standards-2024-v2.2_EN.pdf#inee-english.pdf"
+      - "https://web.archive.org/web/20241009221051id_/https://spherestandards.org/wp-content/uploads/INEE-Minimum-Standards-2024-v2.2_EN.pdf#inee-english.pdf"
+      - "https://spherestandards.org/resources/handbook-2018/#sphere-handbook-2018.html"
+      - "https://web.archive.org/web/20250722200849id_/https://spherestandards.org/resources/handbook-2018/#sphere-handbook-2018.html"
+      - "https://spherestandards.org/wp-content/uploads/Sphere-Handbook-2018-EN.pdf#sphere-handbook-2018.pdf"
+      - "https://web.archive.org/web/20250722200849id_/https://spherestandards.org/wp-content/uploads/Sphere-Handbook-2018-EN.pdf#sphere-handbook-2018.pdf"
+    languages: [en]
+    tiers: [1, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+"""
+
+SPHERE_ADMIT_PAGE = """<!DOCTYPE html>
+<html><head><title>Sphere for Assessments - Sphere</title></head><body><main>
+<h1 class="resource-hero-title">Sphere for Assessments</h1>
+<aside><div class="resource-facts"><div class="resource-fact">
+<p class="resource-fact-label">Published by</p>
+<p class="resource-fact-value"><a href="https://spherestandards.org/">Sphere, ACAPS</a></p>
+</div></div></aside>
+</main></body></html>
+"""
+
+SPHERE_DROP_ND_PAGE = """<!DOCTYPE html>
+<html><head><title>Minimum Standards for Education | Sphere</title></head><body>
+<div class="resource">
+<div class="resource__title">Minimum Standards for Education</div>
+<div class="resource__providers"><p>By <a href="https://inee.org/">INEE</a></p></div>
+</div></body></html>
+"""
+
+# The Handbook item page: Sphere provider (would admit on authorship
+# alone) but an explicit all-rights-reserved statement drops it — the
+# standing Handbook exclusion (ruling T2-R7) pinned end to end.
+SPHERE_DROP_ARR_PAGE = """<!DOCTYPE html>
+<html><head><title>The Sphere Handbook 2018 | Sphere</title></head><body>
+<div class="resource">
+<div class="resource__title">The Sphere Handbook 2018</div>
+<div class="resource__providers"><p>By Sphere</p></div>
+<div class="resource__short-description"><p>The Sphere Handbook 2018.
+&copy; Sphere 2018. All rights reserved.</p></div>
+</div></body></html>
+"""
+
+# (staged file, official item-page URL) — manifest order.
+SPHERE_PAGE_FIXTURES = [
+    (
+        "sphere-for-assessments.html",
+        f"{SPHERE_RESOURCES_URL}/sphere-for-assessments/",
+        SPHERE_ADMIT_PAGE,
+    ),
+    (
+        "inee-english.html",
+        f"{SPHERE_RESOURCES_URL}/inee-english/",
+        SPHERE_DROP_ND_PAGE,
+    ),
+    (
+        "sphere-handbook-2018.html",
+        f"{SPHERE_RESOURCES_URL}/handbook-2018/",
+        SPHERE_DROP_ARR_PAGE,
+    ),
+]
+
+SPHERE_PACK_FILE = b"%PDF-1.4 fake sphere-for-assessments pack payload"
+SPHERE_PACK_SHA256 = hashlib.sha256(SPHERE_PACK_FILE).hexdigest()
+
+
+@pytest.fixture
+def sphere_content_dir(content_dir):
+    content, manifest_path = content_dir
+    manifest_path.write_text(manifest_path.read_text() + SPHERE_SOURCE_YAML)
+    # A previous live run staged the item pages + the one admitted pack
+    # file, so the sphere stage works from cache under --skip-fetch.
+    pages_dir = content / "staging" / "sphere-resources" / "pages"
+    pages_dir.mkdir(parents=True)
+    (pages_dir / "pages.jsonl").write_text(
+        "".join(
+            json.dumps({"url": url, "title": name, "file": name}) + "\n"
+            for name, url, _html in SPHERE_PAGE_FIXTURES
+        )
+    )
+    for name, _url, html in SPHERE_PAGE_FIXTURES:
+        (pages_dir / name).write_text(html)
+    pack = content / "humanitarian-standards"
+    pack.mkdir()
+    (pack / "sphere-for-assessments.pdf").write_bytes(SPHERE_PACK_FILE)
+    return content, manifest_path
+
+
+def test_sphere_stage_builds_pack_outside_core_bundle(sphere_content_dir, capsys):
+    content, manifest_path = sphere_content_dir
+
+    assert run_without_skip_zim(content, manifest_path) == 0
+    out = capsys.readouterr().out
+
+    # The per-item license filter ran before staging: admit / drop-nd /
+    # drop-arr all logged with reasons.
+    assert "sphere-resources: sphere-for-assessments: admit" in out
+    assert "sphere-resources: inee-english: drop-nd" in out
+    assert "sphere-resources: sphere-handbook-2018: drop-arr" in out
+    assert "on-demand pack" in out
+
+    # The admitted item landed in the pack artifact directory...
+    pack = content / "humanitarian-standards"
+    staged = pack / "sphere-for-assessments.pdf"
+    assert staged.is_file()
+    assert hashlib.sha256(staged.read_bytes()).hexdigest() == SPHERE_PACK_SHA256
+    # ...with the per-item census in the pack index.
+    index = json.loads((pack / "index.json").read_text())
+    assert index["pack"] == "humanitarian-standards"
+    assert [item["file"] for item in index["items"]] == ["sphere-for-assessments.pdf"]
+    assert {d["verdict"] for d in index["dropped"]} == {"drop-nd", "drop-arr"}
+    # Dropped items' files never staged.
+    assert not (pack / "inee-english.pdf").exists()
+    assert not (pack / "sphere-handbook-2018.pdf").exists()
+
+    # ...and the pack is ABSENT from every core artifact surface: the
+    # zims.json catalog, the zims directory, and the bundle manifest.
+    catalog = json.loads((content / "zims" / "zims.json").read_text())
+    assert all(
+        entry["source"] != "sphere-resources" and "humanitarian" not in entry["name"]
+        for entry in catalog
+    )
+    assert not list((content / "zims").glob("*sphere*"))
+    bundle = json.loads((content / "bundle-manifest.json").read_text())
+    assert all(
+        "humanitarian-standards" not in artifact["path"]
+        for artifact in bundle["artifacts"]
+    )
+    # The pack IS recorded in source versions (visibility, not bytes).
+    assert any("sphere-resources" in name for name in bundle["source_versions"])
+
+
+def test_sphere_stage_skip_fetch_with_missing_staged_pages_fails(
+    content_dir, capsys
+):
+    content, manifest_path = content_dir
+    manifest_path.write_text(manifest_path.read_text() + SPHERE_SOURCE_YAML)
+
+    assert run_without_skip_zim(content, manifest_path) == 1
+    err = capsys.readouterr().err
+    assert "sphere" in err
+    assert "sphere-resources" in err
+
+
+def test_sphere_stage_fetches_items_with_mock_transport(content_dir):
+    # A live (mock-transport) run stages pages + files through the fetch
+    # machinery, classifies before staging, and builds the pack — the
+    # libretexts lane test pattern.
+    import dataclasses
+
+    import httpx
+
+    from compendium.manifest import load_manifest
+    from compendium.pipeline import _stage_sphere
+
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url).split("#", 1)[0]
+        requests.append(url)
+        for name, page_url, html in SPHERE_PAGE_FIXTURES:
+            if url == page_url:
+                return httpx.Response(200, text=html)
+        if url.rsplit("/", 1)[-1] == "sphere-for-assessments.pdf":
+            return httpx.Response(200, content=SPHERE_PACK_FILE)
+        return httpx.Response(404, text="not found")
+
+    content, manifest_path = content_dir
+    manifest_path.write_text(manifest_path.read_text() + SPHERE_SOURCE_YAML)
+    (source,) = [
+        s
+        for s in load_manifest(manifest_path, LICENSES)
+        if s.name == "sphere-resources"
+    ]
+    source = dataclasses.replace(
+        source,
+        sha256={"sphere-for-assessments.pdf": SPHERE_PACK_SHA256},
+    )
+
+    records = _stage_sphere(
+        [source],
+        staging_root=content / "staging",
+        content_dir=content,
+        skip_fetch=False,
+        skip_zim=False,
+        transport=httpx.MockTransport(handler),
+    )
+
+    (record,) = records
+    assert record["source"] == "sphere-resources"
+    assert record["status"] == "staged"
+    assert record["bytes"] == len(SPHERE_PACK_FILE)
+    pack = content / "humanitarian-standards"
+    assert (pack / "sphere-for-assessments.pdf").is_file()
+    index = json.loads((pack / "index.json").read_text())
+    assert len(index["items"]) == 1
+    assert len(index["dropped"]) == 2
+    # The license filter before consumers: dropped items' FILES were
+    # never requested (their pages were, to classify them).
+    assert not [u for u in requests if u.rsplit("/", 1)[-1] in (
+        "inee-english.pdf",
+        "Sphere-Handbook-2018-EN.pdf",
+    )]

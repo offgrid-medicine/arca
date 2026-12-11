@@ -3581,3 +3581,219 @@ sources:
   # ES micro/immuno gap stays open; the lane stands ready for the next
   # hand-picked candidate. licenses.yaml: NO new keys — the only license
   # found on the audited pages is CC BY-SA 4.0 (already allowlisted).
+  # --- Content tranche 2, Task 6: Sphere resources on-demand pack (spec row 15)
+  # New lane shipped this task: src/compendium/sphere.py, payload
+  # sphere-resource (pipeline stage + dispatch + tests). PROBE 2026-12-11:
+  # spherestandards.org HARD-BLOCKS this network's egress — Cloudflare
+  # "Just a moment..." challenge (HTTP 403) on every content page/PDF and
+  # every host/http/www variant (robots.txt excepted); the site's media CDN
+  # sphere-standards-media.s3.eu-central-1.amazonaws.com IS reachable. The
+  # task-4 Wayback discipline was applied throughout: official URL FIRST +
+  # timestamp-pinned id_ RAW-BYTES replay SECOND (the pipeline's fallback
+  # chain walks candidates in order; a future unblocked fetch self-heals to
+  # the origin). The site's IP page grant (archive capture 20250816024526,
+  # verbatim): "Unless otherwise stated, Sphere resources (except for third
+  # party intellectual property within Sphere resources) are released under
+  # the Attribution 4.0 International (CC BY 4.0) creative commons license."
+  # Third-party (non-Sphere) resources default CC BY-NC-ND 4.0 (same page,
+  # verbatim); the Sphere Handbook itself stays excluded (all-rights-
+  # reserved standing rejection, ruling T2-R7 — its item page carries
+  # provider "Sphere" so the curation, not the page filter, excludes it).
+  # PER-ITEM FILTER (classify_item, license filter before consumers):
+  # item-page authorship is the signal — the pre-2026 layout's
+  # div.resource__providers ("By Sphere" / "By INEE" ...), the 2026 layout's
+  # "Published by" fact; the JSON-LD "author" is NOT usable (it is "Sphere"
+  # on every page, incl. third-party INEE/CPMS/CaLP — probed). Sphere or
+  # Sphere-co-authored (per the site's own attribution guidance) -> ADMIT
+  # under the CC BY 4.0 grant; provider without Sphere -> DROP (third-party
+  # CC BY-NC-ND 4.0 default, verbatim-only posture, default-drop this wave);
+  # explicit ARR statement -> DROP; no signal -> DROP (ambiguous, never
+  # admitted). ES items probed on /es/recursos (provider "Esfera"/"Esphera"
+  # = Sphere); shipped ES files' Spanish content verified by pdftotext
+  # 2026-12-11.
+  # CENSUS 2026-12-11 (probe order; the manifest lists ADMITTED items only,
+  # in pack priority order; the pack index.json records the live census at
+  # build time):
+  # ADMITTED 17 items (11 EN + 6 ES), 118,029,595 B staged of the ~150 MB
+  # B4 cap: Sphere for Assessments + Sphere for M&E + Esfera en el
+  # seguimiento y la evaluación (programme-cycle guides); Sphere in Context
+  # (AMEL) EN+ES; Using the Sphere standards in urban settings (Unpacked)
+  # EN+ES; thematic sheets environment/DRR/engaging NDMAs EN+ES; Sphere
+  # poster 2019; Nature-based Solutions guide; Sphere emergency training
+  # toolkit (zip); Sphere online training package EN (zip).
+  # CAP-CUT: sphere-microlearning-assets (39,361,328 B; admitted CC BY 4.0
+  # but would push the harvest past 150,000,000 B — the lane's byte cap
+  # cuts it cleanly, recorded in index.json; re-order the urls to ship it).
+  # DROPPED at probe, third-party CC BY-NC-ND 4.0 (provider in parens; NOT
+  # manifest-listed): INEE Minimum Standards (INEE), LEGS handbook (LEGS),
+  # MISMA (CaLP), MERS (The SEEP Network), CPMS (Alliance CPHA),
+  # humanitarian inclusion standards (ADCAP), CHS in the Sphere Handbook
+  # 2020 (Dr O. Hoffmann/ADH), QAS in Action (Community World Service
+  # Asia), Sphere Challenge activity guide (V. Foubert), Operationalising
+  # Sphere contextualisation guide (N. Kumaim, A. Yagan).
+  # DROPPED at probe, no transport (Sphere-authored but the wp-content zips
+  # have NO Wayback capture and the live host edge-blocks; never invented):
+  # Sphere Short Workshop Pack 2023, Sphere Training Package 2018 EN.
+  # EXCLUDED at curation: the Sphere Handbook 2018 item page itself (ARR,
+  # ruling T2-R7); water-in-the-humanitarian-response-march-2021 (no
+  # download on its page); sphere-ndma-training-pack (page fetch failed at
+  # probe); uncaptured item pages (no Wayback capture at probe, recorded):
+  # humanitarian-standards-in-national-humanitarian-response,
+  # how-to-use-the-sphere-handbook, cartoons-campaign-posters,
+  # sphere-handbook-activity-cards, using-sphere-minimum-standards-in-
+  # health, what-are-humanitarian-standards, a-practical-guide-to-market-
+  # analysis, where-food-meats-dignity, being-accountable-to-affected-
+  # people, basic-principles-of-disability-inclusion, your-voice-counts,
+  # cpms-standards-to-work-across-sectors, the-friendly-sphere-handbook,
+  # manual-esfera-amigable-2018-peru, esfera-en-evaluaciones.
+  # PACK: on-demand pack "humanitarian-standards" (packs/humanitarian-
+  # standards/pack.yaml); the pipeline emits data/humanitarian-standards/
+  # (files + index.json) OUTSIDE the core bundle and zims.json by design
+  # (spec row 15). S3-hosted files carry a Wayback pin where a capture
+  # exists; the microlearning zip has none (documented absence). The NbS
+  # guide pins the 2023-06-15 capture: the 2024-06 capture's id_ replay
+  # TRUNCATES at exactly 1,048,576 bytes (probed twice); the 2023 capture
+  # is complete (%%EOF, 6,637,483 B). Every staged file's bytes + sha256
+  # were fetched and pinned 2026-12-11 (%PDF/PK magic verified).
+  - name: sphere-resources
+    title: "Sphere resources: humanitarian minimum standards pack (CC BY 4.0 subset, per-item licensed)"
+    payload: sphere-resource
+    content_type: guideline
+    license: cc-by-4.0
+    urls:
+      - "https://spherestandards.org/resources/sphere-for-assessments/#sphere-for-assessments.html"
+      - "https://web.archive.org/web/20261022083707id_/https://spherestandards.org/resources/sphere-for-assessments/#sphere-for-assessments.html"
+      - "https://sphere-standards-media.s3.eu-central-1.amazonaws.com/app/uploads/2018/10/20165903/sphere-for-assessments.pdf#sphere-for-assessments.pdf"
+      - "https://web.archive.org/web/20261117225024id_/https://sphere-standards-media.s3.eu-central-1.amazonaws.com/app/uploads/2018/10/20165903/sphere-for-assessments.pdf#sphere-for-assessments.pdf"
+      - "https://spherestandards.org/resources/sphere-for-monitoring-and-evaluation/#sphere-for-monitoring-and-evaluation.html"
+      - "https://web.archive.org/web/20261121104119id_/https://spherestandards.org/resources/sphere-for-monitoring-and-evaluation/#sphere-for-monitoring-and-evaluation.html"
+      - "https://sphere-standards-media.s3.eu-central-1.amazonaws.com/app/uploads/2018/10/20165902/sphere-for-monitoring-and-evaluation.pdf#sphere-for-monitoring-and-evaluation.pdf"
+      - "https://web.archive.org/web/20261115075859id_/https://sphere-standards-media.s3.eu-central-1.amazonaws.com/app/uploads/2018/10/20165902/sphere-for-monitoring-and-evaluation.pdf#sphere-for-monitoring-and-evaluation.pdf"
+      - "https://spherestandards.org/es/resources/esfera-en-el-seguimiento-y-la-evaluacion/#esfera-en-el-seguimiento-y-la-evaluacion.html"
+      - "https://web.archive.org/web/20211020172927id_/https://spherestandards.org/es/resources/esfera-en-el-seguimiento-y-la-evaluacion/#esfera-en-el-seguimiento-y-la-evaluacion.html"
+      - "https://spherestandards.org/wp-content/uploads/esfera-en-el-seguimiento-y-la-evaluacin.pdf#esfera-en-el-seguimiento-y-la-evaluacion.pdf"
+      - "https://web.archive.org/web/20240628001325id_/https://spherestandards.org/wp-content/uploads/esfera-en-el-seguimiento-y-la-evaluacin.pdf#esfera-en-el-seguimiento-y-la-evaluacion.pdf"
+      - "https://spherestandards.org/resources/sphere-in-context-and-for-assessment-monitoring-evaluation-and-learning/#sphere-in-context-and-for-assessment-monitoring-evaluation-and-learning.html"
+      - "https://web.archive.org/web/20250524184355id_/https://spherestandards.org/resources/sphere-in-context-and-for-assessment-monitoring-evaluation-and-learning/#sphere-in-context-and-for-assessment-monitoring-evaluation-and-learning.html"
+      - "https://spherestandards.org/wp-content/uploads/sphere-in-context-and-for-assessment-monitoring-evaluation-and-learning-EN-digital.pdf#sphere-in-context-and-for-assessment-monitoring-evaluation-and-learning.pdf"
+      - "https://web.archive.org/web/20250701135642id_/https://spherestandards.org/wp-content/uploads/sphere-in-context-and-for-assessment-monitoring-evaluation-and-learning-EN-digital.pdf#sphere-in-context-and-for-assessment-monitoring-evaluation-and-learning.pdf"
+      - "https://spherestandards.org/es/resources/esfera-en-contexto-y-para-evaluacion-previa-seguimiento-evaluacion-posterior-y-aprendizaje/#esfera-en-contexto-y-para-evaluacion-previa-seguimiento-evaluacion-posterior-y-aprendizaje.html"
+      - "https://web.archive.org/web/20250617135137id_/https://spherestandards.org/es/resources/esfera-en-contexto-y-para-evaluacion-previa-seguimiento-evaluacion-posterior-y-aprendizaje/#esfera-en-contexto-y-para-evaluacion-previa-seguimiento-evaluacion-posterior-y-aprendizaje.html"
+      - "https://spherestandards.org/wp-content/uploads/esfera-guia-camel-espanol-mayo-2023.pdf#esfera-en-contexto-y-para-evaluacion-previa-seguimiento-evaluacion-posterior-y-aprendizaje.pdf"
+      - "https://web.archive.org/web/20250505091625id_/https://spherestandards.org/wp-content/uploads/esfera-guia-camel-espanol-mayo-2023.pdf#esfera-en-contexto-y-para-evaluacion-previa-seguimiento-evaluacion-posterior-y-aprendizaje.pdf"
+      - "https://spherestandards.org/resources/unpacked-guide-urban-settings-2020/#unpacked-guide-urban-settings-2020.html"
+      - "https://web.archive.org/web/20250810000743id_/https://spherestandards.org/resources/unpacked-guide-urban-settings-2020/#unpacked-guide-urban-settings-2020.html"
+      - "https://spherestandards.org/wp-content/uploads/urban-guide-2020-en.pdf#unpacked-guide-urban-settings-2020.pdf"
+      - "https://web.archive.org/web/20250703043730id_/https://spherestandards.org/wp-content/uploads/urban-guide-2020-en.pdf#unpacked-guide-urban-settings-2020.pdf"
+      - "https://spherestandards.org/es/resources/el-uso-de-las-normas-esfera-en-medios-urbanos-2020/#el-uso-de-las-normas-esfera-en-medios-urbanos-2020.html"
+      - "https://web.archive.org/web/20250809214006id_/https://spherestandards.org/es/resources/el-uso-de-las-normas-esfera-en-medios-urbanos-2020/#el-uso-de-las-normas-esfera-en-medios-urbanos-2020.html"
+      - "https://spherestandards.org/wp-content/uploads/urban-guide-2020-es.pdf#el-uso-de-las-normas-esfera-en-medios-urbanos-2020.pdf"
+      - "https://web.archive.org/web/20240628053754id_/https://spherestandards.org/wp-content/uploads/urban-guide-2020-es.pdf#el-uso-de-las-normas-esfera-en-medios-urbanos-2020.pdf"
+      - "https://spherestandards.org/resources/thematic-sheet-environmental-impact/#thematic-sheet-environmental-impact.html"
+      - "https://web.archive.org/web/20250812052738id_/https://spherestandards.org/resources/thematic-sheet-environmental-impact/#thematic-sheet-environmental-impact.html"
+      - "https://spherestandards.org/wp-content/uploads/environment-thematic-sheet-EN.pdf#thematic-sheet-environmental-impact.pdf"
+      - "https://web.archive.org/web/20250420023623id_/https://spherestandards.org/wp-content/uploads/environment-thematic-sheet-EN.pdf#thematic-sheet-environmental-impact.pdf"
+      - "https://spherestandards.org/es/resources/ficha-tematica-medioambiente/#ficha-tematica-medioambiente.html"
+      - "https://web.archive.org/web/20250717195243id_/https://spherestandards.org/es/resources/ficha-tematica-medioambiente/#ficha-tematica-medioambiente.html"
+      - "https://spherestandards.org/wp-content/uploads/environment-thematic-sheet-SP.pdf#ficha-tematica-medioambiente.pdf"
+      - "https://web.archive.org/web/20240419215822id_/https://spherestandards.org/wp-content/uploads/environment-thematic-sheet-SP.pdf#ficha-tematica-medioambiente.pdf"
+      - "https://spherestandards.org/resources/thematic-sheet-disaster-risk-reduction/#thematic-sheet-disaster-risk-reduction.html"
+      - "https://web.archive.org/web/20250625050115id_/https://spherestandards.org/resources/thematic-sheet-disaster-risk-reduction/#thematic-sheet-disaster-risk-reduction.html"
+      - "https://spherestandards.org/wp-content/uploads/Sphere-ThematicSheet-DRR-EN.pdf#thematic-sheet-disaster-risk-reduction.pdf"
+      - "https://web.archive.org/web/20240812005248id_/https://spherestandards.org/wp-content/uploads/Sphere-ThematicSheet-DRR-EN.pdf#thematic-sheet-disaster-risk-reduction.pdf"
+      - "https://spherestandards.org/es/resources/ficha-tematica-reduccion-del-riesgo-de-desastres/#ficha-tematica-reduccion-del-riesgo-de-desastres.html"
+      - "https://web.archive.org/web/20250712144237id_/https://spherestandards.org/es/resources/ficha-tematica-reduccion-del-riesgo-de-desastres/#ficha-tematica-reduccion-del-riesgo-de-desastres.html"
+      - "https://spherestandards.org/wp-content/uploads/01466-Sphere-Thematic-Disaster-Risk-Red-FA-ES-WEB.pdf#ficha-tematica-reduccion-del-riesgo-de-desastres.pdf"
+      - "https://web.archive.org/web/20250701032802id_/https://spherestandards.org/wp-content/uploads/01466-Sphere-Thematic-Disaster-Risk-Red-FA-ES-WEB.pdf#ficha-tematica-reduccion-del-riesgo-de-desastres.pdf"
+      - "https://spherestandards.org/resources/thematic-sheet-engaging-national-disaster-management-authorities/#thematic-sheet-engaging-national-disaster-management-authorities.html"
+      - "https://web.archive.org/web/20250623095012id_/https://spherestandards.org/resources/thematic-sheet-engaging-national-disaster-management-authorities/#thematic-sheet-engaging-national-disaster-management-authorities.html"
+      - "https://spherestandards.org/wp-content/uploads/sphere-thematic-sheet-3-ndmas-english-web.pdf#thematic-sheet-engaging-national-disaster-management-authorities.pdf"
+      - "https://web.archive.org/web/20250219212532id_/https://spherestandards.org/wp-content/uploads/sphere-thematic-sheet-3-ndmas-english-web.pdf#thematic-sheet-engaging-national-disaster-management-authorities.pdf"
+      - "https://spherestandards.org/es/resources/ficha-tematica-interaccion-con-las-autoridades-nacionales-de-gestion-de-desastres/#ficha-tematica-interaccion-con-las-autoridades-nacionales-de-gestion-de-desastres.html"
+      - "https://web.archive.org/web/20250712123510id_/https://spherestandards.org/es/resources/ficha-tematica-interaccion-con-las-autoridades-nacionales-de-gestion-de-desastres/#ficha-tematica-interaccion-con-las-autoridades-nacionales-de-gestion-de-desastres.html"
+      - "https://spherestandards.org/wp-content/uploads/01502-Sphere-Thematic-NDMAs-ES-4-0.pdf#ficha-tematica-interaccion-con-las-autoridades-nacionales-de-gestion-de-desastres.pdf"
+      - "https://web.archive.org/web/20240706221402id_/https://spherestandards.org/wp-content/uploads/01502-Sphere-Thematic-NDMAs-ES-4-0.pdf#ficha-tematica-interaccion-con-las-autoridades-nacionales-de-gestion-de-desastres.pdf"
+      - "https://spherestandards.org/resources/sphere-poster/#sphere-poster.html"
+      - "https://web.archive.org/web/20210413114524id_/https://spherestandards.org/resources/sphere-poster/#sphere-poster.html"
+      - "https://spherestandards.org/wp-content/uploads/Sphere-poster-2019.pdf#sphere-poster.pdf"
+      - "https://web.archive.org/web/20230207122202id_/https://spherestandards.org/wp-content/uploads/Sphere-poster-2019.pdf#sphere-poster.pdf"
+      - "https://spherestandards.org/resources/nbs-guide/#nbs-guide.html"
+      - "https://web.archive.org/web/20250725202439id_/https://spherestandards.org/resources/nbs-guide/#nbs-guide.html"
+      - "https://spherestandards.org/wp-content/uploads/Sphere-NbS-23-04-2023-english.pdf#nbs-guide.pdf"
+      - "https://web.archive.org/web/20230615221842id_/https://spherestandards.org/wp-content/uploads/Sphere-NbS-23-04-2023-english.pdf#nbs-guide.pdf"
+      - "https://spherestandards.org/resources/the-sphere-emergency-training-toolkit/#the-sphere-emergency-training-toolkit.html"
+      - "https://web.archive.org/web/20221003050728id_/https://spherestandards.org/resources/the-sphere-emergency-training-toolkit/#the-sphere-emergency-training-toolkit.html"
+      - "https://spherestandards.org/wp-content/uploads/Sphere_Emergency_Training_Toolkit_v1.zip#the-sphere-emergency-training-toolkit.zip"
+      - "https://web.archive.org/web/20210420064627id_/https://spherestandards.org/wp-content/uploads/Sphere_Emergency_Training_Toolkit_v1.zip#the-sphere-emergency-training-toolkit.zip"
+      - "https://spherestandards.org/resources/sphere-online-training-package-english/#sphere-online-training-package-english.html"
+      - "https://web.archive.org/web/20250709155153id_/https://spherestandards.org/resources/sphere-online-training-package-english/#sphere-online-training-package-english.html"
+      - "https://spherestandards.org/wp-content/uploads/Sphere-online-training-pack-English-Feb-22.zip#sphere-online-training-package-english.zip"
+      - "https://web.archive.org/web/20241203201359id_/https://spherestandards.org/wp-content/uploads/Sphere-online-training-pack-English-Feb-22.zip#sphere-online-training-package-english.zip"
+      - "https://spherestandards.org/resources/sphere-microlearning-assets/#sphere-microlearning-assets.html"
+      - "https://web.archive.org/web/20261109022859id_/https://spherestandards.org/resources/sphere-microlearning-assets/#sphere-microlearning-assets.html"
+      - "https://sphere-standards-media.s3.eu-central-1.amazonaws.com/app/uploads/2021/11/20165330/Sphere-microlearning-assets.zip#sphere-microlearning-assets.zip"
+    languages: [en, es]
+    tiers: [1, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      sphere-for-assessments.html: 730bbf8901271f505645345179be5d298d99d8f85c3d45af28c49ee9d5ca1eab
+      sphere-for-assessments.pdf: b7046d25b34a3784bff27ed3359b812d044b784ee73c2eab1d97217010479e41
+      sphere-for-monitoring-and-evaluation.html: 751eaee9c1b268a3fdca68bd902bbc3676f1ebf52030e29b1e382b3477fa5dc6
+      sphere-for-monitoring-and-evaluation.pdf: 4d72825f15adbca79a5b9d09919762a1c7e77a543a0220a79ec3821f1a6fffc2
+      esfera-en-el-seguimiento-y-la-evaluacion.html: d974b671b31c290f7c93335bd77b778429b4967d215eafc3fa17b85110e79284
+      esfera-en-el-seguimiento-y-la-evaluacion.pdf: c30163c9cd3cd572eecf940e2d6e7cccb9ab17996fd137faf121e52762065aa6
+      sphere-in-context-and-for-assessment-monitoring-evaluation-and-learning.html: 5433afaf53aa1707b930dee63efb2b240229f170b807c0a2fdc71dde4c3d76d8
+      sphere-in-context-and-for-assessment-monitoring-evaluation-and-learning.pdf: 12927adbbf25b6f8d62d2b43d9fd229c032fbc11394b66fba28d49584d4d38fb
+      esfera-en-contexto-y-para-evaluacion-previa-seguimiento-evaluacion-posterior-y-aprendizaje.html: 918b17a56a67690104203b0805f3716f4bb8b3035c37d5d6bf4b3f79beb1d4f3
+      esfera-en-contexto-y-para-evaluacion-previa-seguimiento-evaluacion-posterior-y-aprendizaje.pdf: fc4299b96d19f6b0cf7c7826b04021d008bf13b4e22a979f073f9f26d4f243ef
+      unpacked-guide-urban-settings-2020.html: 0dcbede0ac1de6e5e20245e45dc4d2f7f64ad701b169464a547c685dfd78540b
+      unpacked-guide-urban-settings-2020.pdf: 69eaaa46ff7c757afc78d4dc0b7808011b27ccc820fb622a89847a1d9169a233
+      el-uso-de-las-normas-esfera-en-medios-urbanos-2020.html: b65790fe0799c12a0244732016288437f4eeb7e9f2aecc0c4cbd8e677a3e4a5e
+      el-uso-de-las-normas-esfera-en-medios-urbanos-2020.pdf: c08c389f68aff2090a84decfd597d5268d5d75ddc3ccaa0c08bd3964f85685db
+      thematic-sheet-environmental-impact.html: 280a886ffa5fb4e749cb7afd9848196404ebdd48ae082e29de9beb3c789ff939
+      thematic-sheet-environmental-impact.pdf: 858670c62b0a6eb6a4c0ec50ef009a8f71ed4c592c924de9a7bc059724985182
+      ficha-tematica-medioambiente.html: 8f74d1c33a618d5d8024c30bd0f2cf1588079a12113c63ea39ee4b71ed5bc98d
+      ficha-tematica-medioambiente.pdf: f3a128d265c6da2a337f524082f3ad8dd2eef3c9aea10c9bda9165456f5fe8c1
+      thematic-sheet-disaster-risk-reduction.html: d8a386f1728f0fa7f0647d71f7dcd89ea5f7b3243bc3b52a2c7e194660d38e8e
+      thematic-sheet-disaster-risk-reduction.pdf: 7738b3f17217388508d2ff8d418d38eea557cc26d1ad31d779c9b501b561acc4
+      ficha-tematica-reduccion-del-riesgo-de-desastres.html: 36adbb682b455447f955da5b328fb44c53ef0deab518e90b8e9fa87a5e927fed
+      ficha-tematica-reduccion-del-riesgo-de-desastres.pdf: 145a122037bf641f3a2ffa9d81a122f1ff27b85a4cb76a44d921f809183c4696
+      thematic-sheet-engaging-national-disaster-management-authorities.html: 67d72b23dac885248014924f1a7d74806c2e1d9d68d8d48edd3263aab29819c6
+      thematic-sheet-engaging-national-disaster-management-authorities.pdf: 1e327e42040c0a7e810ac4fdaec3dc65b2c11e14d1a99b0b76f439ae2139b6a2
+      ficha-tematica-interaccion-con-las-autoridades-nacionales-de-gestion-de-desastres.html: 5c932c72b91436ff8f1d9b59892f7077d4c06d89f794fca1f117b0086903ddb9
+      ficha-tematica-interaccion-con-las-autoridades-nacionales-de-gestion-de-desastres.pdf: 32d1d9fc14bccf0a26c7aaa6782c92196d6a5b626988ab36057eded0b087c4ca
+      sphere-poster.html: 70bc71c2f5dc8b041a2406c3ffa5d8311c61e8e4b7c193698fce5bf33429d1c6
+      sphere-poster.pdf: bb9316f84e1b8c3842c4cf093058be5f6f3fbab74b8aa4785ee74b1923d95cfa
+      nbs-guide.html: dbc8cca73ffcdd55633699bd6002d751e00c0dac3cb7a2644a6638634639f6a7
+      nbs-guide.pdf: 9f953b1b77694e6fa58f8fbca4db3e937420ea74a682c528160243b3822c99e2
+      the-sphere-emergency-training-toolkit.html: e11b00629ba01886b293b7dd8e67aae4fd0628cb56b8fdf85020c4d98582e4b3
+      the-sphere-emergency-training-toolkit.zip: df0a06d714ab21dc2ccc48fd9e80ec82ebfb74937b41be78bc1bd6a9e27fc410
+      sphere-online-training-package-english.html: d8cf88bb3945f7b88ee6de1b266e34a97533760244fbebc52f3b7250a7dddded
+      sphere-online-training-package-english.zip: 86e74dda6d590ed446e432d16a195b991996c1ad4959b0f32afff946b4d06163
+      sphere-microlearning-assets.html: f3db508d45714815411210cad120f569ed1ac326b73caeef01a5ade6f5b9e105
+      sphere-microlearning-assets.zip: 0064b2e119971a4caf6b5cac71fd6a0dd3e731b4a9b1904664fb21b9bec2d8c7
+    license_note: >-
+      Sphere resources subset, per-item license filter (Task 6 lane,
+      classify_item): item pages read 2026-12-11 as timestamp-pinned id_
+      replays (the live host edge-blocks this network; official URL first
+      in every pair so an unblocked fetch self-heals to the origin). Site
+      grant, verbatim (spherestandards.org/intellectual-property/): "Unless
+      otherwise stated, Sphere resources (except for third party
+      intellectual property within Sphere resources) are released under
+      the Attribution 4.0 International (CC BY 4.0) creative commons
+      license." Third-party default, verbatim (same page): "Unless
+      otherwise stated, third-party (non-Sphere) resources (except for
+      third party intellectual property within resources) are released
+      under the Attribution-NonCommercial-NoDerivatives 4.0 International
+      (CC BY-NC-ND 4.0) creative commons license." Admission census
+      2026-12-11: 17 items admitted (provider "Sphere"/"Esfera" or
+      Sphere-co-authored per the page's own declaration — see the section
+      header for the itemized list, the cap-cut, and the dropped
+      third-party/ambiguous/no-transport items); the live per-item census
+      is rebuilt at every pipeline run and recorded in the pack's
+      index.json. Files ship byte-verbatim under the CC BY 4.0 grant
+      (attribution: Sphere, spherestandards.org); per-file sha256 pins
+      verified on download and cache reuse. ES editions are the site's own
+      (es/recursos), Spanish content verified by pdftotext 2026-12-11.

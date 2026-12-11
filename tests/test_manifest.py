@@ -838,6 +838,8 @@ def test_repo_manifest_payloads_set_on_every_entry():
             "html",
             "ocw-zip",
             "fema-is",
+            "libretexts-book",
+            "sphere-resource",
             "video",
             "borden-books",
             "tool",
