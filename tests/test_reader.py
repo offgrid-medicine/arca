@@ -227,9 +227,10 @@ def test_reader_settings_env_overrides_render_into_shell(client, monkeypatch):
 
 
 def test_reader_shell_is_not_upstream_proxied(db_path):
-    # The reader branch renders without touching the upstream at all:
-    # an app pointed at a dead kiwix still serves the shell for .pdf GETs,
-    # while the same URL with ?raw=1 is the 502 passthrough.
+    # A 503ing upstream must not break the reader shell: the nav fetch
+    # (Task 3) degrades to an empty nav on any upstream failure, and the
+    # document itself still streams from ?raw=1 (here: 502/503 passthrough
+    # per upstream status).
     app = create_app(
         db_path,
         kiwix_base_url="http://localhost:8080",

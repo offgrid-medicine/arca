@@ -890,6 +890,11 @@ def create_app(
     # /content/ URLs. kiwix_transport exists so tests can stub the
     # upstream with httpx.MockTransport (no network in tests).
     kiwix_base_url = kiwix_base_url.rstrip("/")
+    # Bundle-index nav cache (reader wave): app-owned so entries never
+    # cross upstreams/transports (tests stub kiwix per app). Content is
+    # immutable per boot, so entries live for the process lifetime; the
+    # reader module decides what gets cached (failures are not).
+    reader_nav_cache: dict = {}
     # university_url enables the University destination (Kolibri). It is
     # the server-side upstream the appliance runs (loopback); Kolibri
     # itself binds the appliance LAN (Task 5 spike's port fallback), so
@@ -1358,8 +1363,18 @@ def create_app(
             request.method,
             request.headers.get("accept", ""),
         ):
+            # Bundle nav: the book's index page from the same kiwix
+            # upstream (cached per book). Any failure degrades to an
+            # empty nav — the shell always renders.
+            nav = await reader_mod.load_book_nav(
+                path,
+                request.url.path,
+                base_url=kiwix_base_url,
+                transport=kiwix_transport,
+                cache=reader_nav_cache,
+            )
             context = reader_mod.build_reader_context(
-                request.url.path, request.url.query, os.environ
+                request.url.path, request.url.query, os.environ, nav=nav
             )
             context.update(
                 {

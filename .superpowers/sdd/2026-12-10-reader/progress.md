@@ -120,4 +120,85 @@
   from path + env only — no kiwix fetch. Sidebar nav (Task 3) will add an
   upstream fetch with its own cache/degradation; until then a dead kiwix
   still serves reader shells for `.pdf` GETs while `?raw=1` on the same
-  URL 502/503s, pinned by a test.
+  URL 502/503s, pinned by a test. *(Superseded by Task 3: the nav fetch
+  now happens but fails soft to an empty nav — see Task 3 entry.)*
+
+## Task 3 — Bundle navigation model (done 2026-12-10)
+
+- `src/compendium/reader.py`:
+  - `parse_index_nav(html, index_url, current_href)` → `[{title, href,
+    is_current}]` via stdlib `html.parser` (`_AnchorParser`: text across
+    nested inline markup; nested `<a>` closes the previous; unclosed
+    anchors flushed at EOF — real indexes are not well-formed). Hrefs
+    resolved with `urljoin` against the index URL; entries restricted to
+    the book's own `/content/<book>/` tree; returned hub-relative
+    (path+query+fragment) so sidebar links re-enter the reader through
+    the hub proxy.
+  - `load_book_nav(path, current_href, *, base_url, transport, timeout,
+    cache)` — async fetch of `/content/<book>/` through the SAME httpx
+    transport seam as the proxy (`kiwix_transport` in tests; offline).
+    Any failure (transport error, non-200, non-`text/html`, parser fault)
+    → `[]`, never an error page.
+  - `build_reader_context(..., *, nav=None)` gains `nav` +
+    `nav_available` (False when no entries — Task 4 hides the sidebar
+    instead of rendering an empty drawer). Placeholder `reader.html`
+    unchanged per plan (Task 4 renders the nav).
+- `src/compendium/web/app.py`: app-owned `reader_nav_cache` dict created
+  in `create_app` and passed into `load_book_nav` from the interception
+  branch (so cache entries never cross upstreams/transports — each test
+  app stubs its own kiwix).
+- `tests/test_reader_nav.py`: 28 tests, fully offline via MockTransport —
+  Borden-like fixture (EPUB + chapter PDFs under section headings),
+  OCW-like fixture (table layout, mixed relative/absolute hrefs, noise
+  links), current-marking variants (exact, `../`-relative, index.html ≡
+  directory, unquote, `raw=1` stripped, fragment ignored), cache
+  hit/miss/per-book, redirect-to-final-URL resolution, five failure
+  paths + transport-error + empty-book, and app-level wiring (one index
+  fetch across repeated renders; shell renders 200 with upstream down).
+- `just check`: lint clean; 714 passed; the two pre-existing
+  `test_pipeline.py` environmental failures (missing `zimwriterfs`)
+  remain, unrelated.
+
+### Rulings
+
+- **R11 (nav fetch semantics):** `follow_redirects=True` — kiwix serves
+  `/content/<book>/` via redirect onto the book's main page, and anchors
+  resolve against the FINAL url (`response.url` after redirects; verified
+  with MockTransport). Only 200 + `text/html` is parsed. Timeout is
+  `NAV_TIMEOUT` (5s, the search-like bound), tighter than the document
+  proxy's 10s: a wedged upstream should cost the sidebar, not the page;
+  loopback connect failures are instant anyway.
+- **R12 (nav entry shape/filtering):** the nav lists the book's own
+  files: entries whose resolved decoded path leaves `/content/<book>/`
+  (kiwix chrome like `/catalog/search`, other books, external sites) are
+  dropped, as are empty and fragment-only hrefs and non-http(s) schemes.
+  Returned hrefs are hub-relative with any `raw` param stripped — sidebar
+  links must open in the reader, not bypass it (consistent with R8's
+  case-exact matching). Titles fall back to the filename for empty/image-
+  only anchors. kiwix-serve injects its own header into served HTML, so
+  this filtering is what keeps the reader sidebar a bundle file list.
+- **R13 (cache ownership/policy):** successful parses — including an
+  index with zero usable anchors — are cached per book for the process
+  lifetime (content immutable per boot). Failures are NOT cached so a
+  kiwix that comes back appears without a reboot; a miss is a cheap
+  loopback GET. Cache is keyed `(base_url, book)` and app-owned; the
+  module-level `_NAV_CACHE` fallback exists only for direct callers that
+  pass no cache.
+- **R14 (current-marking normalization):** identity = unquoted path +
+  query with the exact `raw=1` pair removed (other params — including
+  `raw=0` — still count), fragment ignored, and a trailing
+  `index.html` equivalent to its directory (`/A/index.html` == `/A/`,
+  slash preserved). Applied to both the resolved entry href and the
+  current document's hub path.
+- **R15 (parser fault handling):** stdlib `html.parser` is lenient by
+  design (non-strict mode never raises on malformed markup), so the
+  defensive catch in `parse_index_nav` is narrowed to `(ValueError,
+  AssertionError)` — no blind `except Exception` (BLE001, no noqa
+  precedent in-tree). Malformed/nested/unclosed anchors are exercised by
+  tests and still parse.
+
+### Deferred / follow-ups
+
+- Task 4 renders `nav`/`nav_available` in the reader chrome (sidebar
+  drawer): `href` re-enters the reader for `.pdf`/`.epub` targets and
+  proxies for anything else, `is_current` marks the active entry.
