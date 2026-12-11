@@ -420,3 +420,114 @@ transport live lane; 3 in tests/test_manifest.py + 1 payload-consistency
 assertion folded into the lane tests). Suite: see just-check summary in the
 wave handoff (3 pre-existing environmental failures on base, unrelated).
 Ruff (scoped src tests) clean.
+
+### Task 6 — Sphere resources on-demand pack (spec row 15) — 2026-12-11 — DONE (PACK SHIPPED)
+
+PROBE PATH (recorded in full, manifest Task-6 section header): the task-4
+Wayback discipline, inverted probe order. spherestandards.org HARD-BLOCKS
+this network's egress — Cloudflare "Just a moment..." challenge (HTTP 403)
+on every content page/PDF, every host/http/www variant (only robots.txt
+passes), probed 2026-12-11. The site's media CDN
+sphere-standards-media.s3.eu-central-1.amazonaws.com IS reachable (the
+2026 redesign serves files from S3). So: item pages + wp-content files
+read as timestamp-pinned id_ RAW-BYTES replays (%PDF/PK magic verified,
+sha256 pinned); S3 files fetched LIVE with a Wayback pin second where a
+capture exists. Every manifest url pair is official-URL-first + id_-pin-
+second (the pipeline's fallback chain walks 403 → pin; a future unblocked
+fetch self-heals to the origin). The IP-page grant quoted verbatim from
+the archived capture 20250816024526. NOTE for task 8: archive.org began
+TLS-throttling this IP at the end of the probe session (curl AND httpx
+SSL errors, both clients) — transient; the lane's live path was verified
+end-to-end before the throttle (17 pages + pins).
+
+CLASSIFICATION DESIGN (src/compendium/sphere.py, classify_item — the
+license filter before consumers at item granularity): an explicit
+license statement on the page wins (CC BY 4.0 → admit; CC BY-NC-ND →
+drop-nd; ARR/other → drop-arr); otherwise the item page's VISIBLE
+authorship declaration applies the site's license model — the pre-2026
+layout's div.resource__providers ("By Sphere" / ES "Por Esfera"), the
+2026 layout's "Published by" fact. RULING (probe evidence): the JSON-LD
+"author" is NOT a usable signal — it is "Sphere" on every 2025+ page
+including visibly third-party resources (INEE, CPMS, CaLP). Sphere or
+Sphere-co-authored (the site's own attribution guidance treats Sphere
+co-authored resources as Sphere resources) → admit under the verbatim CC
+BY 4.0 grant; provider without Sphere → drop-nd (third-party CC BY-NC-ND
+4.0 default, verbatim-only posture, default-drop this wave per T2-R7);
+no usable signal → drop-ambiguous (never admit).
+
+ADMITTED (17 items, 11 EN + 6 ES; 118,029,595 B of the B4 ~150 MB cap):
+Sphere for Assessments, Sphere for M&E, Esfera en el seguimiento y la
+evaluación (programme-cycle guides); Sphere in Context (AMEL) EN+ES;
+Using the Sphere standards in urban settings (Unpacked) EN+ES; thematic
+sheets environment/DRR/engaging NDMAs EN+ES; Sphere poster 2019; NbS
+guide; Sphere emergency training toolkit (zip, 37.5 MB); Sphere online
+training package EN (zip, 59.1 MB). All 17 sha256-pinned 2026-12-11; the
+NbS guide pins the COMPLETE 2023-06-15 capture (the 2024-06 capture's id_
+replay TRUNCATES at exactly 1,048,576 B, probed twice — recorded in the
+manifest header). ES items probed on /es/recursos; all six shipped ES
+files' Spanish content verified by pdftotext 2026-12-11.
+
+CAP-CUT (recorded, design behavior): sphere-microlearning-assets
+(39,361,328 B, admitted CC BY 4.0) — 118.0 MB + 39.4 MB > 150,000,000 B;
+the byte cap cuts it (cached items pre-fetch, cold items post-download
+never landing in the pack), replayed from the pack index on offline
+rebuilds. Re-order the manifest urls to ship it.
+
+DROPPED at probe, third-party CC BY-NC-ND 4.0 (provider evidence in the
+manifest header; NOT manifest-listed): INEE Minimum Standards (INEE),
+LEGS (LEGS), MISMA (CaLP), MERS (The SEEP Network), CPMS (Alliance CPHA),
+inclusion standards (ADCAP), CHS-in-Handbook-2020 (Dr O. Hoffmann/ADH),
+QAS in Action (Community World Service Asia), Sphere Challenge guide
+(V. Foubert), Operationalising Sphere (N. Kumaim, A. Yagan). The famous
+HSP standards are ALL third-party → the pack's value is Sphere's own
+training/guides corpus; the spec anticipated this ("third-party items
+(CC BY-NC-ND 4.0 / ARR) dropped or verbatim-only per item").
+
+EXCLUDED at curation (recorded): the Sphere Handbook 2018 item page
+itself — provider "Sphere" on the page, so the per-item page filter
+alone would NOT stop it; the standing ARR rejection (T2-R7, permission
+letter) excludes it at curation; sphere-short-workshop-pack-2023 and
+sphere-training-package-2018-english (Sphere-authored but ZERO Wayback
+captures of their wp-content zips + live host blocked — no transport,
+never invented); water-in-the-humanitarian-response (no download on the
+page); sphere-ndma-training-pack (page fetch failed); 15 uncaptured item
+pages (recorded in the manifest header).
+
+PACK WIRING: packs/humanitarian-standards/pack.yaml (class content,
+no services of its own, requires_content_at_first_boot false — on-demand;
+NOT enabled in appliance.yaml, operator decision; `compendium.packs
+validate` clean, same 4 pre-existing warnings). The pipeline's new
+"sphere" stage emits data/humanitarian-standards/ (files + index.json
+with the live per-item census + verbatim grant) OUTSIDE the core bundle:
+no bundle-manifest artifacts, no zims.json entries, no 64 GB budget
+count (source-versions visibility only). --skip-fetch re-classifies the
+staged page set and reuses staged pack files (strict; missing pages or
+not-recorded-as-cut missing files fail loudly). licenses.yaml: NO new
+keys (cc-by-4.0 already allowlisted).
+
+Verification: 26 new lane tests (tests/test_sphere.py — the plan's
+mandatory fixture matrix admit/drop-ND/drop-ARR/ambiguous across BOTH
+site layouts incl. ES "Por Esfera" and the JSON-LD-unusability pin,
+classification-before-staging proven by request logs, item+byte cap
+enforcement incl. cold-cut and offline cap replay, Wayback 403 fallback,
+offline strictness, pin mismatch loud) + 3 pipeline tests
+(tests/test_pipeline.py — pack artifact exists and is ABSENT from
+zims.json / the zims dir / the bundle manifest, offline
+missing-staged-pages failure, mock-transport live stage) + 1 payload-
+whitelist extension (tests/test_manifest.py). End-to-end against the
+REAL probed artifacts + REAL manifest entry: 17 admits, all sha256 pins
+verify, cap-cut recorded, 118,029,595 B. Suite: 1127 passed, 3 failed —
+the same pre-existing environmental failures on base reported at tasks
+1-5 (test_identity_install pinned-debs, 2 test_pipeline zimwriterfs —
+this worktree lacks data/tools), unrelated, reported not fixed. Ruff
+(scoped src tests) clean.
+
+FOLLOW-UPS recorded: (a) guest-side installer image/humanitarian-
+standards/install-*.sh does not exist — the pack lands dark until an
+operator enables it AND the installer ships (platform follow-up, same
+class as the hub media route); (b) the two no-transport Sphere zips
+(Short Workshop Pack 2023, Training Package 2018) unblock if a Wayback
+capture ever appears or the Cloudflare block lifts — re-run the probe;
+(c) 15 uncaptured item pages (incl. several Sphere-authored candidates)
+re-probe next wave; (d) re-order manifest urls to ship microlearning
+inside the cap if the owner wants it over another item.
