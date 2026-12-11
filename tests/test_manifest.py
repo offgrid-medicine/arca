@@ -3,7 +3,12 @@ from pathlib import Path
 import pytest
 import yaml
 
-from compendium.manifest import CONTENT_TYPES, ManifestError, load_manifest
+from compendium.manifest import (
+    CONTENT_TYPES,
+    ManifestError,
+    load_licenses,
+    load_manifest,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -2035,3 +2040,68 @@ def test_tranche2_ready_drops_recorded():
     all_urls = " ".join(u for name in TRANCHE2_READY_SOURCES for u in by_name[name].urls)
     for topic in TRANCHE2_READY_DROPPED:
         assert topic not in all_urls, f"dropped sheet leaked into a URL: {topic}"
+
+
+# --- Content tranche 2, Task 5: LibreTexts Español audited lane (rows 13-14) ---
+# Live probe 2026-12-10/11. The lane (src/compendium/libretexts.py, payload
+# libretexts-book) shipped with its full fixture matrix; the first probed
+# book — Microbiología (Sin límites) (spec row 13) — FAILED its per-page
+# license audit and was REJECTED (ruling T2-R3): two exported content pages
+# (15.3A, 15.3B) declare "not declared" licenses, three exported structural
+# pages (Licensing, Index, Glossary) carry no license statement, and the
+# export's own Detailed Licensing section says the resource's licensing
+# information "is not available at this time". Per the HSI/task-1 drop
+# discipline the rejection is recorded in the manifest section header and
+# pinned here — NO libretexts-book entry may exist (it would fail every
+# pipeline run, breaking the task-8 rebuild), and row 14 does not proceed
+# (B2 gates further titles on the first audit passing).
+
+TRANCHE2_LIBRETEXTS_BOOK = "libretexts-microbiologia-es"
+
+
+def test_tranche2_libretexts_book_rejected_no_manifest_entry():
+    by_name = _tranche2_sources()
+    assert TRANCHE2_LIBRETEXTS_BOOK not in by_name, (
+        "the rejected book must NOT be a manifest entry: it would fail the "
+        "pipeline's audit on every run (the rejection belongs in the "
+        "section header + ledger, the HSI drop discipline)"
+    )
+    assert not [
+        name for name in by_name if name.startswith("libretexts-")
+    ], "no LibreTexts source may ship while its audit is unpassed"
+
+
+def test_tranche2_libretexts_rejection_recorded_in_section_header():
+    text = (REPO_ROOT / "manifest.yaml").read_text()
+    header = text.index("Content tranche 2, Task 5")
+    section = text[header:]
+    # The live probe record: export mechanism, byte count + sha256 pin,
+    # the census, and the named offending pages.
+    assert "downloads.libretexts.org" in section
+    assert "espanol-59862" in section
+    assert "49,064,204" in section
+    assert "234928c4d56a706bb5f4705d19cf347be91b0569756e08d70e20ae1a77559cd2" in section
+    assert "782" in section, "the audited page-set size must be recorded"
+    assert "767" in section, "the CC BY-SA 4.0 census count must be recorded"
+    assert "not declared" in section
+    assert "15.3A" in section and "15.3B" in section
+    assert "not available at this time" in section, (
+        "the export's own Detailed Licensing disclaimer must be quoted"
+    )
+    # The verdict and its consequences.
+    assert "REJECTED" in section
+    assert "T2-R3" in section
+    assert "B2" in section, "row-14 gating must be recorded"
+    assert "no byte-identical Wayback replay" in section
+
+
+def test_tranche2_libretexts_no_new_license_keys():
+    # Only CC BY-SA 4.0 was found on the audited pages; licenses.yaml must
+    # not have gained keys for licenses that never survived a census.
+    licenses = load_licenses(REPO_ROOT / "licenses.yaml")
+    assert "cc-by-sa-4.0" in licenses
+    for key in licenses:
+        assert not key.startswith("libretexts-"), (
+            f"spurious lane-scoped license key {key!r}: licenses.yaml keys "
+            "are licenses, not lanes"
+        )

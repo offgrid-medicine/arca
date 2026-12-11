@@ -75,12 +75,14 @@ def stage_pdf_source_results(
         "html",
         "ocw-zip",
         "fema-is",
+        "libretexts-book",
         "video",
     ):
         # Placeholders are skipped (ruling R7); sources belonging to the
         # other build lanes (zim downloads, the MedlinePlus XML lane, the
         # CDC HTML scrape lane, the MIT OCW course-zip lane, the FEMA
-        # Independent Study course-zip lane, the OCW
+        # Independent Study course-zip lane, the LibreTexts per-book
+        # audited lane, the OCW
         # lecture-video media lane) must never be staged through the pdf
         # path.
         return []

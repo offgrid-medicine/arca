@@ -343,3 +343,80 @@ disproofs). Suite: 1071 passed, 3 failed — the same pre-existing
 environmental failures reported at tasks 1-3 (test_identity_install pinned
 debs, 2 test_pipeline zimwriterfs — this worktree lacks data/tools),
 unrelated to this task, reported not fixed. Ruff (scoped src tests) clean.
+
+### Task 5 — LibreTexts Español audited lane (spec rows 13-14) — 2026-12-11 — DONE (LANE SHIPPED; FIRST BOOK REJECTED AT PROBE)
+
+The wave's main new code landed: `src/compendium/libretexts.py` (payload
+`libretexts-book`), pipeline dispatch, 26 new tests. The live probe then ran
+the lane against the spec's first book — and the audit did its job: the book
+was REJECTED. Rulings and evidence below.
+
+LIVE EXPORT MECHANISM (designated probe step, 2026-12-10/11, all live):
+- The site's "Download Full Book (PDF)" toolbar button posts the coverpage
+  URL to the export job API `https://downloads.libretexts.org/api/v1/job`;
+  polling `GET /api/v1/job/<id>` finishes in ~7 min for a ~800-page book and
+  returns a STABLE per-book bookID (`espanol-59862` — identical across two
+  independently created jobs); `GET /api/v1/download/<bookID>/pdf` serves the
+  whole-book PDF (49,064,204 bytes, 1807 pages, %PDF magic). Re-download was
+  BYTE-IDENTICAL (sha256 234928c4d56a706bb5f4705d19cf347be91b0569756e08d70e20ae1a77559cd2),
+  so the per-file pin is stable while the server artifact cache holds.
+- Per-page license footers are real and extractable: every MindTouch page
+  HTML carries a `div.autoattribution` footer ("... is shared under a
+  <a href="creativecommons.org/licenses/by-sa/4.0">CC BY-SA 4.0</a> license
+  and was authored, remixed, and/or curated by ..."). The page set enumerates
+  breadth-first over the coverpage subtree from page HTML alone (each page
+  links its children; no API token needed — the legacy @api/deki endpoints
+  403 without a developer token, probed and abandoned).
+- Wayback: ZERO captures of the export download URL (CDX + availability API
+  2026-12-10) — documented absence, no pin (Task-2/3 discipline).
+
+AUDIT DESIGN (ruling T2-R3, the license filter before consumers at page
+granularity): stage the BFS page set under `staging/<source>/pages/` (URL-hash
+cache, resumable, `pages.jsonl` index); `audit_book_license(export_pages)`
+censuses every page's footer and raises `LibreTextsLicenseError` naming each
+offending page unless EVERY page resolves to the spec's admission set
+(cc-by-4.0 / cc-by-sa-4.0 / cc-by-nc-sa-4.0 — NOT the licenses.yaml
+verbatim-only ND keys). Only after the audit passes does the lane fetch the
+PDF export (sha256-pinned per staged filename) and build ONE PDF ZIM via the
+existing record shape; the census is stamped into the ZIM attribution.
+`--skip-fetch` re-audits the staged page set offline and fails loudly when
+it is missing. The PDF text layer is NOT the audit source (5 exported pages
+carry no license name there and the PDF has no link annotations; the site
+HTML is authoritative). The staged set is a conservative superset of the
+export's pages (verified: all 776 exported footer pages ⊆ the audited 782).
+
+LIVE CENSUS — Microbiología (Sin límites), spec row 13 (2026-12-11):
+782 pages staged and audited: 767 CC BY-SA 4.0; 15 REJECTED —
+- 15.3A: Anatomía del Ojo + 15.3B: Microbiota ocular normal: footer license
+  is an EMPTY-HREF anchor stating verbatim "not declared" (both SHIP in the
+  PDF export);
+- Licensing, Index, Glossary (+ Detailed Licensing, Front Matter, Back
+  Matter, TitlePage, InfoPage, Table of Contents): no footer sentence at
+  all (the first three SHIP in the export; their PDF footers read "is
+  shared under a license" with no name);
+- 4 "Scientific Calculator" helper pages under the book path: "not declared"
+  (not exported, but audited — the conservative-superset posture).
+The export's own DETAILED LICENSING section states: "Detailed licensing
+information for this resource is not available at this time." Even
+LibreTexts' server-side per-page census does not exist for this book.
+
+VERDICT: REJECTED — the shipped artifact contains pages with no declared
+license; shipping would violate the license gate. NO manifest entry is
+carried (an entry would fail every pipeline run, breaking the task-8
+rebuild); the rejection is recorded in the manifest Task-5 section header +
+pinned by 3 tests in tests/test_manifest.py — the tranche-1 OpenStax-ES /
+task-1 HSI drop discipline. Row 14 (further titles) does NOT proceed: B2
+gates further titles on the first audit passing cleanly — it did not. The
+ES micro/immuno gap stays OPEN (recorded follow-up); the lane stands ready
+for the next hand-picked candidate. licenses.yaml: NO new keys — the only
+license found on audited pages is CC BY-SA 4.0 (already allowlisted).
+
+Verification: 26 new tests (18 in tests/test_libretexts.py — the plan's
+step-1 fixture matrix incl. the live-observed "not declared" empty-href
+anchor and no-footer-sentence variants; 4 in tests/test_pipeline.py —
+audit-pass builds exactly one PDF ZIM with the census in the attribution,
+no-ZIM-on-audit-failure pinned end to end, loud --skip-fetch miss, mock-
+transport live lane; 3 in tests/test_manifest.py + 1 payload-consistency
+assertion folded into the lane tests). Suite: see just-check summary in the
+wave handoff (3 pre-existing environmental failures on base, unrelated).
+Ruff (scoped src tests) clean.

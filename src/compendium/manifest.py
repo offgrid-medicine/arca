@@ -26,6 +26,7 @@ PAYLOADS = {
     "html",
     "ocw-zip",
     "fema-is",
+    "libretexts-book",
     "video",
     "borden-books",
     "tool",
@@ -290,6 +291,8 @@ def _parse_source(entry: object, allowed: set[str]) -> Source:
         raise fail("'payload: ocw-zip' requires 'fetch_method: http'")
     if payload == "fema-is" and fetch_method != "http":
         raise fail("'payload: fema-is' requires 'fetch_method: http'")
+    if payload == "libretexts-book" and fetch_method != "http":
+        raise fail("'payload: libretexts-book' requires 'fetch_method: http'")
     if payload == "video" and fetch_method != "http":
         raise fail("'payload: video' requires 'fetch_method: http'")
     if payload == "borden-books" and fetch_method != "zim-download":

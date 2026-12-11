@@ -3540,3 +3540,44 @@ sources:
       timestamp-pinned id_ raw-bytes replay is the fetch fallback). ES
       disposition: no ES edition of the NRF exists on fema.gov (frameworks
       page carries EN annexes only) — EN only, recorded.
+
+  # --- Content tranche 2, Task 5: LibreTexts Español audited lane (spec rows 13-14)
+  # New lane shipped this task: src/compendium/libretexts.py, payload
+  # libretexts-book (pipeline dispatch + tests). Per-book mechanics probed
+  # LIVE 2026-12-10/11: the site's "Download Full Book (PDF)" toolbar button
+  # posts the coverpage URL to the export job API at downloads.libretexts.org
+  # (POST /api/v1/job {url}; poll GET /api/v1/job/<id> until finished; the
+  # stable per-book bookID (espanol-59862) serves GET
+  # /api/v1/download/<bookID>/pdf — 49,064,204 bytes, sha256
+  # 234928c4d56a706bb5f4705d19cf347be91b0569756e08d70e20ae1a77559cd2,
+  # re-downloaded byte-identical, so the per-file pin is stable while the
+  # server artifact cache holds; no byte-identical Wayback replay exists —
+  # CDX + availability API 2026-12-10, documented absence). Per-page license
+  # footers are real and extractable from each page's div.autoattribution
+  # ("... is shared under a <a href="creativecommons.org/licenses/by-sa/4.0">CC
+  # BY-SA 4.0</a> license and was authored, remixed, and/or curated by ...");
+  # the page set enumerates breadth-first over the coverpage subtree (each
+  # MindTouch page HTML carries its children's links — no API token needed).
+  # FIRST BOOK PROBED: Microbiología (Sin límites) (spec row 13) — AUDIT
+  # FAILED, REJECTED (ruling T2-R3: every exported page footer must resolve
+  # to an allowlisted license; mixed/unresolvable rejects the book loudly).
+  # Live census 2026-12-11 over the staged 782-page set: 767 pages CC BY-SA
+  # 4.0; 15 pages rejected — 15.3A: Anatomía del Ojo and 15.3B: Microbiota
+  # ocular normal carry the literal footer statement "not declared" (empty-
+  # href license anchor, verbatim); Licensing, Index, Glossary, Detailed
+  # Licensing, Front Matter, Back Matter, TitlePage, InfoPage, Table of
+  # Contents carry no footer sentence at all; 4 "Scientific Calculator"
+  # helper pages are "not declared". The PDF export itself ships 5 of those
+  # pages (15.3A, 15.3B, Licensing, Index, Glossary — their footers read "is
+  # shared under a license" with no name, and the PDF carries no CC link
+  # annotations), and the export's own DETAILED LICENSING section states
+  # verbatim: "Detailed licensing information for this resource is not available at this time." Verdict: the shipped artifact contains pages with no
+  # declared license — shipping would violate the license gate. NO ENTRY is
+  # carried (a manifest entry would fail the pipeline loudly on every run,
+  # breaking task 8's rebuild); the rejection is recorded here and pinned
+  # by tests/test_manifest.py, exactly the tranche-1 OpenStax-ES / task-1
+  # HSI drop discipline. Row 14 (further titles) does not proceed: B2 gates
+  # further titles on the first audit passing cleanly — it did not. The
+  # ES micro/immuno gap stays open; the lane stands ready for the next
+  # hand-picked candidate. licenses.yaml: NO new keys — the only license
+  # found on the audited pages is CC BY-SA 4.0 (already allowlisted).

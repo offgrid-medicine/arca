@@ -14,6 +14,10 @@ runs the whole content build in stage order:
     OCW course-zip lane — one course zip, one ZIM, ``payload: fema-is``
     sources go through the FEMA Independent Study course-zip lane — one
     complete-course zip, one ZIM per course edition; ``payload:
+    libretexts-book`` sources go through the LibreTexts Español audited
+    per-book lane — the per-page license audit must pass before the
+    whole-book PDF export is fetched and built into one ZIM per book;
+    ``payload:
     borden-books`` sources go through the Borden book lane — the pinned
     zimit ZIM is staged as a build input (never shipped, never
     cataloged) and one ZIM is built per enumerated book;
@@ -167,6 +171,7 @@ _ZIM_CREATORS = (
     ("openstax-", "OpenStax (Rice University)"),
     ("ocw-", "MIT OpenCourseWare"),
     ("fema-", "Federal Emergency Management Agency (FEMA)"),
+    ("libretexts-", "LibreTexts"),
     ("borden-", "Borden Institute (U.S. Army Medical Center of Excellence)"),
     ("who-", "World Health Organization"),
     ("fda-", "U.S. Food and Drug Administration"),
@@ -519,6 +524,7 @@ def _build_source_zims(
             "html",
             "ocw-zip",
             "fema-is",
+            "libretexts-book",
         ):
             continue
         if source.placeholder:
@@ -569,6 +575,18 @@ def _build_source_zims(
         if source.payload == "fema-is":
             built.append(
                 _build_fema_source_zims(
+                    source,
+                    staging_root=staging_root,
+                    zims_dir=zims_dir,
+                    license_map=license_map,
+                    skip_fetch=skip_fetch,
+                    transport=transport,
+                )
+            )
+            continue
+        if source.payload == "libretexts-book":
+            built.append(
+                _build_libretexts_source_zims(
                     source,
                     staging_root=staging_root,
                     zims_dir=zims_dir,
@@ -1635,6 +1653,114 @@ def _build_ocw_source_zims(
         "sha256": _sha256_file(out_path),
         "lang": source.languages[0],
         "inputs": [result],
+    }
+
+
+def _build_libretexts_source_zims(
+    source: Source,
+    *,
+    staging_root: Path,
+    zims_dir: Path,
+    license_map: dict[str, dict],
+    skip_fetch: bool,
+    transport=None,
+) -> dict:
+    """LibreTexts Español audited lane (tranche 2, Task 5): one book -> one ZIM.
+
+    The license filter runs BEFORE any consumer (ruling T2-R3): the
+    book's page set is enumerated breadth-first and staged under
+    ``staging/<source>/pages/`` (URL-hash cache, resumable); the
+    per-page license audit (:func:`compendium.libretexts.audit_book_license`)
+    must pass — EVERY page footer resolving to an admitted license —
+    or the whole book is rejected loudly and NO ZIM is built. Only then
+    is the whole-book PDF export fetched through the downloads service
+    job API into ``staging/<source>/<source.name>.pdf`` (sha256-pinned
+    per staged filename) and built into ONE PDF ZIM via
+    ``build_pdf_zim`` (the pdf lane's record shape, so zims.json and the
+    bundle manifest pick it up unchanged). The audit census is logged
+    and stamped into the ZIM index attribution.
+    ``--skip-fetch`` rebuilds offline from the staged page set and
+    re-audits it; a missing staged set is a loud stage failure, never a
+    download and never a silent skip.
+    """
+    from compendium.libretexts import (
+        audit_book_license,
+        fetch_book_export_pdf,
+        load_staged_pages,
+        stage_book_pages,
+    )
+    from compendium.zim import build_pdf_zim
+
+    staged_dir = staging_root / source.name
+    pages_dir = staged_dir / "pages"
+    if skip_fetch:
+        pages = load_staged_pages(pages_dir)
+        _log(
+            "zims",
+            f"{source.name}: {len(pages)} staged pages (cached, --skip-fetch)",
+        )
+    else:
+        pages = stage_book_pages(
+            source.urls[0], pages_dir, transport=transport
+        )
+        _log(
+            "zims",
+            f"{source.name}: staged {len(pages)} book pages -> {pages_dir}",
+        )
+
+    # The compliance gate: no audit pass -> no export fetch -> no ZIM.
+    audit = audit_book_license(pages)
+    _log(
+        "zims",
+        f"{source.name}: per-page license audit PASS — {audit.summary()}",
+    )
+
+    pdf_name = f"{source.name}.pdf"
+    pdf_result = fetch_book_export_pdf(
+        dataclasses.replace(source, name=pdf_name),
+        staged_dir,
+        transport=transport,
+    )
+    provenance = "cached" if pdf_result.from_cache else pdf_result.served_url
+    pins = source.sha256 or {}
+    pin_status = (
+        "pin verified"
+        if pdf_name in pins
+        else "UNPINNED (digest recorded; backfill into the manifest's "
+        "'sha256:' map)"
+    )
+    _log(
+        "zims",
+        f"{source.name}: {pdf_name} sha256:{pdf_result.sha256} {pin_status} "
+        f"provenance:{provenance} ({_human(pdf_result.bytes)})",
+    )
+
+    out_path = zims_dir / zim_filename(source)
+    build_pdf_zim(
+        [pdf_result.path],
+        _source_title(source),
+        source.languages[0],
+        out_path,
+        creator=_zim_creator(source.name),
+        attribution=(
+            f"Per-page license audit passed ({audit.summary()}). "
+            f"{_zim_attribution(source, license_map)}"
+        ),
+    )
+    _log(
+        "zims",
+        f"{source.name}: built {out_path.name} ({_human(out_path.stat().st_size)})",
+    )
+    return {
+        "path": out_path,
+        "source": source.name,
+        "title": _source_title(source),
+        "tiers": source.tiers,
+        "license_name": _license_name(source, license_map),
+        "type": source.content_type,
+        "sha256": _sha256_file(out_path),
+        "lang": source.languages[0],
+        "inputs": [pdf_result],
     }
 
 

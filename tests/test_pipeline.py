@@ -2935,3 +2935,257 @@ def test_university_stage_missing_media_collected_not_fatal(tmp_path, capsys):
         )
     ]
     assert any(a["path"].name == "import-manifest.tsv" for a in artifacts)
+
+
+# --- Content tranche 2, Task 5: LibreTexts Español audited lane --------------
+
+LIBRETEXTS_SOURCE_YAML = """\
+
+  - name: libretexts-microbiologia-es
+    title: "LibreTexts Español: Microbiología (Sin límites)"
+    payload: libretexts-book
+    content_type: textbook
+    license: cc-by-sa-4.0
+    url: https://espanol.libretexts.org/Bookshelves/Biologia/Microbiologia/Libro%3A_Microbiolog%C3%ADa_(Sin_l%C3%ADmites)
+    languages: [es]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+"""
+
+LIBRETEXTS_COVER_URL = (
+    "https://espanol.libretexts.org/Bookshelves/Biologia/Microbiologia/"
+    "Libro%3A_Microbiolog%C3%ADa_(Sin_l%C3%ADmites)"
+)
+LIBRETEXTS_EXPORT_PDF = b"%PDF-1.7 fake whole-book export for the pipeline test"
+LIBRETEXTS_EXPORT_SHA256 = hashlib.sha256(LIBRETEXTS_EXPORT_PDF).hexdigest()
+
+
+def _libretexts_page_html(url: str, title: str, license_href: str) -> str:
+    return f"""<!DOCTYPE html>
+<html><head><title>{title}</title></head><body>
+<div class="autoattribution"><p>This page titled
+<a class="internal mt-self-link" href="{url}">{title}</a>
+was last modified on Sat, 29 Oct 2022 23:38:48 GMT and is shared under a
+<a rel="nofollow" href="{license_href}" target="_blank">CC</a> license and was
+authored, remixed, and/or curated by LibreTexts. </p></div>
+</body></html>
+"""
+
+
+LIBRETEXTS_PAGES = [
+    (LIBRETEXTS_COVER_URL, "Libro: Microbiología (Sin límites)"),
+    (f"{LIBRETEXTS_COVER_URL}/1%3A_Introducci%C3%B3n", "1: Introducción"),
+    (f"{LIBRETEXTS_COVER_URL}/zz%3A_Back_Matter", "zz: Back Matter"),
+]
+
+
+@pytest.fixture
+def libretexts_content_dir(content_dir):
+    content, manifest_path = content_dir
+    manifest_path.write_text(manifest_path.read_text() + LIBRETEXTS_SOURCE_YAML)
+    # A previous live run staged the audited page set + the export PDF, so
+    # the zims stage works from cache under --skip-fetch.
+    staged = content / "staging" / "libretexts-microbiologia-es"
+    pages_dir = staged / "pages"
+    pages_dir.mkdir(parents=True)
+    index = []
+    for i, (url, title) in enumerate(LIBRETEXTS_PAGES):
+        name = f"{i:04d}.html"
+        (pages_dir / name).write_text(
+            _libretexts_page_html(
+                url, title, "https://creativecommons.org/licenses/by-sa/4.0"
+            )
+        )
+        index.append({"url": url, "title": title, "file": name})
+    (pages_dir / "pages.jsonl").write_text(
+        "".join(json.dumps(entry) + "\n" for entry in index)
+    )
+    (staged / "libretexts-microbiologia-es.pdf").write_bytes(LIBRETEXTS_EXPORT_PDF)
+    return content, manifest_path
+
+
+def _fake_build_pdf_zim(monkeypatch):
+    built = {}
+
+    def fake_build(pdf_paths, title, lang, out_path, **kwargs):
+        built["pdf_paths"] = [Path(p) for p in pdf_paths]
+        built["title"] = title
+        built["lang"] = lang
+        built["kwargs"] = kwargs
+        built["out_path"] = Path(out_path)
+        out_path = Path(out_path)
+        out_path.write_bytes(b"fake built libretexts zim")
+        return out_path
+
+    monkeypatch.setattr("compendium.zim.build_pdf_zim", fake_build)
+    return built
+
+
+def test_zims_stage_builds_libretexts_zim_after_audit_pass(
+    libretexts_content_dir, monkeypatch, capsys
+):
+    content, manifest_path = libretexts_content_dir
+    built = _fake_build_pdf_zim(monkeypatch)
+
+    assert run_without_skip_zim(content, manifest_path) == 0
+    out = capsys.readouterr().out
+
+    # ONE PDF ZIM, built from the staged export after the audit pass.
+    assert [p.name for p in built["pdf_paths"]] == ["libretexts-microbiologia-es.pdf"]
+    assert built["out_path"].name == "libretexts_microbiologia_es_2026-12.zim"
+    assert built["out_path"].parent == content / "zims"
+    assert built["title"] == "LibreTexts Español: Microbiología (Sin límites)"
+    assert built["lang"] == "es"
+    assert "libretexts-microbiologia-es" in out
+    assert "audit" in out
+    assert "cc-by-sa-4.0" in out
+
+    # The audit census appears in the index attribution footer.
+    assert "cc-by-sa-4.0" in built["kwargs"]["attribution"]
+
+    # One zims.json entry (schema v3) for the built book ZIM.
+    catalog = json.loads((content / "zims" / "zims.json").read_text())
+    by_name = {entry["name"]: entry for entry in catalog}
+    assert by_name["libretexts_microbiologia_es_2026-12"] == {
+        "name": "libretexts_microbiologia_es_2026-12",
+        "title": "LibreTexts Español: Microbiología (Sin límites)",
+        "lang": "es",
+        "tiers": [2, 3],
+        "source": "libretexts-microbiologia-es",
+        "license_name": "CC BY-SA 4.0",
+        "type": "textbook",
+        "kind": "zim",
+    }
+
+    # The bundle manifest records the built ZIM with provenance.
+    bundle = json.loads((content / "bundle-manifest.json").read_text())
+    entries = [
+        a for a in bundle["artifacts"] if "libretexts_microbiologia" in a["path"]
+    ]
+    assert len(entries) == 1
+    assert "libretexts-microbiologia-es" in entries[0]["provenance"]
+
+
+def test_zims_stage_no_zim_on_audit_failure(
+    libretexts_content_dir, monkeypatch, capsys
+):
+    # The license filter before consumers, pinned end to end: one staged
+    # page under a CC BY-NC-ND footer fails the audit loudly, and NO ZIM
+    # is built (the ZIM build never runs).
+    content, manifest_path = libretexts_content_dir
+    built = _fake_build_pdf_zim(monkeypatch)
+    pages_dir = content / "staging" / "libretexts-microbiologia-es" / "pages"
+    index = (pages_dir / "pages.jsonl").read_text().splitlines()
+    first = json.loads(index[1])
+    (pages_dir / first["file"]).write_text(
+        _libretexts_page_html(
+            first["url"],
+            "1: Introducción",
+            "https://creativecommons.org/licenses/by-nc-nd/4.0",
+        )
+    )
+
+    assert run_without_skip_zim(content, manifest_path) == 1
+    err = capsys.readouterr().err
+    assert "zims" in err
+    assert "1: Introducción" in err
+    assert "cc-by-nc-nd-4.0" in err
+    assert not built
+    assert not (content / "zims" / "libretexts_microbiologia_es_2026-12.zim").exists()
+
+
+def test_libretexts_skip_fetch_with_missing_staged_pages_fails(
+    libretexts_content_dir, capsys
+):
+    # Offline mode is strict: without the staged audited page set the lane
+    # fails loudly, never a download, never a silent skip.
+    content, manifest_path = libretexts_content_dir
+    shutil.rmtree(content / "staging" / "libretexts-microbiologia-es")
+
+    assert run_without_skip_zim(content, manifest_path) == 1
+    err = capsys.readouterr().err
+    assert "zims" in err
+    assert "libretexts-microbiologia-es" in err
+
+
+def test_libretexts_lane_fetches_pages_and_export_with_mock_transport(
+    content_dir, monkeypatch, tmp_path
+):
+    # A live (mock-transport) run stages the page set + export through the
+    # fetch machinery, audits, and builds — the OCW lane test pattern.
+    import dataclasses
+
+    import httpx
+
+    from compendium.libretexts import EXPORT_API_BASE
+    from compendium.manifest import load_licenses, load_manifest
+    from compendium.pipeline import _build_libretexts_source_zims
+
+    pages = {
+        url: _libretexts_page_html(
+            url, title, "https://creativecommons.org/licenses/by-sa/4.0"
+        )
+        for url, title in LIBRETEXTS_PAGES
+    }
+    # The cover links its children; BFS discovers the rest of the book.
+    cover_url, children = LIBRETEXTS_PAGES[0][0], LIBRETEXTS_PAGES[1:]
+    pages[cover_url] = pages[cover_url].replace(
+        "</body>",
+        "<ul>"
+        + "".join(f'<li><a href="{url}">{title}</a></li>' for url, title in children)
+        + "</ul></body>",
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url in pages:
+            return httpx.Response(200, text=pages[url])
+        if url == f"{EXPORT_API_BASE}/job":
+            return httpx.Response(200, json={"data": {"id": "job-9"}})
+        if url == f"{EXPORT_API_BASE}/job/job-9":
+            return httpx.Response(
+                200, json={"data": {"status": "finished", "bookID": "es-9"}}
+            )
+        if url == f"{EXPORT_API_BASE}/download/es-9/pdf":
+            return httpx.Response(200, content=LIBRETEXTS_EXPORT_PDF)
+        return httpx.Response(404, text="not found")
+
+    def fake_build(pdf_paths, title, lang, out_path, **kw):
+        out_path = Path(out_path)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(b"fake zim")
+        return out_path
+
+    monkeypatch.setattr("compendium.zim.build_pdf_zim", fake_build)
+
+    _, manifest_path = content_dir
+    manifest_path.write_text(manifest_path.read_text() + LIBRETEXTS_SOURCE_YAML)
+    (source,) = [
+        s
+        for s in load_manifest(manifest_path, LICENSES)
+        if s.name == "libretexts-microbiologia-es"
+    ]
+
+    record = _build_libretexts_source_zims(
+        dataclasses.replace(
+            source, sha256={"libretexts-microbiologia-es.pdf": LIBRETEXTS_EXPORT_SHA256}
+        ),
+        staging_root=tmp_path / "staging",
+        zims_dir=tmp_path / "zims",
+        license_map=load_licenses(LICENSES),
+        skip_fetch=False,
+        transport=httpx.MockTransport(handler),
+    )
+
+    assert record["path"].name == "libretexts_microbiologia_es_2026-12.zim"
+    assert record["source"] == "libretexts-microbiologia-es"
+    assert record["lang"] == "es"
+    assert len(record["sha256"]) == 64
+    staged = tmp_path / "staging" / "libretexts-microbiologia-es"
+    assert (staged / "libretexts-microbiologia-es.pdf").is_file()
+    assert (staged / "pages" / "pages.jsonl").is_file()
+    (input_result,) = record["inputs"]
+    assert input_result.sha256 == LIBRETEXTS_EXPORT_SHA256
+    assert not input_result.from_cache
