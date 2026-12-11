@@ -531,3 +531,70 @@ capture ever appears or the Cloudflare block lifts — re-run the probe;
 (c) 15 uncaptured item pages (incl. several Sphere-authored candidates)
 re-probe next wave; (d) re-order manifest urls to ship microlearning
 inside the cap if the owner wants it over another item.
+
+### Task 7 — Curriculum wiring — 2026-12-11 — DONE
+
+All 21 admitted tranche-2 core ZIMs wired into `curriculum.yaml` (one
+item per language ZIM, refs derived from the manifest with the
+pipeline's own `zim_filename()` so they resolve against the rebuilt
+zims.json semantics task 8 will produce). Dropped/rejected sources of
+the wave carry NO reference (task-1 HSI, task-2 IS-800.d/IS-3/IS-360,
+task-5 LibreTexts microbiologia, Sphere pack) — asserted by the new
+test's positive list. Every note/checklist line is bilingual; ES-first
+item ordering preserved (script-audited: zero violations across all
+modules). `paho_es_admin_es_2026-12` is ONE ZIM bundling the 8-title
+PAHO curation, so it is referenced four times with facet-appropriate
+notes (validator permits repeated refs — existing precedent
+who_training/ocw_global_medicine).
+
+School/module mapping (new material in **bold**):
+
+- **chw** — NEW module `household-emergency-preparedness` (module 3 of
+  6, sequenced right after `first-aid-and-emergencies` since it assumes
+  first-aid concepts — judgment call, placement recorded): the L0
+  household layer — **ready_gov_household_es/en**, **ready_gov_hazards_es/en**,
+  **fema_is_909_es/en**. IS-360 dropped at task 2 → correctly absent.
+  Checklist +3 (family plan/kit, hazard-appropriate advice, the CHW's
+  neighborhood role). Flood sheet documented EN-only inside the hazards
+  notes (task-4 drop record).
+- **nurse-tech** — `microbiology-and-infection-prevention`:
+  **who_wash_fit_2e_es/en** (ES-first) + **paho_es_admin_es** (immunization
+  program facet). Checklist +2 (WASH FIT steps; immunization
+  strategy→daily work).
+- **clinical** — `guidelines-trauma-and-global-health`: **who_ipc_outbreak_toolkit_es/en**
+  (ES-first). Checklist +1 (toolkit core actions on a scenario).
+  `clinical-reference-tools`: **who_laboratory_biosafety_manual_4e_es/en**
+  (ES-first) + **nih_biosafety_monograph_2015_en** (EN-only, marked).
+  Checklist +1 (LBM4 risk assessment on a specimen question).
+- **admin** — `field-epidemiology`: **paho_es_admin_es** (surveillance
+  facet: community event-based surveillance, dengue early alert, facility
+  outbreaks). `health-information-systems`: **paho_es_admin_es** (info-
+  systems evaluation facet). `global-health-programs`: **paho_es_admin_es**
+  (networks framework + Immunization Plan of Action 2030 facets) +
+  **who_quality_immunization_2022_es/en** (ES-first). NEW module
+  `emergency-management-frameworks` (module 5 of 6, after
+  `emergency-preparedness-and-outbreaks`, before
+  `health-administration-reference`): the NRF-first resolution of the
+  dropped IS-800.d per the controller's instruction — **fema_nrf_en** +
+  **fema_is_703b_en**, **fema_is_75_en**, **fema_is_288a_en** (IS-288.a
+  is the Role of VOLUNTARY ORGANIZATIONS course, spec row 10 PDS →
+  admin L4, NOT the PIO course — manifest title verified before writing
+  the note), **fema_is_505_en** (religious literacy). Checklists +1 each
+  module.
+
+Tests: `tests/test_curriculum.py` gains
+`test_repo_curriculum_wires_every_tranche2_zim` — loads the real
+manifest, derives each tranche-2 ZIM name via `zim_filename()` (the
+same derivation zims.json uses), and asserts every one is a curriculum
+item ref; the dropped-source names are absent from the positive list.
+Ref resolution additionally verified locally by running
+`validate_curriculum` against the simulated rebuilt inventory (tranche-1
+refs ∪ 21 derived names): PASS, all four schools at 6 modules.
+
+Suite: 1128 passed, 3 failed — the same pre-existing environmental
+failures on base reported at tasks 1-6 (test_identity_install
+pinned-debs, 2 test_pipeline zimwriterfs — this worktree lacks
+data/tools), unrelated, reported not fixed. `test_curriculum.py`: 10
+passed, 1 skipped (zims.json sync test — zims.json is pipeline output,
+built by task 8; the simulated-inventory validation above stands in).
+Ruff (scoped src tests) clean.

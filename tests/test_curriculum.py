@@ -11,6 +11,8 @@ from compendium.curriculum import (
     load_curriculum,
     validate_curriculum,
 )
+from compendium.manifest import load_manifest
+from compendium.pipeline import zim_filename
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -21,6 +23,34 @@ ZIM_NAMES = {
     "wikibooks_es_all_maxi_2026-10",
     "who_training_es_2026-12",
 }
+
+# Content tranche 2 (2026-12): every admitted core source of the wave must
+# be wired into the curriculum. Dropped/rejected sources of the wave are
+# deliberately absent (who-hospital-safety-index, IS-800.d/IS-3/IS-360,
+# libretexts microbiologia, sphere) — never reference them.
+TRANCHE2_SOURCES = [
+    "who-ipc-outbreak-toolkit",
+    "who-ipc-outbreak-toolkit-es",
+    "paho-es-admin",
+    "who-wash-fit-2e",
+    "who-wash-fit-2e-es",
+    "who-quality-immunization-2022",
+    "who-quality-immunization-2022-es",
+    "who-laboratory-biosafety-manual-4e",
+    "who-laboratory-biosafety-manual-4e-es",
+    "nih-biosafety-monograph-2015",
+    "fema-is-288a-en",
+    "fema-is-703b-en",
+    "fema-is-75-en",
+    "fema-is-505-en",
+    "fema-is-909-en",
+    "fema-is-909-es",
+    "ready-gov-household-en",
+    "ready-gov-household-es",
+    "ready-gov-hazards-en",
+    "ready-gov-hazards-es",
+    "fema-nrf",
+]
 
 
 def test_load_valid_curriculum():
@@ -104,6 +134,33 @@ def test_repo_curriculum_validates_against_shipped_zims():
         assert 4 <= len(school.modules) <= 6
         for module in school.modules:
             assert module.checklist, f"{module.id} needs a checklist"
+
+
+def test_repo_curriculum_wires_every_tranche2_zim():
+    """Each content-tranche-2 core ZIM (name derived from the manifest the
+    same way the pipeline's zims.json catalog derives it) must be referenced
+    by at least one curriculum item — the wave is not wired until every
+    shipped ZIM has a learning path."""
+    sources = {
+        s.name: s
+        for s in load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    }
+    missing = [name for name in TRANCHE2_SOURCES if name not in sources]
+    assert not missing, f"tranche-2 sources absent from manifest: {missing}"
+    expected = {zim_filename(sources[name]).removesuffix(".zim") for name in TRANCHE2_SOURCES}
+
+    curriculum = load_curriculum(REPO_ROOT / "curriculum.yaml")
+    refs = {
+        item.ref
+        for school in curriculum.schools
+        for module in school.modules
+        for item in module.items
+        if item.kind == "zim"
+    }
+    unwired = expected - refs
+    assert not unwired, (
+        f"tranche-2 ZIMs not wired into curriculum.yaml: {sorted(unwired)}"
+    )
 
 
 def test_repo_curriculum_has_no_identical_en_es_fields():
