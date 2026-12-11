@@ -26,6 +26,8 @@ PAYLOADS = {
     "html",
     "ocw-zip",
     "fema-is",
+    "libretexts-book",
+    "sphere-resource",
     "video",
     "borden-books",
     "tool",
@@ -107,7 +109,12 @@ class Source:
     # one ZIM per book, the Borden lane, content-quality Task 4),
     # "tool" (a pinned appliance runtime binary — the Kolibri pex — staged
     # by the university stage as an appliance INPUT: never a ZIM, never in
-    # zims.json; university pack, Task 4), or
+    # zims.json; university pack, Task 4),
+    # "sphere-resource" (a per-item licensed harvest of the Sphere
+    # website's resources subset: item pages classify BEFORE their files
+    # stage; admitted items build into the on-demand
+    # ``humanitarian-standards`` pack under data/<pack>/ — never a core
+    # ZIM, never in zims.json; content tranche 2, Task 6), or
     # "api" (a
     # bespoke lane: REST/SPARQL APIs, web pages — anything the generic
     # pdf/zim/xml/html/ocw-zip staging does not consume).
@@ -290,6 +297,10 @@ def _parse_source(entry: object, allowed: set[str]) -> Source:
         raise fail("'payload: ocw-zip' requires 'fetch_method: http'")
     if payload == "fema-is" and fetch_method != "http":
         raise fail("'payload: fema-is' requires 'fetch_method: http'")
+    if payload == "libretexts-book" and fetch_method != "http":
+        raise fail("'payload: libretexts-book' requires 'fetch_method: http'")
+    if payload == "sphere-resource" and fetch_method != "http":
+        raise fail("'payload: sphere-resource' requires 'fetch_method: http'")
     if payload == "video" and fetch_method != "http":
         raise fail("'payload: video' requires 'fetch_method: http'")
     if payload == "borden-books" and fetch_method != "zim-download":

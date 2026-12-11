@@ -41,6 +41,11 @@ FEMA_SOURCES = {
     "fema-is-907-en": "IS-907-Complete.zip",
     "fema-is-240b-en": "IS-0240_Complete.zip",
     "fema-is-242b-en": "IS-242.b_Complete.zip",
+    # Tranche 2, Task 2 (probe 2026-12-10): the catalog extras whose live
+    # materials pages list a complete-course-style zip. IS-75's upstream
+    # filename carries spaces, percent-encoded in the pinned URL.
+    "fema-is-703b-en": "IS-703b_Complete.zip",
+    "fema-is-75-en": "All%20Files%20Zipped.zip",
 }
 
 

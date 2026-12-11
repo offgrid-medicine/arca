@@ -2239,6 +2239,9 @@ sources:
   # fetched live, 94210958 bytes) is a different document 20x the research
   # estimate — flagged to the owner as an explicit substitution candidate,
   # not silently swapped in. Findings recorded in the task report.
+  # RESOLVED 2026-12-10: the owner gate defaulted to include-if-license-clean
+  # (spec Q1, ruling T2-R2, no veto on record) and the Monograph shipped as
+  # nih-biosafety-monograph-2015 — see "Content tranche 2, Task 3" below.
 
   - name: cdc-emergency-response-guide
     content_type: reference
@@ -2398,3 +2401,1399 @@ sources:
       under static_resources/ with the standard 32-hex content-hash name
       prefixes). Download page checked live 2026-12-07 (HTTP 200):
       https://ocw.mit.edu/courses/hst-176-cellular-and-molecular-immunology-fall-2005/download/
+
+  # --- Content tranche 2, Task 1: iris/PAHO batch completion (spec rows 1-6) ---
+  # The tranche-1 gap closure + facility-resilience batch, probed live
+  # 2026-12-10 via the DSpace REST chain (pid/find -> item -> bundles ->
+  # bitstreams) on iris.who.int / iris.paho.org. Every URL below is a
+  # bitstream UUID resolved that day (never invented), full-byte fetched,
+  # sha256-pinned per staged file. Every title's license was verified
+  # PER-TITLE, both sources: the iris item's dc.rights metadata AND the
+  # fetched PDF's copyright page must carry CC BY-NC-SA 3.0 IGO.
+  # Wayback pins (non-US-gov standing rule): only where a byte-identical
+  # `id_` replay exists — each candidate was full-byte fetched 2026-12-10
+  # and its sha256 compared to the pinned official bytes. Captures that
+  # exist but are NOT byte-identical (iris re-served the file after capture)
+  # are documented in the entry note, never pinned.
+  # DROPPED at probe 2026-12-10 (license gate): who-hospital-safety-index —
+  # spec row 4. The current edition (Hospital safety index: guide for
+  # evaluators, 2nd ed, WHO/PAHO 2015, iris 10665/258966) and its companion
+  # evaluation-forms PDF BOTH print "All rights reserved. Publications are
+  # available on the WHO web site (www.who.int) and PAHO web site
+  # (www.paho.org)." on their copyright pages (checked on the fetched
+  # files), and the iris item carries NO dc.rights license metadata (its
+  # LICENSE bundle reads "Some rights reserved for titles under CC BY-NC-SA
+  # 3.0 IGO licence. OTHERWISE, ALL RIGHTS RESERVED."). No newer edition
+  # exists on iris (2015 2e is current). Row 4 is dropped with this record,
+  # not assumed, per the spec's per-title gate. ES edition check moot.
+  # Row-2 curation REJECTED candidates (all "Todos los derechos
+  # reservados" on the fetched copyright pages, no dc.rights — ARR,
+  # documented not forced): Hospitales en redes integradas de servicios de
+  # salud (2018, 10665.2/49098), Guía de campo sobre la inmunización
+  # materna y neonatal (2017, 10665.2/34149), Curso de gerencia PAI
+  # (2006, 10665.2/51772), MOPECE Módulos 4+5 (2017, 10665.2/55842/.55843),
+  # Detección temprana, evaluación y respuesta (2015, 10665.2/10115).
+  # Budget: 16 PDFs, 67,506,672 bytes total (rows 1-6 estimate was ~80 MB).
+
+  # Row 1 (gap closure per ruling T2-R1): the WHO/PAHO IPC-outbreak
+  # framework & toolkit the tranche-1 spec table named but that never
+  # shipped. EN = 2021 national-level edition; the ES edition check
+  # resolved on iris.who.int (the 2023-published Spanish translation of
+  # the same document) and ships as its own entry. ES disposition for all
+  # other rows recorded per entry below.
+  - name: who-ipc-outbreak-toolkit
+    content_type: guideline
+    title: "WHO Framework and Toolkit for Infection Prevention and Control in Outbreak Preparedness, Readiness and Response at the National Level (2021)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.who.int/server/api/core/bitstreams/1688ac8b-9559-48fc-aac9-7a3a4f20c8da/content#who-ipc-outbreak-toolkit-en.pdf"
+      - "https://web.archive.org/web/20251207234118id_/https://iris.who.int/server/api/core/bitstreams/1688ac8b-9559-48fc-aac9-7a3a4f20c8da/content#who-ipc-outbreak-toolkit-en.pdf"
+    languages: [en]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      who-ipc-outbreak-toolkit-en.pdf: 03277861988c1394f4ef52609571d1d8a9853f1039c7fcb3e4b03ad2d23bdd03
+    license_note: >-
+      Tranche-1 gap closure (ruling T2-R1): the IPC-outbreak framework &
+      toolkit was in the tranche-1 spec table but never shipped; this entry
+      records the closure. iris item 10665/345251 dc.rights: "CC BY-NC-SA
+      3.0 IGO"; PDF copyright page (checked 2026-12-10 on the fetched file):
+      "Some rights reserved. This work is available under the Creative
+      Commons Attribution-NonCommercial-ShareAlike 3.0 IGO licence (CC
+      BY-NC-SA 3.0 IGO; https://creativecommons.org/licenses/by-nc-sa/3.0/
+      igo)." WHO copyright policy:
+      https://www.who.int/about/policies/publishing/copyright. IGO
+      re-license condition: verbatim copies keep the CC BY-NC-SA 3.0 IGO
+      notice; any adapted or translated derivative re-licenses CC BY-NC-SA
+      (plain) with the WHO non-endorsement disclaimer. Title: Framework and
+      toolkit for infection prevention and control in outbreak
+      preparedness, readiness and response at the national level, Geneva:
+      WHO; 2021, ISBN 9789240032729. ES edition: ships as
+      who-ipc-outbreak-toolkit-es (resolved on iris.who.int 2026-12-10).
+      URL verified live 2026-12-10: HTTP 200, %PDF magic, 779557 bytes;
+      Wayback pin 20251207234118 id_ full-byte fetched and byte-identical
+      (same sha256).
+
+  - name: who-ipc-outbreak-toolkit-es
+    content_type: guideline
+    title: "OMS Marco y conjunto de herramientas para la prevención y el control de infecciones frente a los brotes, nivel nacional (edición en español)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.who.int/server/api/core/bitstreams/d74757a1-d307-4171-98fe-c34d5fcb318a/content#who-ipc-outbreak-toolkit-es.pdf"
+    languages: [es]
+    tiers: [2, 3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      who-ipc-outbreak-toolkit-es.pdf: 469b122cc45a780f1c729a609596d4c888bf40ab43fff37de0b0b0d888e9ef21
+    license_note: >-
+      Spanish edition of the 2021 IPC-outbreak framework & toolkit (ISBN
+      9789240118645; the Spanish translation iris published 2023). iris
+      item 10665/384371 dc.rights: "CC BY-NC-SA 3.0 IGO"; PDF copyright
+      page (checked 2026-12-10 on the fetched file): "Algunos derechos
+      reservados. Esta obra está disponible en virtud de la licencia 3.0
+      OIG Reconocimiento-NoComercial-CompartirIgual de Creative Commons
+      (CC BY-NC-SA 3.0 IGO;
+      https://creativecommons.org/licenses/by-nc-sa/3.0/igo)." WHO
+      copyright policy:
+      https://www.who.int/about/policies/publishing/copyright. IGO
+      re-license condition applies (verbatim copies keep the IGO notice;
+      derivatives re-license CC BY-NC-SA plain with the WHO
+      non-endorsement disclaimer). URL verified live 2026-12-10: HTTP 200,
+      %PDF magic, 2235083 bytes. Wayback: no byte-identical Wayback replay
+      exists (CDX query 2026-12-10: zero captures of this bitstream URL).
+
+  # Row 2 (B1): PAHO ES administration curation — 8 hand-picked ES-native
+  # titles from iris.paho.org across the three syllabus pillars (2
+  # health-services management / network governance, 3 immunization-program
+  # management, 3 epidemiological-surveillance field guides). Every title
+  # passed the per-title gate: dc.rights "Attribution-NonCommercial-
+  # ShareAlike 3.0 IGO" AND a fetched copyright page carrying CC BY-NC-SA
+  # 3.0 IGO. ES disposition: ES-native (zero MT). Rejected ARR candidates
+  # recorded in the section header.
+  - name: paho-es-admin
+    content_type: guideline
+    title: "OPS Gestión y Administración de Servicios de Salud (curaduría ES)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.paho.org/server/api/core/bitstreams/dde93e86-a6b1-4c68-9ad4-82c126a639f7/content#paho-redes-integradas-marco-2025.pdf"
+      - "https://iris.paho.org/server/api/core/bitstreams/5019a4de-7b5c-4fc9-9604-eb0cdb19c143/content#paho-evaluacion-sistemas-informacion-salud-2022.pdf"
+      - "https://iris.paho.org/server/api/core/bitstreams/62fc16da-7969-40fc-86cb-2f9d30285371/content#paho-estrategia-nacional-inmunizacion-2023.pdf"
+      - "https://iris.paho.org/server/api/core/bitstreams/8bf77670-bc84-4ba7-97f3-a996023f2a00/content#paho-plan-despliegue-vacunacion-covid19-2021.pdf"
+      - "https://web.archive.org/web/20261013013929id_/https://iris.paho.org/server/api/core/bitstreams/8bf77670-bc84-4ba7-97f3-a996023f2a00/content#paho-plan-despliegue-vacunacion-covid19-2021.pdf"
+      - "https://iris.paho.org/server/api/core/bitstreams/ffa4b0d0-ff09-4b61-a46d-1c89aaecbac3/content#paho-plan-accion-inmunizacion-2030-2025.pdf"
+      - "https://iris.paho.org/server/api/core/bitstreams/f62157b7-dfea-4ae2-8fff-2829762dc08e/content#paho-brotes-patogenos-establecimientos-2026.pdf"
+      - "https://iris.paho.org/server/api/core/bitstreams/d2aeb131-c449-4460-b064-c3eacc968647/content#paho-alerta-respuesta-temprana-dengue-2021.pdf"
+      - "https://web.archive.org/web/20261012201351id_/https://iris.paho.org/server/api/core/bitstreams/d2aeb131-c449-4460-b064-c3eacc968647/content#paho-alerta-respuesta-temprana-dengue-2021.pdf"
+      - "https://iris.paho.org/server/api/core/bitstreams/a73fa58c-e1ef-4c8b-9e90-0baa2c84fc63/content#paho-vigilancia-eventos-comunidad-2026.pdf"
+    languages: [es]
+    tiers: [2, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      paho-redes-integradas-marco-2025.pdf: 8b543f750b643d68e97bcbf4d8b478abec25d212dce0db791dfb2e7b8a0de22e
+      paho-evaluacion-sistemas-informacion-salud-2022.pdf: 2ee00d68645b8e29df3091ec7281fd660a8d901a642c706460ecf53badfeb4bf
+      paho-estrategia-nacional-inmunizacion-2023.pdf: f8aa01ecc97b9d79048b6973366b572a2414be6d1b6a6cf2bafd946b19737f5b
+      paho-plan-despliegue-vacunacion-covid19-2021.pdf: 4a412c7318f4e3554c7e45c39f3f84d585cfcef961be0f5c67fd9bf804fee3df
+      paho-plan-accion-inmunizacion-2030-2025.pdf: 31e77d5bdc93aea1c8c5173d6f7f16eafa5f3fe06e1624d9ceab2c3b6062e21e
+      paho-brotes-patogenos-establecimientos-2026.pdf: de465dbffe09a342cdccea942869c81748a488fbcff2f61cb80af48a9bb60d8a
+      paho-alerta-respuesta-temprana-dengue-2021.pdf: aa5cbebe32dae04c3ff5449ae12935f747d41eab9a7378e8e1ca3a21f98b48d2
+      paho-vigilancia-eventos-comunidad-2026.pdf: 3baa6b7ba1030bbea0fa519bf7f956f036e59aaaf4ce20707fd686b1fa990f02
+    license_note: >-
+      PAHO permissions page (paho.org/en/publications/permissions-and-licensing,
+      quoted in the tranche-2 spec, baseline verified 2026-12-07): "PAHO's
+      open access applies to: all publications published by PAHO CC BY-NC-SA
+      3.0 IGO" and "Permission from PAHO is not required for the use of PAHO
+      materials issued under the Creative Commons
+      Attribution-NonCommercial-ShareAlike 3.0 Intergovernmental Organization
+      (CC BY-NC-SA 3.0 IGO) license." Every title below was verified per-title
+      2026-12-10: the iris item's dc.rights reads "Attribution-
+      NonCommercial-ShareAlike 3.0 IGO" AND the fetched PDF's copyright page
+      carries "Algunos derechos reservados. Esta obra está disponible en
+      virtud de la licencia ... (CC BY-NC-SA 3.0 IGO)". IGO re-license
+      condition: verbatim copies keep the IGO notice; any adapted or
+      translated derivative re-licenses CC BY-NC-SA (plain, non-IGO) with
+      the OPS/PAHO non-endorsement disclaimer. Titles (iris.paho.org, all
+      verified live 2026-12-10 with %PDF magic; pillar in parentheses):
+      Actualización del marco conceptual y operacional para las redes
+      integradas de servicios de salud en las Américas (2025, 10665.2/69016,
+      1668453 B — health-services management); Evaluación funcional en
+      sistemas de información para la salud (2022, 10665.2/55941, 1532671 B
+      — management / information systems); Guía para elaborar una estrategia
+      nacional de inmunización (2023, 10665.2/58584, 351593 B — immunization
+      management); Guía para elaborar un plan nacional de despliegue y
+      vacunación para las vacunas contra la COVID-19 (2021, 10665.2/53345,
+      20157180 B — immunization management; Wayback pin 20261013013929 id_
+      full-byte fetched and byte-identical, same sha256); Plan de acción
+      regional sobre inmunización para las Américas 2030 (2025,
+      10665.2/67808, 5601173 B — immunization policy); Guía práctica para el
+      abordaje de brotes por patógenos transmisibles en establecimientos de
+      salud en las Américas (2026, 10665.2/72286, 1980008 B — outbreak
+      field guide); Sistema de alerta y respuesta temprana ante brotes de
+      dengue: guía operativa (2021, 10665.2/53961, 7852443 B — surveillance
+      field guide; Wayback pin 20261012201351 id_ full-byte fetched and
+      byte-identical, same sha256); Guía para la aplicación de la
+      vigilancia de eventos basada en la comunidad (2026, 10665.2/71960,
+      8859047 B — community event-based surveillance). The other six
+      bitstreams have no byte-identical Wayback replay (CDX query
+      2026-12-10: zero captures). URL verified live 2026-12-10: every
+      bitstream HTTP 200, %PDF magic, byte counts as listed. ES status:
+      ES-native, zero MT.
+
+  # Row 3: WHO WASH FIT 2e (2022). ES edition check resolved on
+  # iris.who.int (2023-published Spanish translation of the 2nd edition).
+  - name: who-wash-fit-2e
+    content_type: guideline
+    title: "WHO/UNICEF WASH FIT: A Practical Guide for Improving Quality of Care through Water, Sanitation and Hygiene in Health Care Facilities, 2nd ed (2022)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.who.int/server/api/core/bitstreams/e992081c-6d92-4511-b091-ce2059820ae7/content#who-wash-fit-2e-en.pdf"
+      - "https://web.archive.org/web/20251104054642id_/https://iris.who.int/server/api/core/bitstreams/e992081c-6d92-4511-b091-ce2059820ae7/content#who-wash-fit-2e-en.pdf"
+    languages: [en]
+    tiers: [2, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      who-wash-fit-2e-en.pdf: 44e27f6b4d9d2b308de02f26b936bc55e13546a805064c0a1f22f1f85b0ad1d4
+    license_note: >-
+      iris item 10665/353411 dc.rights: "CC BY-NC-SA 3.0 IGO"; PDF copyright
+      page (checked 2026-12-10 on the fetched file): "Some rights reserved.
+      This work is available under the Creative Commons
+      Attribution-NonCommercial-ShareAlike 3.0 IGO licence (CC BY-NC-SA 3.0
+      IGO; https://creativecommons.org/licenses/by-nc-sa/3.0/igo)." WHO
+      copyright policy:
+      https://www.who.int/about/policies/publishing/copyright. IGO re-license
+      condition applies (verbatim copies keep the IGO notice; derivatives
+      re-license CC BY-NC-SA plain with the WHO non-endorsement disclaimer).
+      Title: Water and sanitation for health facility improvement tool
+      (WASH FIT): a practical guide for improving quality of care through
+      water, sanitation and hygiene in health care facilities, 2nd ed,
+      Geneva: WHO/UNICEF; 2022, ISBN 9789240043237. ES edition: ships as
+      who-wash-fit-2e-es (resolved on iris.who.int 2026-12-10). URL verified
+      live 2026-12-10: HTTP 200, %PDF magic, 5810085 bytes; Wayback pin
+      20251104054642 id_ full-byte fetched and byte-identical (same sha256).
+
+  - name: who-wash-fit-2e-es
+    content_type: guideline
+    title: "OMS/UNICEF Instrumento de mejora del agua, el saneamiento y la higiene en los establecimientos de salud (WASH FIT), 2a ed (edición en español)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.who.int/server/api/core/bitstreams/6f6cdcf0-1c73-4206-963a-49ed4f0fd5d3/content#who-wash-fit-2e-es.pdf"
+    languages: [es]
+    tiers: [2, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      who-wash-fit-2e-es.pdf: 849b941459b4072a01ea1ccd10313b9765ec43e385efa0c3971dff5f19136bb8
+    license_note: >-
+      Spanish edition of WASH FIT 2e (ISBN 9789240068278; the Spanish
+      translation iris published 2023). iris item 10665/368026 dc.rights:
+      "CC BY-NC-SA 3.0 IGO"; PDF copyright page (checked 2026-12-10 on the
+      fetched file): "Algunos derechos reservados. Esta obra está disponible
+      en virtud de la licencia 3.0 OIG Reconocimiento-NoComercial-
+      CompartirIgual ... (CC BY-NC-SA 3.0 IGO)." WHO copyright policy:
+      https://www.who.int/about/policies/publishing/copyright. IGO re-license
+      condition applies. URL verified live 2026-12-10: HTTP 200, %PDF magic,
+      4563540 bytes. Wayback: no byte-identical Wayback replay exists (CDX
+      query 2026-12-10: zero captures of this bitstream URL).
+
+  # Row 5: WHO Quality immunization services: a planning guide (2022).
+  # ES edition check resolved on iris.who.int (2022 Spanish edition).
+  - name: who-quality-immunization-2022
+    content_type: guideline
+    title: "WHO/UNICEF Quality Immunization Services: A Planning Guide (2022)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.who.int/server/api/core/bitstreams/0737e09d-6a8b-4af6-90c9-b0b5c034b811/content#who-quality-immunization-2022-en.pdf"
+    languages: [en]
+    tiers: [2, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      who-quality-immunization-2022-en.pdf: 2b077ad09f564c2057fd70cdd6720e08a04077a26707d06de5c641b0d81ca08a
+    license_note: >-
+      iris item 10665/354403 dc.rights: "CC BY-NC-SA 3.0 IGO"; PDF copyright
+      page (checked 2026-12-10 on the fetched file): "Some rights reserved.
+      This work is available under the Creative Commons
+      Attribution-NonCommercial-ShareAlike ... (CC BY-NC-SA 3.0 IGO)." WHO
+      copyright policy:
+      https://www.who.int/about/policies/publishing/copyright. IGO re-license
+      condition applies (verbatim copies keep the IGO notice; derivatives
+      re-license CC BY-NC-SA plain with the WHO non-endorsement disclaimer).
+      Title: Quality immunization services: a planning guide, Geneva:
+      WHO/UNICEF; 2022, ISBN 9789240048775. ES edition: ships as
+      who-quality-immunization-2022-es (resolved on iris.who.int
+      2026-12-10). URL verified live 2026-12-10: HTTP 200, %PDF magic,
+      486484 bytes. Wayback: no byte-identical Wayback replay exists (CDX
+      query 2026-12-10: zero captures of this bitstream URL).
+
+  - name: who-quality-immunization-2022-es
+    content_type: guideline
+    title: "OMS/UNICEF Servicios de vacunación de calidad: guía de planificación (edición en español, 2022)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.who.int/server/api/core/bitstreams/f037532b-71fe-4aa0-9eb8-1a50b0b2c451/content#who-quality-immunization-2022-es.pdf"
+    languages: [es]
+    tiers: [2, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      who-quality-immunization-2022-es.pdf: 89c03f2800c7d2447607872a213d7a0f81b7d0a1d72f253734fea8a912bf42a8
+    license_note: >-
+      Spanish edition of the 2022 planning guide (ISBN 9789240062283). iris
+      item 10665/365327 dc.rights: "CC BY-NC-SA 3.0 IGO"; PDF copyright page
+      (checked 2026-12-10 on the fetched file): "Algunos derechos
+      reservados. Esta obra está disponible en virtud de la licencia 3.0 OIG
+      Reconocimiento-NoComercial-CompartirIgual de Creative Commons (CC
+      BY-NC-SA 3.0 IGO;
+      https://creativecommons.org/licenses/by-nc-sa/3.0/igo)." WHO copyright
+      policy: https://www.who.int/about/policies/publishing/copyright. IGO
+      re-license condition applies. URL verified live 2026-12-10: HTTP 200,
+      %PDF magic, 633544 bytes. Wayback: no byte-identical Wayback replay
+      exists (CDX query 2026-12-10: zero captures of this bitstream URL).
+
+  # Row 6 [NEW]: WHO Laboratory Biosafety Manual, 4th ed (2020) — the
+  # lab-methods companion to BMBL 6e. NOT in the research survey, so
+  # admitted ONLY after first-hand per-title verification (ruling T2-R6,
+  # tranche-1 OpenStax-ES-disproof lesson): both the iris item's dc.rights
+  # AND the fetched PDF's copyright page confirm CC BY-NC-SA 3.0 IGO. ES
+  # edition check resolved on iris.who.int (2023 Spanish translation).
+  - name: who-laboratory-biosafety-manual-4e
+    content_type: guideline
+    title: "WHO Laboratory Biosafety Manual, 4th Edition (2020)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.who.int/server/api/core/bitstreams/41034b03-94b4-4fd6-9c6b-7662117127ac/content#who-laboratory-biosafety-manual-4e-en.pdf"
+    languages: [en]
+    tiers: [3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      who-laboratory-biosafety-manual-4e-en.pdf: dc0dfd4e65a0dc87410aa73280fe12bfe412df3affd97bd27dc8a4e733379fba
+    license_note: >-
+      [NEW source, first-hand license verification 2026-12-10, ruling
+      T2-R6]: iris item 10665/337956 dc.rights: "CC BY-NC-SA 3.0 IGO"; PDF
+      copyright page (checked 2026-12-10 on the fetched file): "Some rights
+      reserved. This work is available under the Creative Commons
+      Attribution-NonCommercial-ShareAlike 3.0 IGO licence (CC BY-NC-SA 3.0
+      IGO; https://creativecommons.org/licenses/by-nc-sa/3.0/igo)." — both
+      sources agree, admitted. WHO copyright policy:
+      https://www.who.int/about/policies/publishing/copyright. IGO re-license
+      condition applies (verbatim copies keep the IGO notice; derivatives
+      re-license CC BY-NC-SA plain with the WHO non-endorsement disclaimer).
+      Title: Laboratory biosafety manual, 4th ed, Geneva: WHO; 2020, ISBN
+      9789240011311. ES edition: ships as who-laboratory-biosafety-manual-
+      4e-es (resolved on iris.who.int 2026-12-10). URL verified live
+      2026-12-10: HTTP 200, %PDF magic, 3142655 bytes. Wayback: a capture
+      exists (20251106193410) but is not byte-identical — iris re-served
+      the file after capture (full-byte fetch of the id_ replay 2026-12-10
+      hashes differently from the pinned official bytes) — so no pin is
+      carried per the byte-identical rule: no byte-identical Wayback replay
+      exists for the current pinned bytes (CDX re-query 2026-12-10).
+
+  - name: who-laboratory-biosafety-manual-4e-es
+    content_type: guideline
+    title: "OMS Manual de bioseguridad en el laboratorio, 4a edición (edición en español)"
+    payload: pdf
+    license: cc-by-nc-sa-3.0-igo
+    urls:
+      - "https://iris.who.int/server/api/core/bitstreams/b4c43021-920b-4f90-8d30-11c746028d1a/content#who-laboratory-biosafety-manual-4e-es.pdf"
+      - "https://web.archive.org/web/20260925013604id_/https://iris.who.int/server/api/core/bitstreams/b4c43021-920b-4f90-8d30-11c746028d1a/content#who-laboratory-biosafety-manual-4e-es.pdf"
+    languages: [es]
+    tiers: [3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      who-laboratory-biosafety-manual-4e-es.pdf: 811f07d3ff83d83987f856973242da04065233615087230e9034396d19020520
+    license_note: >-
+      Spanish edition of LBM 4e (ISBN 9789240059306; the Spanish translation
+      iris published 2023). iris item 10665/365600 dc.rights: "CC BY-NC-SA
+      3.0 IGO"; PDF copyright page (checked 2026-12-10 on the fetched file):
+      "Algunos derechos reservados. Esta obra está disponible en virtud de
+      la licencia 3.0 OIG ... (CC BY-NC-SA 3.0 IGO)." WHO copyright policy:
+      https://www.who.int/about/policies/publishing/copyright. IGO re-license
+      condition applies. URL verified live 2026-12-10: HTTP 200, %PDF magic,
+      1853156 bytes; Wayback pin 20260925013604 id_ full-byte fetched and
+      byte-identical (same sha256).
+
+  # --- Content tranche 2, Task 2: FEMA per-file completion (spec rows 7-10) ---
+  # The tranche-1 FEMA recon (2026-12-07) already established that IS-800.d /
+  # IS-3 / IS-360 / IS-5.a list NO course-files via the materials endpoint;
+  # this task probed the same courseMaterials.aspx?code=<CODE> pages live
+  # 2026-12-10 (plus the 113-course live catalog via crslist.aspx) to take
+  # whatever per-file downloads exist, never inventing a URL. Probe machine:
+  # the server-rendered ShowFiles traversal on each materials page (verified
+  # sound against IS-100.c/IS-241.b/IS-288, which reproduce the tranche-1
+  # findings exactly).
+  # DROPPED at probe 2026-12-10 (never forced, tranche-1 IS-230.e/241.b/288/
+  # 362 precedent):
+  # - SPEC ROW 7, IS-800.d (National Response Framework): DROPPED. The
+  #   is-800.d course-files folder lists NO files, and the course overview
+  #   carries an "IS-800.d Online Course is Temporarily Unavailable" banner
+  #   pointing students at the NRF document on fema.gov; delivery is
+  #   FEMA-SID-sign-in-gated. No downloadable href exists to probe-source.
+  # - SPEC ROW 8, IS-3 (radiological emergency management): DROPPED. RETIRED
+  #   — the course overview 302-redirects to cdp.dhs.gov/training/course/
+  #   AWR-923-W and its materials page lists nothing.
+  # - SPEC ROW 9, IS-360 (mass-casualty prep for schools/houses of worship):
+  #   DROPPED. No course-files; the overview delivers content only via
+  #   emilms.fema.gov/is_0360 behind sign-in.
+  # - SPEC ROW 10 (PDS series): the current-edition PDS course pages probed
+  #   (IS-120.c, IS-230.e, IS-235.c, IS-240.c, IS-242.c, IS-244.b, IS-288.a,
+  #   IS-393.b) all list nothing EXCEPT IS-288.a, whose single course-materials
+  #   PDF is admitted below through the per-file pdf lane tranche-1 could not
+  #   use (tranche-1 dropped legacy IS-288 only because it was not a
+  #   complete-course zip). Zombie folders of RETIRED codes whose overview
+  #   pages say "Course cannot be found. This course may be retired."
+  #   (is-279, is-809, is-810, is-813, legacy is-288) are excluded; so are
+  #   low-value single training-aid PDFs (IS-274, IS-995).
+  # EXTRAS (<=4 high-value codes from the live materials catalog, plan cap):
+  # IS-703.b + IS-75 (complete-course-style zips -> payload fema-is),
+  # IS-505 + IS-909 (per-file PDFs -> payload pdf). IS-909 is the L0
+  # community-preparedness layer AND carries an official Español file set on
+  # the same page — the only ES edition found in this probe.
+  # ES disposition per entry below: IS-909's SPANISH files fetched HTTP 200
+  # and ship as fema-is-909-es; every other admitted course's materials page
+  # has no Español section (EN only, recorded, never silently EN-only).
+  # Third-party check: the front matter of EVERY staged PDF (and both zips'
+  # SM/IG contents) was text-extracted 2026-12-10 — zero "used/reprinted with
+  # permission", "all rights reserved", or third-party copyright-credit lines;
+  # the EMI FAQ's "unless otherwise indicated" caveat is carried per entry
+  # regardless. Wayback: the CDX index AND the availability API show ZERO
+  # captures of any training.fema.gov/_course-files URL, so no byte-identical
+  # id_ replay exists to pin — documented per entry (task-1 documented-
+  # absence discipline).
+  # Budget: 6 entries, 67,036,488 bytes total (rows 7-10 estimate was ~30 MB
+  # for the four spec'd courses; the shipped composition differs from the
+  # estimate because rows 7-9 resolved empty — recorded, not forced).
+
+  # Spec row 10 (PDS series): the one current-edition PDS course whose
+  # materials page still lists a download — admitted per-file (the lane this
+  # task exists to enable). EN only: no Español section on the page.
+  - name: fema-is-288a-en
+    content_type: course
+    title: "FEMA IS-288.a: The Role of Voluntary Organizations in Emergency Management"
+    payload: pdf
+    license: public-domain-us-gov
+    urls:
+      - "https://training.fema.gov/programs/independent-study/_course-files/is-288.a/is0288a_course-materials_07062021.pdf#fema-is-288a-en-course-materials.pdf"
+    languages: [en]
+    tiers: [1, 2, 3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      fema-is-288a-en-course-materials.pdf: 9abf6b5a26ae7e2ffb70df71e3066033185fb2aa728e4fca5c1ee3691585aa54
+    license_note: >-
+      PDS-series course (Professional Development Series). EMI Independent
+      Study FAQ (training.fema.gov/programs/independent-study/isfaq.aspx,
+      fetched 2026-12-07, quote unchanged): "Unless otherwise indicated in
+      the course materials, under 17 USC § 105 these government produced
+      materials are not afforded copyright protection and are within the
+      public domain. Changes to original NDEMU content are not authorized by
+      NDEMU. When using NDEMU curriculum materials or portions thereof,
+      agencies, organizations and individuals should cite NDEMU as the
+      originator of the material." Third-party-credited material within the
+      course ("unless otherwise indicated") keeps its own terms; NDEMU
+      attribution ships in the ZIM index footer. Front matter checked
+      2026-12-10 on the fetched file (full text extraction): no third-party
+      credit lines. ES disposition: no ES edition on the live materials page
+      (EN only, Español section absent 2026-12-10). Provenance: course-
+      materials PDF href seen on the live materials page
+      https://training.fema.gov/programs/independent-study/courseMaterials.aspx?code=IS-288.a
+      (root listing); verified live 2026-12-10: HTTP 200, %PDF magic, 792139
+      bytes. Preservation: no byte-identical Wayback replay exists (CDX +
+      availability-API probe 2026-12-10: zero captures of _course-files
+      URLs), so no id_ pin is carried — documented absence.
+
+  # Extras (<=4, plan cap) — the high-value codes of the live materials
+  # catalog that still list downloads. IS-703.b and IS-75 ship complete-
+  # course-style zips through the tranche-1 fema-is lane; IS-505 and IS-909
+  # ship per-file student-manual PDFs through the generic pdf lane.
+
+  - name: fema-is-703b-en
+    content_type: course
+    title: "FEMA IS-703.b: National Incident Management System Resource Management"
+    payload: fema-is
+    license: public-domain-us-gov
+    url: https://training.fema.gov/programs/independent-study/_course-files/is-703.b/IS-703b_Complete.zip
+    languages: [en]
+    tiers: [1, 2, 3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      IS-703b_Complete.zip: 0338157cb1ce681d6438fcb79d34b5aba38e3c79dad3cfc619c9764458dc6e19
+    license_note: >-
+      NIMS canon completion alongside tranche-1's IS-700.b. EMI Independent
+      Study FAQ (training.fema.gov/programs/independent-study/isfaq.aspx,
+      fetched 2026-12-07, quote unchanged): "Unless otherwise indicated in
+      the course materials, under 17 USC § 105 these government produced
+      materials are not afforded copyright protection and are within the
+      public domain. Changes to original NDEMU content are not authorized by
+      NDEMU. When using NDEMU curriculum materials or portions thereof,
+      agencies, organizations and individuals should cite NDEMU as the
+      originator of the material." Third-party-credited material within the
+      course ("unless otherwise indicated") keeps its own terms; NDEMU
+      attribution ships in the ZIM index footer. Front matter checked
+      2026-12-10 on the zip's student-manual and instructor-guide PDFs (full
+      text extraction): no third-party credit lines. ES disposition: no ES
+      edition on the live materials page (EN only, Español section absent
+      2026-12-10). Provenance: complete-course zip href seen on the live
+      materials page
+      https://training.fema.gov/programs/independent-study/courseMaterials.aspx?code=IS-703.b
+      (root listing; the same page lists the SM/IG/handouts separately — the
+      zip is the lane's single pinned input); verified live 2026-12-10: HTTP
+      200, PK zip magic, 43327923 bytes, 8 PDFs inside (student manual,
+      instructor guide, POI, 5 handouts). Preservation: no byte-identical
+      Wayback replay exists (CDX + availability-API probe 2026-12-10: zero
+      captures of _course-files URLs), so no id_ pin is carried — documented
+      absence.
+
+  - name: fema-is-75-en
+    content_type: course
+    title: "FEMA IS-75: Military Resources in Emergency Management"
+    payload: fema-is
+    license: public-domain-us-gov
+    url: https://training.fema.gov/programs/independent-study/_course-files/is-75/All%20Files%20Zipped.zip
+    languages: [en]
+    tiers: [2, 3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      All%20Files%20Zipped.zip: 659930b314a1218ae8ef1d49d8705f27816996afbce0fa9ebef0ffd24299480a
+    license_note: >-
+      Defense Support of Civil Authorities (DSCA) playbook for the admin
+      school. EMI Independent Study FAQ (training.fema.gov/programs/
+      independent-study/isfaq.aspx, fetched 2026-12-07, quote unchanged):
+      "Unless otherwise indicated in the course materials, under 17 USC §
+      105 these government produced materials are not afforded copyright
+      protection and are within the public domain. Changes to original NDEMU
+      content are not authorized by NDEMU. When using NDEMU curriculum
+      materials or portions thereof, agencies, organizations and individuals
+      should cite NDEMU as the originator of the material." Third-party-
+      credited material within the course ("unless otherwise indicated")
+      keeps its own terms; NDEMU attribution ships in the ZIM index footer.
+      Front matter checked 2026-12-10 on the zip's student-manual and
+      instructor-guide PDFs (full text extraction): no third-party credit
+      lines. ES disposition: no ES edition on the live materials page (EN
+      only, Español section absent 2026-12-10). Provenance: "All Files
+      Zipped.zip" href seen on the live materials page
+      https://training.fema.gov/programs/independent-study/courseMaterials.aspx?code=IS-75
+      (root listing; upstream filename carries spaces, percent-encoded in
+      the pinned URL and staged name); verified live 2026-12-10: HTTP 200,
+      PK zip magic, 10786042 bytes, 4 files inside (student manual,
+      instructor guide, course visuals PDF + source pptx). Preservation: no
+      byte-identical Wayback replay exists (CDX + availability-API probe
+      2026-12-10: zero captures of _course-files URLs), so no id_ pin is
+      carried — documented absence.
+
+  - name: fema-is-505-en
+    content_type: course
+    title: "FEMA IS-505: Concepts of Religious Literacy for Emergency Management"
+    payload: pdf
+    license: public-domain-us-gov
+    urls:
+      - "https://training.fema.gov/programs/independent-study/_course-files/is-505/Student%20Manual/IS0505%20SM.pdf#fema-is-505-en-student-manual.pdf"
+    languages: [en]
+    tiers: [1, 2, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      fema-is-505-en-student-manual.pdf: a5a59c7cf3d743bb4f0603c2b1bd950fd536186a05ff22c8b8083e8ecb30cf2b
+    license_note: >-
+      Whole-community religious/cultural literacy for mass-casualty and
+      shelter operations. EMI Independent Study FAQ (training.fema.gov/
+      programs/independent-study/isfaq.aspx, fetched 2026-12-07, quote
+      unchanged): "Unless otherwise indicated in the course materials, under
+      17 USC § 105 these government produced materials are not afforded
+      copyright protection and are within the public domain. Changes to
+      original NDEMU content are not authorized by NDEMU. When using NDEMU
+      curriculum materials or portions thereof, agencies, organizations and
+      individuals should cite NDEMU as the originator of the material."
+      Third-party-credited material within the course ("unless otherwise
+      indicated") keeps its own terms; NDEMU attribution ships in the ZIM
+      index footer. Front matter checked 2026-12-10 on the fetched file
+      (full text extraction): no third-party credit lines. ES disposition:
+      no ES edition on the live materials page (EN only, Español section
+      absent 2026-12-10). Provenance: student-manual PDF href ("IS0505
+      SM.pdf") seen on the live materials page
+      https://training.fema.gov/programs/independent-study/courseMaterials.aspx?code=IS-505
+      (Student Manual subdirectory; the page's Instructor Guide, POI and
+      .pptx visuals are not student payload and are not staged); verified
+      live 2026-12-10: HTTP 200, %PDF magic, 2036813 bytes. Preservation:
+      no byte-identical Wayback replay exists (CDX + availability-API probe
+      2026-12-10: zero captures of _course-files URLs), so no id_ pin is
+      carried — documented absence.
+
+  # The L0/L1 community-preparedness layer: the probe's only ES edition.
+  # EN entry — the three English PDFs of the course's downloadable set.
+  - name: fema-is-909-en
+    content_type: course
+    title: "FEMA IS-909: Community Preparedness: Implementing Simple Activities for Everyone"
+    payload: pdf
+    license: public-domain-us-gov
+    urls:
+      - "https://training.fema.gov/programs/independent-study/_course-files/is-909/Preparedness_FacilitatorGuide.pdf#fema-is-909-en-facilitator-guide.pdf"
+      - "https://training.fema.gov/programs/independent-study/_course-files/is-909/Preparedness_HandoutsMaster.pdf#fema-is-909-en-handouts-master.pdf"
+      - "https://training.fema.gov/programs/independent-study/_course-files/is-909/Preparedness_ProgramLeaderGuide.pdf#fema-is-909-en-program-leader-guide.pdf"
+    languages: [en]
+    tiers: [0, 1, 2]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      fema-is-909-en-facilitator-guide.pdf: cbcdd1f41de33759099857db7a47fbf7d47fea1e91c944325326a065be3844b5
+      fema-is-909-en-handouts-master.pdf: be1bee84fa20778e961fbedfc577b6cb31ecece9fae8080dd26dec0398647eb3
+      fema-is-909-en-program-leader-guide.pdf: 5ee92ee4151bef630abe9965ef3565caff040b494669be72c40baf69abc94e90
+    license_note: >-
+      L0 household/community preparedness activities (the "whole community"
+      floor beneath the ICS/NIMS canon). EMI Independent Study FAQ
+      (training.fema.gov/programs/independent-study/isfaq.aspx, fetched
+      2026-12-07, quote unchanged): "Unless otherwise indicated in the
+      course materials, under 17 USC § 105 these government produced
+      materials are not afforded copyright protection and are within the
+      public domain. Changes to original NDEMU content are not authorized by
+      NDEMU. When using NDEMU curriculum materials or portions thereof,
+      agencies, organizations and individuals should cite NDEMU as the
+      originator of the material." Third-party-credited material within the
+      course ("unless otherwise indicated") keeps its own terms; NDEMU
+      attribution ships in the ZIM index footer. Front matter checked
+      2026-12-10 on all three fetched PDFs (full text extraction): no
+      third-party credit lines. ES disposition: official SPANISH editions of
+      all three files ship as fema-is-909-es (same materials page, Español
+      filenames _SPANISH; fetched HTTP 200, %PDF magic 2026-12-10 — never
+      silently EN-only). Provenance: the three PDF hrefs seen on the live
+      materials page
+      https://training.fema.gov/programs/independent-study/courseMaterials.aspx?code=IS-909
+      (root listing); verified live 2026-12-10: HTTP 200, %PDF magic,
+      2522668 + 2006839 + 534980 bytes. Preservation: no byte-identical
+      Wayback replay exists (CDX + availability-API probe 2026-12-10: zero
+      captures of _course-files URLs), so no id_ pin is carried — documented
+      absence.
+
+  # ES entry — the same course's official SPANISH file set (a real edition,
+  # not a translation claim: the Español files are hosted on the course's own
+  # materials page and are full Spanish typesetting of the same guides).
+  - name: fema-is-909-es
+    content_type: course
+    title: "FEMA IS-909: Preparación ciudadana — Actividades sencillas para todos (edición en español)"
+    payload: pdf
+    license: public-domain-us-gov
+    urls:
+      - "https://training.fema.gov/programs/independent-study/_course-files/is-909/Preparedness_FacilitatorGuide_SPANISH.pdf#fema-is-909-es-guia-del-facilitador.pdf"
+      - "https://training.fema.gov/programs/independent-study/_course-files/is-909/Preparedness_HandoutsMaster_SPANISH.pdf#fema-is-909-es-folletos-maestros.pdf"
+      - "https://training.fema.gov/programs/independent-study/_course-files/is-909/Preparedness_ProgramLeaderGuide_SPANISH.pdf#fema-is-909-es-guia-del-lider-del-programa.pdf"
+    languages: [es]
+    tiers: [0, 1, 2]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      fema-is-909-es-guia-del-facilitador.pdf: 3346988e194f780acb2465099f2ccf6f6439ee95f91c1fcd79e882215d46b1b3
+      fema-is-909-es-folletos-maestros.pdf: d194dc8194d80244cae4fde86be3a4a8fcf1c3fbb9a899675732df483747d1b1
+      fema-is-909-es-guia-del-lider-del-programa.pdf: 92104553b75f6ce9eeb4651b9ac7fb9f979db9323e39b3f854c63ff92538d0d8
+    license_note: >-
+      Official Español edition of IS-909 from the same FEMA materials page —
+      the SPANISH companion files (Guía del facilitador / Guías maestras de
+      la hoja informativa / Guía del líder del programa), full Spanish
+      typesetting, not MT. EMI Independent Study FAQ (training.fema.gov/
+      programs/independent-study/isfaq.aspx, fetched 2026-12-07, quote
+      unchanged): "Unless otherwise indicated in the course materials, under
+      17 USC § 105 these government produced materials are not afforded
+      copyright protection and are within the public domain. Changes to
+      original NDEMU content are not authorized by NDEMU. When using NDEMU
+      curriculum materials or portions thereof, agencies, organizations and
+      individuals should cite NDEMU as the originator of the material."
+      Third-party-credited material within the course ("unless otherwise
+      indicated") keeps its own terms; NDEMU attribution ships in the ZIM
+      index footer. Front matter checked 2026-12-10 on all three fetched
+      SPANISH PDFs (full text extraction): no third-party credit lines.
+      Provenance: the three _SPANISH PDF hrefs seen on the live materials
+      page
+      https://training.fema.gov/programs/independent-study/courseMaterials.aspx?code=IS-909
+      (root listing, fetched 2026-12-10); verified live 2026-12-10: HTTP
+      200, %PDF magic, 2533178 + 1966729 + 529177 bytes. Preservation: no
+      byte-identical Wayback replay exists (CDX + availability-API probe
+      2026-12-10: zero captures of _course-files URLs), so no id_ pin is
+      carried — documented absence.
+
+  # --- Content tranche 2, Task 3: NIH Biosafety Monograph (spec row 12) ---
+  # The parked owner question Q1 (manifest header above: "flagged to the
+  # owner as an explicit substitution candidate, not silently swapped in")
+  # resolves here under the spec's recorded default (ruling T2-R2): NO owner
+  # veto exists in the ledger as of 2026-12-10, so the task proceeded
+  # include-if-license-clean — an NIH federal work passes the license gate
+  # like any source, per spec controller call 2.
+  # Live probe 2026-12-10: the tranche-1 finding "ors.od.nih.gov is dead" is
+  # STALE — the NIH Division of Safety's SharePoint now serves the official
+  # path again (Last-Modified 2026-09-28). The official URL
+  # https://ors.od.nih.gov/sr/ds/Documents/biosafety-monograph.pdf answers
+  # HTTP 200, application/pdf, Content-Length 94210958 — exactly the byte
+  # count recorded from the 2026-12-07 fetch. Full-byte fetched 2026-12-10,
+  # %PDF magic, sha256-pinned. Serving-source resolution order per the plan
+  # (Wayback id_ capture of the official path first) was executed and found
+  # NOTHING: the CDX exact-URL query, the availability API, and a direct
+  # id_ redirect probe all return empty/404 for the official path across
+  # http/https and bare/www host variants (also probed: the legacy
+  # /sr/dohs/ path and two filename variants) — ZERO captures exist, so no
+  # byte-identical id_ pin is carried and the absence is documented below
+  # (tranche-2 Task-2 FEMA documented-absence discipline). The license gate
+  # applies to content, not transport; here the transport is the live
+  # official origin.
+  # License gate: NIH Office of Research Services / Division of Occupational
+  # Health and Safety federal work (cover + title page of the fetched file:
+  # "Safety by Design: 2015 Biosafety Monograph ... U.S. Department of
+  # Health and Human Services, Public Health Service, National Institutes of
+  # Health, Office of Research Services, Division of Occupational Health and
+  # Safety, 2015") — public domain under 17 U.S.C. §105. Third-party check
+  # 2026-12-10: front matter (title page through preface, pp. i-xii) carries
+  # ZERO third-party credit lines, and a full-document text extraction found
+  # exactly three inline third-party credits, each recorded verbatim in the
+  # entry note: (1) one short reprinted symposium excerpt explicitly marked
+  # "Permission granted to reprint a portion of:" a chapter of ABSA's
+  # Anthology of Biosafety X (pp. 89-90) — a documented permission grant,
+  # not an unlicensed use; (2) one facility figure credited "Courtesy of
+  # Welter and Clinton, 2011" (p. 172); (3) two bibliographic citations in
+  # Appendix B carrying their publishers' copyright lines (Cold Spring
+  # Harbor Laboratory 1973; ASM Press 2001) — citations, not reproduced
+  # content. Aggregate: ~2 pages of reprinted excerpt + 1 figure in a
+  # 219-page federal monograph — inside de minimis, documented per the
+  # spec's "any hit is documented in the license_note" option (the same
+  # "unless otherwise indicated" posture as the tranche-1/tranche-2 FEMA
+  # entries, where third-party-credited material keeps its own terms).
+  # ADMITTED. ES: none exists (no official Spanish edition known; recorded,
+  # never silently EN-only — the ES disposition of spec row 12 "none known"
+  # confirmed at probe).
+  # Budget: 1 entry, 94210958 bytes (row-12 estimate ~90 MB; exact match).
+
+  - name: nih-biosafety-monograph-2015
+    content_type: guideline
+    title: "NIH Safety by Design: 2015 Biosafety Monograph (Office of Research Services, Division of Occupational Health and Safety)"
+    payload: pdf
+    license: public-domain-us-gov
+    urls:
+      - "https://ors.od.nih.gov/sr/ds/Documents/biosafety-monograph.pdf#nih-biosafety-monograph-2015.pdf"
+    languages: [en]
+    tiers: [3]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      nih-biosafety-monograph-2015.pdf: 5e325bd732d99c83d5fb0b8469f6fc1a2b4c3efd9a18dbd131227dd25095722f
+    license_note: >-
+      NIH federal work (U.S. Department of Health and Human Services, Public
+      Health Service, National Institutes of Health, Office of Research
+      Services, Division of Occupational Health and Safety) — public domain
+      under 17 U.S.C. 105 (https://www.usa.gov/government-copyright, verified
+      2026-12-05). Owner gate Q1 (ruling T2-R2): no veto on record in the
+      ledger, shipped under the spec's default include-if-license-clean.
+      Title page of the fetched file (checked 2026-12-10): "Safety by
+      Design: 2015 Biosafety Monograph ... National Institutes of Health,
+      Office of Research Services, Division of Occupational Health and
+      Safety, 2015." Front matter + full-document third-party check 2026-12-10
+      (text extraction of every page): front matter (pp. i-xii) carries no
+      third-party credits; the body carries exactly three inline third-party
+      credits, recorded here verbatim — (1) p. 89: "Permission granted to
+      reprint a portion of: Hughes, S. H., & Cruise, B (2007). Using Viral
+      Vectors in Animal Research. In J. Y. Richmond (Ed.), Anthology of
+      Biosafety X: Animal Biosafety, pages 145-166. Mundelein, IL: American
+      Biological Safety Association (ABSA)." (a documented permission grant);
+      (2) p. 172: "Courtesy of Welter and Clinton, 2011" (one facility
+      figure); (3) Appendix B (p. 194) bibliographic citations carrying
+      publisher copyright lines: "Biohazards in Biological Research ...
+      Copyright 1973 by Cold Spring Harbor Laboratory." and "The Recombinant
+      DNA Controversy - A Memoir ... Copyright 2001. ASM Press. Washington,
+      D.C." (citations, not reproduced content). Aggregate third-party
+      material ~2 pages + 1 figure of a 219-page federal work — inside de
+      minimis, documented per the spec; third-party-credited material keeps
+      its own terms (the "unless otherwise indicated" posture of the FEMA
+      entries). NIH attribution ships in the ZIM index footer. ES
+      disposition: no official Spanish edition exists ("none known" in spec
+      row 12 confirmed at probe 2026-12-10; EN only, recorded). URL verified
+      live 2026-12-10 (the tranche-1 "ors.od.nih.gov is dead" finding was
+      stale — the Division of Safety's SharePoint re-serves the official
+      path, Last-Modified 2026-09-28): HTTP 200, application/pdf, %PDF
+      magic, 94210958 bytes — exactly the count live-fetched 2026-12-07;
+      full-byte fetch sha256-pinned above. Preservation: no byte-identical
+      Wayback replay exists (CDX exact-URL + availability API + direct id_
+      redirect probe 2026-12-10, across http/https and bare/www host
+      variants of the official path plus the legacy /sr/dohs/ path and two
+      filename variants: ZERO captures), so no id_ pin is carried —
+      documented absence. Budget: 94210958 bytes.
+
+  # --- Content tranche 2, Task 4: Ready.gov/listo.gov L0 civil-defense layer
+  # --- (spec row 11)
+  # The L0 household-preparedness layer (spec row 11: chw L0-L1) + the
+  # ledger-flagged fema.gov framework item (the NRF document). Live probe
+  # 2026-12-10, under an Akamai constraint recorded here in full:
+  # www.ready.gov, www.fema.gov and listo.gov HARD-BLOCK this network's
+  # egress (HTTP 403 "Access Denied" from errors.edgesuite.net on every
+  # host/UA/http-https variant — Akamai IP-reputation, so the preview VM's
+  # NAT shares the block and no live byte-compare is possible from here).
+  # Probe method (never-invent intact, tranche-1 CDC Wayback discipline
+  # inverted): official item pages were read as same-week archived captures
+  # (2026-10..2026-12, timestamps per entry) and every PDF href was
+  # full-byte fetched as a timestamp-pinned `id_` RAW-BYTES replay (the
+  # archived original response body, %PDF-magic verified). Entries carry the
+  # official URL FIRST and the id_ pin SECOND — the pipeline tries the
+  # official host and falls back to the pin, so a future unblocked fetch
+  # self-heals to the origin. listo.gov itself 301/302-redirects to
+  # www.ready.gov/es (capture 20261204214507: the ES hub's own canonical
+  # link is ready.gov/es) — the ES counterpart lane IS ready.gov/es.
+  # ES verification was CONTENT-level, not filename-level (OpenStax-ES
+  # lesson): two files linked FROM ES pages extracted as ENGLISH —
+  # 2020-03/ready_emergency-supply-kit-checklist.pdf (fetched, 116466 B,
+  # ENGLISH body) and 2021-01/ready_financial-emergency_info-sheet.pdf
+  # (fetched, 326228 B, ENGLISH body) — and were REPLACED by the genuine
+  # _spanish files (es/kit links 2021-03/ready_emergency-supply-kit-checklist_
+  # spanish.pdf; es/haga-un-plan links 2020-05/effak_spanish.pdf). Every
+  # shipped ES file's Spanish content was verified by pdftotext 2026-12-10.
+  # Third-party check (per-file, full text extraction 2026-12-10, all 28
+  # files): zero "used/reprinted with permission", "all rights reserved" or
+  # third-party copyright-credit lines anywhere; the usa.gov caveat is
+  # carried per entry regardless.
+  # DROPS (recorded, never forced):
+  # - BUDGET (B3, ~20 MB cap): five EN 2024-03 hazard sheets dropped —
+  #   thunderstorm, landslide, cyberattack, avalanche, novel-pandemic — with
+  #   their three fetched 2021-08 ES counterparts (ready_landslide_spanish,
+  #   ready_avalanche_spanish, ready_cyberattack_spanish); the EN 12-ways
+  #   postcard (2020-11/ready_12-ways-to-prepare_postcard.pdf, 1611151 B —
+  #   its ES counterpart ships); the pet-owners fact sheet pair (EN
+  #   2020-04/pet-owners-fact-sheet_printer-friendly.pdf probed on /plan;
+  #   ES 2021-05/ready_prepare-pets-for-disasters.pdf on es/publicaciones);
+  #   the 2020-11 ES family-communication-plan (superseded by the 2025-06
+  #   fillable ES form); the EFFAK EN (2020-03/ready_emergency-financial-
+  #   first-aid-toolkit.pdf) + know-your-alerts EN/ES sheets (alerts content
+  #   already inside Are You Ready?).
+  # - UPSTREAM-ABSENT ES: no ES flood hazard sheet exists — es/inundaciones
+  #   (capture 20261121211852) links only a flood-INSURANCE doc (2020-03/
+  #   los-seguros-de-vivienda-no-cubren-inundaciones.pdf), so the flood sheet
+  #   is EN-only, recorded (never silently EN-only). The 2024-11 flood href
+  #   on /be-informed is STALE (its capture 20261211034504 records a live
+  #   404); the current flood sheet per the /floods item page (capture
+  #   20261209203204) is 2025-01/fema_flood-hazard-info-sheet.pdf.
+  # NRF ADMISSION (ledger-flagged possible L0/framework candidate): ADMITTED.
+  # The NRF is the framework canon the task-2 IS-800.d drop banner points
+  # at — the IS-800.d overview (fetched LIVE 2026-12-10 from
+  # training.fema.gov, which is not Akamai-blocked) links
+  # fema.gov/emergency-managers/national-preparedness/frameworks/response,
+  # whose capture 20261128071256 carries the fourth-edition NRF PDF href
+  # below. DHS/FEMA federal work, §105 public domain, zero third-party
+  # credits in full-text extraction.
+  # Budget: 5 entries, 28 files, 19,220,845 bytes total (<= ~20 MB B3 cap:
+  # household-en 5825410 + household-es 5119230 + hazards-en 3856389 +
+  # hazards-es 2961202 + nrf 1458614).
+
+  # L0 household core (EN): the Are You Ready? in-depth guide + the three
+  # highest-value household leaflets from /plan, /kit, /publications.
+  - name: ready-gov-household-en
+    content_type: guideline
+    title: "Ready.gov Household Preparedness Guides: Are You Ready? + family plan, kit checklist, document safeguarding (EN)"
+    payload: pdf
+    license: public-domain-us-gov
+    urls:
+      - "https://www.ready.gov/sites/default/files/2021-11/are-you-ready-guide.pdf#are-you-ready-guide.pdf"
+      - "https://web.archive.org/web/20261104212409id_/https://www.ready.gov/sites/default/files/2021-11/are-you-ready-guide.pdf#are-you-ready-guide.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-05/ready_supply-kit-checklist.pdf#ready_supply-kit-checklist.pdf"
+      - "https://web.archive.org/web/20261209081225id_/https://www.ready.gov/sites/default/files/2024-05/ready_supply-kit-checklist.pdf#ready_supply-kit-checklist.pdf"
+      - "https://www.ready.gov/sites/default/files/2025-06/family-communication-plan_fillable-card.pdf#family-communication-plan_fillable-card.pdf"
+      - "https://web.archive.org/web/20261028081016id_/https://www.ready.gov/sites/default/files/2025-06/family-communication-plan_fillable-card.pdf#family-communication-plan_fillable-card.pdf"
+      - "https://www.ready.gov/sites/default/files/2020-03/fema_safeguard-critical-documents-and-valuables.pdf#fema_safeguard-critical-documents-and-valuables.pdf"
+      - "https://web.archive.org/web/20261201041940id_/https://www.ready.gov/sites/default/files/2020-03/fema_safeguard-critical-documents-and-valuables.pdf#fema_safeguard-critical-documents-and-valuables.pdf"
+    languages: [en]
+    tiers: [0, 1, 2]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      are-you-ready-guide.pdf: 3873f8ae7528389adacab72259c37b9ae3c507bd3ae23783122e06586560040c
+      ready_supply-kit-checklist.pdf: 008baa92f414aaf695d77e2255d91e5fb43504cd809271aefd59b13d7c2493fe
+      family-communication-plan_fillable-card.pdf: 9573270bafce5291d9baa98ba8a0490415e118c1fea3f9a70a7cb259ca121d60
+      fema_safeguard-critical-documents-and-valuables.pdf: 275b19479109cb249e00cf6dd33389c494855a23bd9569f17d432d1f6eb9452a
+    license_note: >-
+      Ready.gov is the official national public-service preparedness
+      campaign of the U.S. Department of Homeland Security / FEMA; these
+      guides are federal government works — public domain under 17 U.S.C.
+      105 (https://www.usa.gov/government-copyright, fetched live
+      2026-12-10): "Government work is something created by a U.S.
+      government officer or employee as part of their official duties.";
+      the same page cautions "Not everything that appears on a federal
+      government website is a government work... Content on federal
+      websites may include protected intellectual property used with the
+      right holder's permission." Per-file full text extraction 2026-12-10:
+      no third-party credit lines in any of the four files. Files (href seen
+      on the archived official item page, capture in parentheses; id_ replay
+      full-byte fetched, %PDF magic, bytes + sha256 pinned 2026-12-10): Are
+      You Ready? An In-Depth Guide to Citizen Preparedness (2021-11,
+      /publications, cap 20261209013808, 4233522 B — the spec's flagship
+      household guide); Ready emergency supply kit checklist (2024-05, /kit,
+      cap 20261209080635, 242977 B); family communication plan fillable card
+      (2025-06, /plan, cap 20261203015221, 640035 B); FEMA safeguard
+      critical documents and valuables (2020-03, /plan, cap 20261203015221,
+      708876 B). Live-host note: www.ready.gov 403-blocks this network's
+      egress (Akamai edge denial, all variants, 2026-12-10), so the official
+      URL is carried first and the timestamp-pinned id_ raw-bytes replay
+      second (pipeline falls back to the pin; a future unblocked fetch
+      self-heals to the origin). ES counterparts ship as
+      ready-gov-household-es; the EN 12-ways postcard and the pet-owners
+      fact sheet probed on /plan were dropped for the B3 ~20 MB cap
+      (recorded in the section header).
+
+  # L0 household core (ES): the genuine Spanish editions, verified by
+  # content (pdftotext), from es/publicaciones, es/kit, es/haga-un-plan.
+  - name: ready-gov-household-es
+    content_type: guideline
+    title: "Ready.gov Guías de Preparación del Hogar: ¿Está listo? + plan familiar, lista del kit, 12 maneras (ES)"
+    payload: pdf
+    license: public-domain-us-gov
+    urls:
+      - "https://www.ready.gov/sites/default/files/2021-11/are-you-ready-guide_spanish.pdf#are-you-ready-guide_spanish.pdf"
+      - "https://web.archive.org/web/20261026223456id_/https://www.ready.gov/sites/default/files/2021-11/are-you-ready-guide_spanish.pdf#are-you-ready-guide_spanish.pdf"
+      - "https://www.ready.gov/sites/default/files/2021-03/ready_emergency-supply-kit-checklist_spanish.pdf#ready_emergency-supply-kit-checklist_spanish.pdf"
+      - "https://web.archive.org/web/20260311054450id_/https://www.ready.gov/sites/default/files/2021-03/ready_emergency-supply-kit-checklist_spanish.pdf#ready_emergency-supply-kit-checklist_spanish.pdf"
+      - "https://www.ready.gov/sites/default/files/2025-06/ready_family-communications-plan_fillable-form_spanish.pdf#ready_family-communications-plan_fillable-form_spanish.pdf"
+      - "https://web.archive.org/web/20261026223408id_/https://www.ready.gov/sites/default/files/2025-06/ready_family-communications-plan_fillable-form_spanish.pdf#ready_family-communications-plan_fillable-form_spanish.pdf"
+      - "https://www.ready.gov/sites/default/files/2020-11/ready_12-ways-to-prepare_postcard_spanish.pdf#ready_12-ways-to-prepare_postcard_spanish.pdf"
+      - "https://web.archive.org/web/20260812115434id_/https://www.ready.gov/sites/default/files/2020-11/ready_12-ways-to-prepare_postcard_spanish.pdf#ready_12-ways-to-prepare_postcard_spanish.pdf"
+    languages: [es]
+    tiers: [0, 1, 2]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      are-you-ready-guide_spanish.pdf: 27694d00d62f7ca28478e4321a3ac2f5b78d263f7b03abe1502821d4f7bbbdbf
+      ready_emergency-supply-kit-checklist_spanish.pdf: 539374a1c5530738af943d8133c70e6031c796cf7ba2d3dbc83e27d3cec2366e
+      ready_family-communications-plan_fillable-form_spanish.pdf: d4b86d9b0f518dff75d5d48eb85cb361c5e72eaf6a0267eea877ab88c3d0e462
+      ready_12-ways-to-prepare_postcard_spanish.pdf: d32a8e988c000e0e4550ff91bdc8907cca1912a4ebaa1b0abc279d3108a1d5c5
+    license_note: >-
+      FEMA/DHS federal government works in their official Spanish editions
+      — public domain under 17 U.S.C. 105
+      (https://www.usa.gov/government-copyright, fetched live 2026-12-10):
+      "Government work is something created by a U.S. government officer or
+      employee as part of their official duties."; the same page cautions
+      "Content on federal websites may include protected intellectual
+      property used with the right holder's permission." Per-file full text
+      extraction 2026-12-10: no third-party credit lines. ES verification is
+      by CONTENT, not filename (OpenStax-ES lesson): every file below was
+      pdftotext-extracted 2026-12-10 and confirmed Spanish ("Spanish content
+      verified"); two ES-PAGE-linked files that extracted as ENGLISH were
+      rejected and replaced — 2020-03/ready_emergency-supply-kit-checklist.
+      pdf (116466 B, English body, from es/publicaciones) replaced by the
+      2021-03 _spanish checklist linked on es/kit, and 2021-01/ready_
+      financial-emergency_info-sheet.pdf (326228 B, English body) replaced
+      by effak_spanish... which itself was dropped for the B3 cap with its
+      EN twin (section header). Files (href page capture in parentheses; id_
+      replay full-byte fetched, %PDF magic, bytes + sha256 pinned
+      2026-12-10): ¿Está listo? Una guía detallada para la preparación
+      ciudadana (2021-11, /es/publicaciones, cap 20261028080150, 4255969 B);
+      lista de artículos para un kit de emergencias (2021-03, /es/kit, cap
+      20261202165022, 381864 B); plan de comunicaciones familiar formulario
+      llenable (2025-06, /es/haga-un-plan, cap 20261124140557, 185607 B); 12
+      maneras de prepararse postal (2020-11, /es/haga-un-plan, cap
+      20261124140557, 295790 B). listo.gov redirects to www.ready.gov/es
+      (capture 20261204214507) — ready.gov/es IS the official ES lane. The
+      EN counterparts ship as ready-gov-household-en; the ES financial-first-
+      aid (EFFAK) counterpart exists upstream (2020-05/effak_spanish.pdf,
+      Spanish content verified) but both EFFAK editions dropped for the B3
+      ~20 MB cap (recorded in the section header).
+
+  # Hazard-specific information sheets (EN): the 2024 ready.gov hazard
+  # info-sheet set (natural hazards, L0 household focus).
+  - name: ready-gov-hazards-en
+    content_type: guideline
+    title: "Ready.gov Hazard Information Sheets: earthquake, flood, hurricane, wildfire, tornado, winter storm, extreme heat, power outage, tsunami, volcano (EN)"
+    payload: pdf
+    license: public-domain-us-gov
+    urls:
+      - "https://www.ready.gov/sites/default/files/2024-03/ready.gov_earthquake_hazard-info-sheet.pdf#ready.gov_earthquake_hazard-info-sheet.pdf"
+      - "https://web.archive.org/web/20261205010940id_/https://www.ready.gov/sites/default/files/2024-03/ready.gov_earthquake_hazard-info-sheet.pdf#ready.gov_earthquake_hazard-info-sheet.pdf"
+      - "https://www.ready.gov/sites/default/files/2025-01/fema_flood-hazard-info-sheet.pdf#fema_flood-hazard-info-sheet.pdf"
+      - "https://web.archive.org/web/20261120064809id_/https://www.ready.gov/sites/default/files/2025-01/fema_flood-hazard-info-sheet.pdf#fema_flood-hazard-info-sheet.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-07/ready.gov_hurricane_info-sheet.pdf#ready.gov_hurricane_info-sheet.pdf"
+      - "https://web.archive.org/web/20260811105930id_/https://www.ready.gov/sites/default/files/2024-07/ready.gov_hurricane_info-sheet.pdf#ready.gov_hurricane_info-sheet.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-03/ready.gov_wildfire_hazard-info-sheet.pdf#ready.gov_wildfire_hazard-info-sheet.pdf"
+      - "https://web.archive.org/web/20261028081910id_/https://www.ready.gov/sites/default/files/2024-03/ready.gov_wildfire_hazard-info-sheet.pdf#ready.gov_wildfire_hazard-info-sheet.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-03/ready.gov_tornado_hazard-info-sheet.pdf#ready.gov_tornado_hazard-info-sheet.pdf"
+      - "https://web.archive.org/web/20261122002840id_/https://www.ready.gov/sites/default/files/2024-03/ready.gov_tornado_hazard-info-sheet.pdf#ready.gov_tornado_hazard-info-sheet.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-03/ready.gov_winter-storm_hazard-info-sheet.pdf#ready.gov_winter-storm_hazard-info-sheet.pdf"
+      - "https://web.archive.org/web/20261028080944id_/https://www.ready.gov/sites/default/files/2024-03/ready.gov_winter-storm_hazard-info-sheet.pdf#ready.gov_winter-storm_hazard-info-sheet.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-03/ready.gov_extreme-heat_hazard-info-sheet.pdf#ready.gov_extreme-heat_hazard-info-sheet.pdf"
+      - "https://web.archive.org/web/20261122001021id_/https://www.ready.gov/sites/default/files/2024-03/ready.gov_extreme-heat_hazard-info-sheet.pdf#ready.gov_extreme-heat_hazard-info-sheet.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-03/ready.gov_power-outage_hazard-info-sheet.pdf#ready.gov_power-outage_hazard-info-sheet.pdf"
+      - "https://web.archive.org/web/20261205010940id_/https://www.ready.gov/sites/default/files/2024-03/ready.gov_power-outage_hazard-info-sheet.pdf#ready.gov_power-outage_hazard-info-sheet.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-03/ready.gov_tsunami_hazard-info-sheet.pdf#ready.gov_tsunami_hazard-info-sheet.pdf"
+      - "https://web.archive.org/web/20261122004326id_/https://www.ready.gov/sites/default/files/2024-03/ready.gov_tsunami_hazard-info-sheet.pdf#ready.gov_tsunami_hazard-info-sheet.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-03/ready.gov_volcano_hazard-info-sheet.pdf#ready.gov_volcano_hazard-info-sheet.pdf"
+      - "https://web.archive.org/web/20261205010940id_/https://www.ready.gov/sites/default/files/2024-03/ready.gov_volcano_hazard-info-sheet.pdf#ready.gov_volcano_hazard-info-sheet.pdf"
+    languages: [en]
+    tiers: [0, 1, 2]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      ready.gov_earthquake_hazard-info-sheet.pdf: 08a970a1439b329c11cc197a976a8e77fa7ef8dd506d753dd81e750539a4b2af
+      fema_flood-hazard-info-sheet.pdf: 14e122a5873f0cd693ab2e8276e2beddc3f3252cb33d9db5301b7f69875d26f5
+      ready.gov_hurricane_info-sheet.pdf: 8c1ce13ca829752e92b149a6e02a66bc238843464046ea0d7a2ae5961d472e8a
+      ready.gov_wildfire_hazard-info-sheet.pdf: 5f1a733b469ad6f45584642a93152cf699d257d2db8c5f77ed78db17231412dc
+      ready.gov_tornado_hazard-info-sheet.pdf: 571700b8e6bce2e5d83847184c4a27aba26fac72d7d86fca556ff84cef63784a
+      ready.gov_winter-storm_hazard-info-sheet.pdf: 503b0d44f7ff4337551e96371fed686b34f6d3f5e4bc032a2c8b703e0e3ccb61
+      ready.gov_extreme-heat_hazard-info-sheet.pdf: bd7562cdd637a9037d33580e3f74c9e6c5a6dcd923352f4c48fc0da7fe131137
+      ready.gov_power-outage_hazard-info-sheet.pdf: d98a6ca01ba91c8b5a6d4772ce46dec7ecc8481eab5778373b5d1b54e49f4697
+      ready.gov_tsunami_hazard-info-sheet.pdf: 54aaedeb7e15b8eee90f85c96cf9c5ed14a13688bc3de8f05e278ee91ef4ac5a
+      ready.gov_volcano_hazard-info-sheet.pdf: 4053c01b154c40deefbbc4b896d3e9c3e608bb2df18658c39874ba80358b22f7
+    license_note: >-
+      FEMA/DHS federal government works — public domain under 17 U.S.C. 105
+      (https://www.usa.gov/government-copyright, fetched live 2026-12-10):
+      "Government work is something created by a U.S. government officer or
+      employee as part of their official duties."; third-party material on
+      federal websites "may include protected intellectual property used
+      with the right holder's permission." Per-file full text extraction
+      2026-12-10: no third-party credit lines in any of the ten sheets.
+      Files (href page capture in parentheses; id_ replay full-byte fetched,
+      %PDF magic, bytes + sha256 pinned 2026-12-10): earthquake (2024-03,
+      /be-informed, cap 20261209122305, 370865 B); flood (2025-01, /floods
+      item page, cap 20261209203204, 352615 B — the /be-informed 2024-11
+      flood href is stale, its capture records a live 404; the /floods item
+      page carries this 2025-01 file); hurricane (2024-07, /hurricanes item
+      page, cap 20261209235823, 350589 B); wildfire (2024-03, /be-informed,
+      cap 20261209122305, 455659 B); tornado (2024-03, /be-informed, cap
+      20261209122305, 515808 B); winter storm (2024-03, /be-informed, cap
+      20261209122305, 355037 B); extreme heat (2024-03, /be-informed, cap
+      20261209122305, 417238 B); power outage (2024-03, /be-informed, cap
+      20261209122305, 317550 B); tsunami (2024-03, /be-informed, cap
+      20261209122305, 337586 B); volcano (2024-03, /be-informed, cap
+      20261209122305, 383442 B). ES counterparts ship as ready-gov-hazards-es
+      for nine of the ten (tornadoes and hurricane at their 2021-08 ES
+      editions); no ES counterpart exists upstream (flood) — es/inundaciones
+      links only a flood-insurance doc — so flood is EN-only, recorded. Five
+      further EN 2024-03 sheets (thunderstorm, landslide, cyberattack,
+      avalanche, novel-pandemic) probed and fetched but dropped for the B3
+      ~20 MB cap (section header).
+
+  # Hazard-specific information sheets (ES): official Spanish editions from
+  # the es/* item pages (2024-07/08 sheets) and es/publicaciones (2021-08).
+  - name: ready-gov-hazards-es
+    content_type: guideline
+    title: "Ready.gov Hojas de Información sobre Amenazas: terremotos, incendios forestales, huracanes, tornados, calor extremo, apagones, invierno, tsunamis, volcanes (ES)"
+    payload: pdf
+    license: public-domain-us-gov
+    urls:
+      - "https://www.ready.gov/sites/default/files/2024-07/ready.gov_earthquake_info-sheet_spanish.pdf#ready.gov_earthquake_info-sheet_spanish.pdf"
+      - "https://web.archive.org/web/20250629195018id_/https://www.ready.gov/sites/default/files/2024-07/ready.gov_earthquake_info-sheet_spanish.pdf#ready.gov_earthquake_info-sheet_spanish.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-08/ready-gov_wildfire_info-sheet_spanish.pdf#ready-gov_wildfire_info-sheet_spanish.pdf"
+      - "https://web.archive.org/web/20250805072514id_/https://www.ready.gov/sites/default/files/2024-08/ready-gov_wildfire_info-sheet_spanish.pdf#ready-gov_wildfire_info-sheet_spanish.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-08/ready-gov_tsunami_info-sheet_spanish.pdf#ready-gov_tsunami_info-sheet_spanish.pdf"
+      - "https://web.archive.org/web/20250805111221id_/https://www.ready.gov/sites/default/files/2024-08/ready-gov_tsunami_info-sheet_spanish.pdf#ready-gov_tsunami_info-sheet_spanish.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-08/ready-gov_volcano_info-sheet_spanish.pdf#ready-gov_volcano_info-sheet_spanish.pdf"
+      - "https://web.archive.org/web/20250806094543id_/https://www.ready.gov/sites/default/files/2024-08/ready-gov_volcano_info-sheet_spanish.pdf#ready-gov_volcano_info-sheet_spanish.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-07/ready.gov_extreme-heat_info-sheet_spanish.pdf#ready.gov_extreme-heat_info-sheet_spanish.pdf"
+      - "https://web.archive.org/web/20250625091317id_/https://www.ready.gov/sites/default/files/2024-07/ready.gov_extreme-heat_info-sheet_spanish.pdf#ready.gov_extreme-heat_info-sheet_spanish.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-08/ready.gov_power-outage_info-sheet_spanish.pdf#ready.gov_power-outage_info-sheet_spanish.pdf"
+      - "https://web.archive.org/web/20250807042756id_/https://www.ready.gov/sites/default/files/2024-08/ready.gov_power-outage_info-sheet_spanish.pdf#ready.gov_power-outage_info-sheet_spanish.pdf"
+      - "https://www.ready.gov/sites/default/files/2024-08/ready-gov_winter-storm_info-sheet_spanish.pdf#ready-gov_winter-storm_info-sheet_spanish.pdf"
+      - "https://web.archive.org/web/20250810072102id_/https://www.ready.gov/sites/default/files/2024-08/ready-gov_winter-storm_info-sheet_spanish.pdf#ready-gov_winter-storm_info-sheet_spanish.pdf"
+      - "https://www.ready.gov/sites/default/files/2021-08/ready_hurricane_spanish.pdf#ready_hurricane_spanish.pdf"
+      - "https://web.archive.org/web/20260421034217id_/https://www.ready.gov/sites/default/files/2021-08/ready_hurricane_spanish.pdf#ready_hurricane_spanish.pdf"
+      - "https://www.ready.gov/sites/default/files/2021-08/ready_tornadoes_spanish.pdf#ready_tornadoes_spanish.pdf"
+      - "https://web.archive.org/web/20260421034202id_/https://www.ready.gov/sites/default/files/2021-08/ready_tornadoes_spanish.pdf#ready_tornadoes_spanish.pdf"
+    languages: [es]
+    tiers: [0, 1, 2]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      ready.gov_earthquake_info-sheet_spanish.pdf: 94a7907d121c61b9bb78793dac3dd980516a9009c0a3d9b185fb89db7bb442ef
+      ready-gov_wildfire_info-sheet_spanish.pdf: 53eaf61b516c8f81f9467617c05e265a360adc63ac6f28d120edfbf8ed3f3b1e
+      ready-gov_tsunami_info-sheet_spanish.pdf: fc64ec0efa4bb41c26e9dc9083e7db90dffb771d55677709a2f5be4ca6c8a8f6
+      ready-gov_volcano_info-sheet_spanish.pdf: dbf809ff50656f468bd089b2a35e944026d8e9301be1e537d4dbbe7eac336a5c
+      ready.gov_extreme-heat_info-sheet_spanish.pdf: 10be8ea4ccaa146fa18f2e28bb95bdddbe197077d6812fe6ed85a3b46764acd1
+      ready.gov_power-outage_info-sheet_spanish.pdf: 85ce6aebc02aa62a278ee004a7de322093e0d7663f85f1724fcd66c0e39a2125
+      ready-gov_winter-storm_info-sheet_spanish.pdf: 97a6ef25c5c5691cc05efc88d981e3ee57daa0f204b5b94fa88e14bfdaba6b11
+      ready_hurricane_spanish.pdf: 79143c9a4eabf7c9218c6a787f6f605dd0b36f7deed2939d10a2c1b8d0d97ea1
+      ready_tornadoes_spanish.pdf: 7db34125785a5dd032de9a0def1c4aabafd56ec34733ff216fa8d159852443ce
+    license_note: >-
+      FEMA/DHS federal government works in their official Spanish editions
+      — public domain under 17 U.S.C. 105
+      (https://www.usa.gov/government-copyright, fetched live 2026-12-10):
+      "Government work is something created by a U.S. government officer or
+      employee as part of their official duties."; third-party material on
+      federal websites "may include protected intellectual property used
+      with the right holder's permission." Per-file full text extraction
+      2026-12-10: no third-party credit lines. Spanish content verified by
+      pdftotext on every file 2026-12-10 (content-level check, not
+      filename). Files (href page capture in parentheses; id_ replay
+      full-byte fetched, %PDF magic, bytes + sha256 pinned 2026-12-10):
+      terremotos (2024-07, /es/terremotos, cap 20261028075408, 371127 B);
+      incendios forestales (2024-08, /es/incendios-forestales, cap
+      20261120063944, 458331 B); tsunamis (2024-08, /es/tsunamis, cap
+      20261121211846, 321877 B); volcanes (2024-08, /es/volcanes, cap
+      20261028074748, 396184 B); calor extremo (2024-07, /es/calor-extremo,
+      cap 20261122001021, 405562 B); apagones (2024-08, /es/apagones, cap
+      20261128113410, 326815 B); tormentas invernales (2024-08, /es/invierno,
+      cap 20261119112252, 368899 B); huracanes (2021-08 edition,
+      /es/publicaciones, cap 20261028080150, 143222 B); tornados (2021-08
+      edition, /es/publicaciones, cap 20261028080150, 169185 B). No ES flood
+      sheet exists upstream (es/inundaciones links only a flood-insurance
+      doc) — flood stays EN-only in ready-gov-hazards-en, recorded. The
+      2021-08 landslide/avalanche/cyberattack ES sheets were fetched and
+      content-verified but dropped with their EN twins for the B3 ~20 MB cap
+      (section header).
+
+  # The ledger-flagged fema.gov framework item: National Response Framework,
+  # Fourth Edition — the document the task-2 IS-800.d drop banner points at.
+  - name: fema-nrf
+    content_type: reference
+    title: "FEMA National Response Framework, Fourth Edition (October 2019)"
+    payload: pdf
+    license: public-domain-us-gov
+    urls:
+      - "https://www.fema.gov/sites/default/files/documents/NRF_FINALApproved_2011028.pdf#NRF_FINALApproved_2011028.pdf"
+      - "https://web.archive.org/web/20261109023520id_/https://www.fema.gov/sites/default/files/documents/NRF_FINALApproved_2011028.pdf#NRF_FINALApproved_2011028.pdf"
+    languages: [en]
+    tiers: [3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      NRF_FINALApproved_2011028.pdf: 47d529accb5a397a4bba47fc4d29d7ae0f7ef5dcbd57cd36a1771ddcf2add209
+    license_note: >-
+      FEMA/DHS federal government work — public domain under 17 U.S.C. 105
+      (https://www.usa.gov/government-copyright, fetched live 2026-12-10):
+      "Government work is something created by a U.S. government officer or
+      employee as part of their official duties."; third-party material on
+      federal websites "may include protected intellectual property used
+      with the right holder's permission." Full text extraction 2026-12-10:
+      no third-party credit lines; cover confirms "National Response
+      Framework, Fourth Edition, October 28, 2019". Provenance: the IS-800.d
+      course overview (fetched LIVE 2026-12-10 from training.fema.gov, which
+      remains reachable) links www.fema.gov/emergency-managers/national-
+      preparedness/frameworks/response — the NRF framework page whose
+      capture 20261128071256 carries this PDF href; this entry resolves the
+      task-2 IS-800.d drop pointer (the dropped course's banner directs
+      students to this document). Resolution ruling: ADMITTED — the NRF is
+      the L0-through-L4 response doctrine the household layer plugs into,
+      its provenance chain is fully live-recorded, and it fits the B3 budget.
+      id_ replay full-byte fetched 2026-12-10, %PDF magic, 1458614 bytes,
+      sha256 pinned above; the official URL is carried first (www.fema.gov
+      403-blocks this network's egress — Akamai edge denial — so the
+      timestamp-pinned id_ raw-bytes replay is the fetch fallback). ES
+      disposition: no ES edition of the NRF exists on fema.gov (frameworks
+      page carries EN annexes only) — EN only, recorded.
+
+  # --- Content tranche 2, Task 5: LibreTexts Español audited lane (spec rows 13-14)
+  # New lane shipped this task: src/compendium/libretexts.py, payload
+  # libretexts-book (pipeline dispatch + tests). Per-book mechanics probed
+  # LIVE 2026-12-10/11: the site's "Download Full Book (PDF)" toolbar button
+  # posts the coverpage URL to the export job API at downloads.libretexts.org
+  # (POST /api/v1/job {url}; poll GET /api/v1/job/<id> until finished; the
+  # stable per-book bookID (espanol-59862) serves GET
+  # /api/v1/download/<bookID>/pdf — 49,064,204 bytes, sha256
+  # 234928c4d56a706bb5f4705d19cf347be91b0569756e08d70e20ae1a77559cd2,
+  # re-downloaded byte-identical, so the per-file pin is stable while the
+  # server artifact cache holds; no byte-identical Wayback replay exists —
+  # CDX + availability API 2026-12-10, documented absence). Per-page license
+  # footers are real and extractable from each page's div.autoattribution
+  # ("... is shared under a <a href="creativecommons.org/licenses/by-sa/4.0">CC
+  # BY-SA 4.0</a> license and was authored, remixed, and/or curated by ...");
+  # the page set enumerates breadth-first over the coverpage subtree (each
+  # MindTouch page HTML carries its children's links — no API token needed).
+  # FIRST BOOK PROBED: Microbiología (Sin límites) (spec row 13) — AUDIT
+  # FAILED, REJECTED (ruling T2-R3: every exported page footer must resolve
+  # to an allowlisted license; mixed/unresolvable rejects the book loudly).
+  # Live census 2026-12-11 over the staged 782-page set: 767 pages CC BY-SA
+  # 4.0; 15 pages rejected — 15.3A: Anatomía del Ojo and 15.3B: Microbiota
+  # ocular normal carry the literal footer statement "not declared" (empty-
+  # href license anchor, verbatim); Licensing, Index, Glossary, Detailed
+  # Licensing, Front Matter, Back Matter, TitlePage, InfoPage, Table of
+  # Contents carry no footer sentence at all; 4 "Scientific Calculator"
+  # helper pages are "not declared". The PDF export itself ships 5 of those
+  # pages (15.3A, 15.3B, Licensing, Index, Glossary — their footers read "is
+  # shared under a license" with no name, and the PDF carries no CC link
+  # annotations), and the export's own DETAILED LICENSING section states
+  # verbatim: "Detailed licensing information for this resource is not available at this time." Verdict: the shipped artifact contains pages with no
+  # declared license — shipping would violate the license gate. NO ENTRY is
+  # carried (a manifest entry would fail the pipeline loudly on every run,
+  # breaking task 8's rebuild); the rejection is recorded here and pinned
+  # by tests/test_manifest.py, exactly the tranche-1 OpenStax-ES / task-1
+  # HSI drop discipline. Row 14 (further titles) does not proceed: B2 gates
+  # further titles on the first audit passing cleanly — it did not. The
+  # ES micro/immuno gap stays open; the lane stands ready for the next
+  # hand-picked candidate. licenses.yaml: NO new keys — the only license
+  # found on the audited pages is CC BY-SA 4.0 (already allowlisted).
+  # --- Content tranche 2, Task 6: Sphere resources on-demand pack (spec row 15)
+  # New lane shipped this task: src/compendium/sphere.py, payload
+  # sphere-resource (pipeline stage + dispatch + tests). PROBE 2026-12-11:
+  # spherestandards.org HARD-BLOCKS this network's egress — Cloudflare
+  # "Just a moment..." challenge (HTTP 403) on every content page/PDF and
+  # every host/http/www variant (robots.txt excepted); the site's media CDN
+  # sphere-standards-media.s3.eu-central-1.amazonaws.com IS reachable. The
+  # task-4 Wayback discipline was applied throughout: official URL FIRST +
+  # timestamp-pinned id_ RAW-BYTES replay SECOND (the pipeline's fallback
+  # chain walks candidates in order; a future unblocked fetch self-heals to
+  # the origin). The site's IP page grant (archive capture 20250816024526,
+  # verbatim): "Unless otherwise stated, Sphere resources (except for third
+  # party intellectual property within Sphere resources) are released under
+  # the Attribution 4.0 International (CC BY 4.0) creative commons license."
+  # Third-party (non-Sphere) resources default CC BY-NC-ND 4.0 (same page,
+  # verbatim); the Sphere Handbook itself stays excluded (all-rights-
+  # reserved standing rejection, ruling T2-R7 — its item page carries
+  # provider "Sphere" so the curation, not the page filter, excludes it).
+  # PER-ITEM FILTER (classify_item, license filter before consumers):
+  # item-page authorship is the signal — the pre-2026 layout's
+  # div.resource__providers ("By Sphere" / "By INEE" ...), the 2026 layout's
+  # "Published by" fact; the JSON-LD "author" is NOT usable (it is "Sphere"
+  # on every page, incl. third-party INEE/CPMS/CaLP — probed). Sphere or
+  # Sphere-co-authored (per the site's own attribution guidance) -> ADMIT
+  # under the CC BY 4.0 grant; provider without Sphere -> DROP (third-party
+  # CC BY-NC-ND 4.0 default, verbatim-only posture, default-drop this wave);
+  # explicit ARR statement -> DROP; no signal -> DROP (ambiguous, never
+  # admitted). ES items probed on /es/recursos (provider "Esfera"/"Esphera"
+  # = Sphere); shipped ES files' Spanish content verified by pdftotext
+  # 2026-12-11.
+  # CENSUS 2026-12-11 (probe order; the manifest lists ADMITTED items only,
+  # in pack priority order; the pack index.json records the live census at
+  # build time):
+  # ADMITTED 17 items (11 EN + 6 ES), 118,029,595 B staged of the ~150 MB
+  # B4 cap: Sphere for Assessments + Sphere for M&E + Esfera en el
+  # seguimiento y la evaluación (programme-cycle guides); Sphere in Context
+  # (AMEL) EN+ES; Using the Sphere standards in urban settings (Unpacked)
+  # EN+ES; thematic sheets environment/DRR/engaging NDMAs EN+ES; Sphere
+  # poster 2019; Nature-based Solutions guide; Sphere emergency training
+  # toolkit (zip); Sphere online training package EN (zip).
+  # CAP-CUT: sphere-microlearning-assets (39,361,328 B; admitted CC BY 4.0
+  # but would push the harvest past 150,000,000 B — the lane's byte cap
+  # cuts it cleanly, recorded in index.json; re-order the urls to ship it).
+  # DROPPED at probe, third-party CC BY-NC-ND 4.0 (provider in parens; NOT
+  # manifest-listed): INEE Minimum Standards (INEE), LEGS handbook (LEGS),
+  # MISMA (CaLP), MERS (The SEEP Network), CPMS (Alliance CPHA),
+  # humanitarian inclusion standards (ADCAP), CHS in the Sphere Handbook
+  # 2020 (Dr O. Hoffmann/ADH), QAS in Action (Community World Service
+  # Asia), Sphere Challenge activity guide (V. Foubert), Operationalising
+  # Sphere contextualisation guide (N. Kumaim, A. Yagan).
+  # DROPPED at probe, no transport (Sphere-authored but the wp-content zips
+  # have NO Wayback capture and the live host edge-blocks; never invented):
+  # Sphere Short Workshop Pack 2023, Sphere Training Package 2018 EN.
+  # EXCLUDED at curation: the Sphere Handbook 2018 item page itself (ARR,
+  # ruling T2-R7); water-in-the-humanitarian-response-march-2021 (no
+  # download on its page); sphere-ndma-training-pack (page fetch failed at
+  # probe); uncaptured item pages (no Wayback capture at probe, recorded):
+  # humanitarian-standards-in-national-humanitarian-response,
+  # how-to-use-the-sphere-handbook, cartoons-campaign-posters,
+  # sphere-handbook-activity-cards, using-sphere-minimum-standards-in-
+  # health, what-are-humanitarian-standards, a-practical-guide-to-market-
+  # analysis, where-food-meats-dignity, being-accountable-to-affected-
+  # people, basic-principles-of-disability-inclusion, your-voice-counts,
+  # cpms-standards-to-work-across-sectors, the-friendly-sphere-handbook,
+  # manual-esfera-amigable-2018-peru, esfera-en-evaluaciones.
+  # PACK: on-demand pack "humanitarian-standards" (packs/humanitarian-
+  # standards/pack.yaml); the pipeline emits data/humanitarian-standards/
+  # (files + index.json) OUTSIDE the core bundle and zims.json by design
+  # (spec row 15). S3-hosted files carry a Wayback pin where a capture
+  # exists; the microlearning zip has none (documented absence). The NbS
+  # guide pins the 2023-06-15 capture: the 2024-06 capture's id_ replay
+  # TRUNCATES at exactly 1,048,576 bytes (probed twice); the 2023 capture
+  # is complete (%%EOF, 6,637,483 B). Every staged file's bytes + sha256
+  # were fetched and pinned 2026-12-11 (%PDF/PK magic verified).
+  - name: sphere-resources
+    title: "Sphere resources: humanitarian minimum standards pack (CC BY 4.0 subset, per-item licensed)"
+    payload: sphere-resource
+    content_type: guideline
+    license: cc-by-4.0
+    urls:
+      - "https://spherestandards.org/resources/sphere-for-assessments/#sphere-for-assessments.html"
+      - "https://web.archive.org/web/20261022083707id_/https://spherestandards.org/resources/sphere-for-assessments/#sphere-for-assessments.html"
+      - "https://sphere-standards-media.s3.eu-central-1.amazonaws.com/app/uploads/2018/10/20165903/sphere-for-assessments.pdf#sphere-for-assessments.pdf"
+      - "https://web.archive.org/web/20261117225024id_/https://sphere-standards-media.s3.eu-central-1.amazonaws.com/app/uploads/2018/10/20165903/sphere-for-assessments.pdf#sphere-for-assessments.pdf"
+      - "https://spherestandards.org/resources/sphere-for-monitoring-and-evaluation/#sphere-for-monitoring-and-evaluation.html"
+      - "https://web.archive.org/web/20261121104119id_/https://spherestandards.org/resources/sphere-for-monitoring-and-evaluation/#sphere-for-monitoring-and-evaluation.html"
+      - "https://sphere-standards-media.s3.eu-central-1.amazonaws.com/app/uploads/2018/10/20165902/sphere-for-monitoring-and-evaluation.pdf#sphere-for-monitoring-and-evaluation.pdf"
+      - "https://web.archive.org/web/20261115075859id_/https://sphere-standards-media.s3.eu-central-1.amazonaws.com/app/uploads/2018/10/20165902/sphere-for-monitoring-and-evaluation.pdf#sphere-for-monitoring-and-evaluation.pdf"
+      - "https://spherestandards.org/es/resources/esfera-en-el-seguimiento-y-la-evaluacion/#esfera-en-el-seguimiento-y-la-evaluacion.html"
+      - "https://web.archive.org/web/20211020172927id_/https://spherestandards.org/es/resources/esfera-en-el-seguimiento-y-la-evaluacion/#esfera-en-el-seguimiento-y-la-evaluacion.html"
+      - "https://spherestandards.org/wp-content/uploads/esfera-en-el-seguimiento-y-la-evaluacin.pdf#esfera-en-el-seguimiento-y-la-evaluacion.pdf"
+      - "https://web.archive.org/web/20240628001325id_/https://spherestandards.org/wp-content/uploads/esfera-en-el-seguimiento-y-la-evaluacin.pdf#esfera-en-el-seguimiento-y-la-evaluacion.pdf"
+      - "https://spherestandards.org/resources/sphere-in-context-and-for-assessment-monitoring-evaluation-and-learning/#sphere-in-context-and-for-assessment-monitoring-evaluation-and-learning.html"
+      - "https://web.archive.org/web/20250524184355id_/https://spherestandards.org/resources/sphere-in-context-and-for-assessment-monitoring-evaluation-and-learning/#sphere-in-context-and-for-assessment-monitoring-evaluation-and-learning.html"
+      - "https://spherestandards.org/wp-content/uploads/sphere-in-context-and-for-assessment-monitoring-evaluation-and-learning-EN-digital.pdf#sphere-in-context-and-for-assessment-monitoring-evaluation-and-learning.pdf"
+      - "https://web.archive.org/web/20250701135642id_/https://spherestandards.org/wp-content/uploads/sphere-in-context-and-for-assessment-monitoring-evaluation-and-learning-EN-digital.pdf#sphere-in-context-and-for-assessment-monitoring-evaluation-and-learning.pdf"
+      - "https://spherestandards.org/es/resources/esfera-en-contexto-y-para-evaluacion-previa-seguimiento-evaluacion-posterior-y-aprendizaje/#esfera-en-contexto-y-para-evaluacion-previa-seguimiento-evaluacion-posterior-y-aprendizaje.html"
+      - "https://web.archive.org/web/20250617135137id_/https://spherestandards.org/es/resources/esfera-en-contexto-y-para-evaluacion-previa-seguimiento-evaluacion-posterior-y-aprendizaje/#esfera-en-contexto-y-para-evaluacion-previa-seguimiento-evaluacion-posterior-y-aprendizaje.html"
+      - "https://spherestandards.org/wp-content/uploads/esfera-guia-camel-espanol-mayo-2023.pdf#esfera-en-contexto-y-para-evaluacion-previa-seguimiento-evaluacion-posterior-y-aprendizaje.pdf"
+      - "https://web.archive.org/web/20250505091625id_/https://spherestandards.org/wp-content/uploads/esfera-guia-camel-espanol-mayo-2023.pdf#esfera-en-contexto-y-para-evaluacion-previa-seguimiento-evaluacion-posterior-y-aprendizaje.pdf"
+      - "https://spherestandards.org/resources/unpacked-guide-urban-settings-2020/#unpacked-guide-urban-settings-2020.html"
+      - "https://web.archive.org/web/20250810000743id_/https://spherestandards.org/resources/unpacked-guide-urban-settings-2020/#unpacked-guide-urban-settings-2020.html"
+      - "https://spherestandards.org/wp-content/uploads/urban-guide-2020-en.pdf#unpacked-guide-urban-settings-2020.pdf"
+      - "https://web.archive.org/web/20250703043730id_/https://spherestandards.org/wp-content/uploads/urban-guide-2020-en.pdf#unpacked-guide-urban-settings-2020.pdf"
+      - "https://spherestandards.org/es/resources/el-uso-de-las-normas-esfera-en-medios-urbanos-2020/#el-uso-de-las-normas-esfera-en-medios-urbanos-2020.html"
+      - "https://web.archive.org/web/20250809214006id_/https://spherestandards.org/es/resources/el-uso-de-las-normas-esfera-en-medios-urbanos-2020/#el-uso-de-las-normas-esfera-en-medios-urbanos-2020.html"
+      - "https://spherestandards.org/wp-content/uploads/urban-guide-2020-es.pdf#el-uso-de-las-normas-esfera-en-medios-urbanos-2020.pdf"
+      - "https://web.archive.org/web/20240628053754id_/https://spherestandards.org/wp-content/uploads/urban-guide-2020-es.pdf#el-uso-de-las-normas-esfera-en-medios-urbanos-2020.pdf"
+      - "https://spherestandards.org/resources/thematic-sheet-environmental-impact/#thematic-sheet-environmental-impact.html"
+      - "https://web.archive.org/web/20250812052738id_/https://spherestandards.org/resources/thematic-sheet-environmental-impact/#thematic-sheet-environmental-impact.html"
+      - "https://spherestandards.org/wp-content/uploads/environment-thematic-sheet-EN.pdf#thematic-sheet-environmental-impact.pdf"
+      - "https://web.archive.org/web/20250420023623id_/https://spherestandards.org/wp-content/uploads/environment-thematic-sheet-EN.pdf#thematic-sheet-environmental-impact.pdf"
+      - "https://spherestandards.org/es/resources/ficha-tematica-medioambiente/#ficha-tematica-medioambiente.html"
+      - "https://web.archive.org/web/20250717195243id_/https://spherestandards.org/es/resources/ficha-tematica-medioambiente/#ficha-tematica-medioambiente.html"
+      - "https://spherestandards.org/wp-content/uploads/environment-thematic-sheet-SP.pdf#ficha-tematica-medioambiente.pdf"
+      - "https://web.archive.org/web/20240419215822id_/https://spherestandards.org/wp-content/uploads/environment-thematic-sheet-SP.pdf#ficha-tematica-medioambiente.pdf"
+      - "https://spherestandards.org/resources/thematic-sheet-disaster-risk-reduction/#thematic-sheet-disaster-risk-reduction.html"
+      - "https://web.archive.org/web/20250625050115id_/https://spherestandards.org/resources/thematic-sheet-disaster-risk-reduction/#thematic-sheet-disaster-risk-reduction.html"
+      - "https://spherestandards.org/wp-content/uploads/Sphere-ThematicSheet-DRR-EN.pdf#thematic-sheet-disaster-risk-reduction.pdf"
+      - "https://web.archive.org/web/20240812005248id_/https://spherestandards.org/wp-content/uploads/Sphere-ThematicSheet-DRR-EN.pdf#thematic-sheet-disaster-risk-reduction.pdf"
+      - "https://spherestandards.org/es/resources/ficha-tematica-reduccion-del-riesgo-de-desastres/#ficha-tematica-reduccion-del-riesgo-de-desastres.html"
+      - "https://web.archive.org/web/20250712144237id_/https://spherestandards.org/es/resources/ficha-tematica-reduccion-del-riesgo-de-desastres/#ficha-tematica-reduccion-del-riesgo-de-desastres.html"
+      - "https://spherestandards.org/wp-content/uploads/01466-Sphere-Thematic-Disaster-Risk-Red-FA-ES-WEB.pdf#ficha-tematica-reduccion-del-riesgo-de-desastres.pdf"
+      - "https://web.archive.org/web/20250701032802id_/https://spherestandards.org/wp-content/uploads/01466-Sphere-Thematic-Disaster-Risk-Red-FA-ES-WEB.pdf#ficha-tematica-reduccion-del-riesgo-de-desastres.pdf"
+      - "https://spherestandards.org/resources/thematic-sheet-engaging-national-disaster-management-authorities/#thematic-sheet-engaging-national-disaster-management-authorities.html"
+      - "https://web.archive.org/web/20250623095012id_/https://spherestandards.org/resources/thematic-sheet-engaging-national-disaster-management-authorities/#thematic-sheet-engaging-national-disaster-management-authorities.html"
+      - "https://spherestandards.org/wp-content/uploads/sphere-thematic-sheet-3-ndmas-english-web.pdf#thematic-sheet-engaging-national-disaster-management-authorities.pdf"
+      - "https://web.archive.org/web/20250219212532id_/https://spherestandards.org/wp-content/uploads/sphere-thematic-sheet-3-ndmas-english-web.pdf#thematic-sheet-engaging-national-disaster-management-authorities.pdf"
+      - "https://spherestandards.org/es/resources/ficha-tematica-interaccion-con-las-autoridades-nacionales-de-gestion-de-desastres/#ficha-tematica-interaccion-con-las-autoridades-nacionales-de-gestion-de-desastres.html"
+      - "https://web.archive.org/web/20250712123510id_/https://spherestandards.org/es/resources/ficha-tematica-interaccion-con-las-autoridades-nacionales-de-gestion-de-desastres/#ficha-tematica-interaccion-con-las-autoridades-nacionales-de-gestion-de-desastres.html"
+      - "https://spherestandards.org/wp-content/uploads/01502-Sphere-Thematic-NDMAs-ES-4-0.pdf#ficha-tematica-interaccion-con-las-autoridades-nacionales-de-gestion-de-desastres.pdf"
+      - "https://web.archive.org/web/20240706221402id_/https://spherestandards.org/wp-content/uploads/01502-Sphere-Thematic-NDMAs-ES-4-0.pdf#ficha-tematica-interaccion-con-las-autoridades-nacionales-de-gestion-de-desastres.pdf"
+      - "https://spherestandards.org/resources/sphere-poster/#sphere-poster.html"
+      - "https://web.archive.org/web/20210413114524id_/https://spherestandards.org/resources/sphere-poster/#sphere-poster.html"
+      - "https://spherestandards.org/wp-content/uploads/Sphere-poster-2019.pdf#sphere-poster.pdf"
+      - "https://web.archive.org/web/20230207122202id_/https://spherestandards.org/wp-content/uploads/Sphere-poster-2019.pdf#sphere-poster.pdf"
+      - "https://spherestandards.org/resources/nbs-guide/#nbs-guide.html"
+      - "https://web.archive.org/web/20250725202439id_/https://spherestandards.org/resources/nbs-guide/#nbs-guide.html"
+      - "https://spherestandards.org/wp-content/uploads/Sphere-NbS-23-04-2023-english.pdf#nbs-guide.pdf"
+      - "https://web.archive.org/web/20230615221842id_/https://spherestandards.org/wp-content/uploads/Sphere-NbS-23-04-2023-english.pdf#nbs-guide.pdf"
+      - "https://spherestandards.org/resources/the-sphere-emergency-training-toolkit/#the-sphere-emergency-training-toolkit.html"
+      - "https://web.archive.org/web/20221003050728id_/https://spherestandards.org/resources/the-sphere-emergency-training-toolkit/#the-sphere-emergency-training-toolkit.html"
+      - "https://spherestandards.org/wp-content/uploads/Sphere_Emergency_Training_Toolkit_v1.zip#the-sphere-emergency-training-toolkit.zip"
+      - "https://web.archive.org/web/20210420064627id_/https://spherestandards.org/wp-content/uploads/Sphere_Emergency_Training_Toolkit_v1.zip#the-sphere-emergency-training-toolkit.zip"
+      - "https://spherestandards.org/resources/sphere-online-training-package-english/#sphere-online-training-package-english.html"
+      - "https://web.archive.org/web/20250709155153id_/https://spherestandards.org/resources/sphere-online-training-package-english/#sphere-online-training-package-english.html"
+      - "https://spherestandards.org/wp-content/uploads/Sphere-online-training-pack-English-Feb-22.zip#sphere-online-training-package-english.zip"
+      - "https://web.archive.org/web/20241203201359id_/https://spherestandards.org/wp-content/uploads/Sphere-online-training-pack-English-Feb-22.zip#sphere-online-training-package-english.zip"
+      - "https://spherestandards.org/resources/sphere-microlearning-assets/#sphere-microlearning-assets.html"
+      - "https://web.archive.org/web/20261109022859id_/https://spherestandards.org/resources/sphere-microlearning-assets/#sphere-microlearning-assets.html"
+      - "https://sphere-standards-media.s3.eu-central-1.amazonaws.com/app/uploads/2021/11/20165330/Sphere-microlearning-assets.zip#sphere-microlearning-assets.zip"
+    languages: [en, es]
+    tiers: [1, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      sphere-for-assessments.html: 730bbf8901271f505645345179be5d298d99d8f85c3d45af28c49ee9d5ca1eab
+      sphere-for-assessments.pdf: b7046d25b34a3784bff27ed3359b812d044b784ee73c2eab1d97217010479e41
+      sphere-for-monitoring-and-evaluation.html: 751eaee9c1b268a3fdca68bd902bbc3676f1ebf52030e29b1e382b3477fa5dc6
+      sphere-for-monitoring-and-evaluation.pdf: 4d72825f15adbca79a5b9d09919762a1c7e77a543a0220a79ec3821f1a6fffc2
+      esfera-en-el-seguimiento-y-la-evaluacion.html: d974b671b31c290f7c93335bd77b778429b4967d215eafc3fa17b85110e79284
+      esfera-en-el-seguimiento-y-la-evaluacion.pdf: c30163c9cd3cd572eecf940e2d6e7cccb9ab17996fd137faf121e52762065aa6
+      sphere-in-context-and-for-assessment-monitoring-evaluation-and-learning.html: 5433afaf53aa1707b930dee63efb2b240229f170b807c0a2fdc71dde4c3d76d8
+      sphere-in-context-and-for-assessment-monitoring-evaluation-and-learning.pdf: 12927adbbf25b6f8d62d2b43d9fd229c032fbc11394b66fba28d49584d4d38fb
+      esfera-en-contexto-y-para-evaluacion-previa-seguimiento-evaluacion-posterior-y-aprendizaje.html: 918b17a56a67690104203b0805f3716f4bb8b3035c37d5d6bf4b3f79beb1d4f3
+      esfera-en-contexto-y-para-evaluacion-previa-seguimiento-evaluacion-posterior-y-aprendizaje.pdf: fc4299b96d19f6b0cf7c7826b04021d008bf13b4e22a979f073f9f26d4f243ef
+      unpacked-guide-urban-settings-2020.html: 0dcbede0ac1de6e5e20245e45dc4d2f7f64ad701b169464a547c685dfd78540b
+      unpacked-guide-urban-settings-2020.pdf: 69eaaa46ff7c757afc78d4dc0b7808011b27ccc820fb622a89847a1d9169a233
+      el-uso-de-las-normas-esfera-en-medios-urbanos-2020.html: b65790fe0799c12a0244732016288437f4eeb7e9f2aecc0c4cbd8e677a3e4a5e
+      el-uso-de-las-normas-esfera-en-medios-urbanos-2020.pdf: c08c389f68aff2090a84decfd597d5268d5d75ddc3ccaa0c08bd3964f85685db
+      thematic-sheet-environmental-impact.html: 280a886ffa5fb4e749cb7afd9848196404ebdd48ae082e29de9beb3c789ff939
+      thematic-sheet-environmental-impact.pdf: 858670c62b0a6eb6a4c0ec50ef009a8f71ed4c592c924de9a7bc059724985182
+      ficha-tematica-medioambiente.html: 8f74d1c33a618d5d8024c30bd0f2cf1588079a12113c63ea39ee4b71ed5bc98d
+      ficha-tematica-medioambiente.pdf: f3a128d265c6da2a337f524082f3ad8dd2eef3c9aea10c9bda9165456f5fe8c1
+      thematic-sheet-disaster-risk-reduction.html: d8a386f1728f0fa7f0647d71f7dcd89ea5f7b3243bc3b52a2c7e194660d38e8e
+      thematic-sheet-disaster-risk-reduction.pdf: 7738b3f17217388508d2ff8d418d38eea557cc26d1ad31d779c9b501b561acc4
+      ficha-tematica-reduccion-del-riesgo-de-desastres.html: 36adbb682b455447f955da5b328fb44c53ef0deab518e90b8e9fa87a5e927fed
+      ficha-tematica-reduccion-del-riesgo-de-desastres.pdf: 145a122037bf641f3a2ffa9d81a122f1ff27b85a4cb76a44d921f809183c4696
+      thematic-sheet-engaging-national-disaster-management-authorities.html: 67d72b23dac885248014924f1a7d74806c2e1d9d68d8d48edd3263aab29819c6
+      thematic-sheet-engaging-national-disaster-management-authorities.pdf: 1e327e42040c0a7e810ac4fdaec3dc65b2c11e14d1a99b0b76f439ae2139b6a2
+      ficha-tematica-interaccion-con-las-autoridades-nacionales-de-gestion-de-desastres.html: 5c932c72b91436ff8f1d9b59892f7077d4c06d89f794fca1f117b0086903ddb9
+      ficha-tematica-interaccion-con-las-autoridades-nacionales-de-gestion-de-desastres.pdf: 32d1d9fc14bccf0a26c7aaa6782c92196d6a5b626988ab36057eded0b087c4ca
+      sphere-poster.html: 70bc71c2f5dc8b041a2406c3ffa5d8311c61e8e4b7c193698fce5bf33429d1c6
+      sphere-poster.pdf: bb9316f84e1b8c3842c4cf093058be5f6f3fbab74b8aa4785ee74b1923d95cfa
+      nbs-guide.html: dbc8cca73ffcdd55633699bd6002d751e00c0dac3cb7a2644a6638634639f6a7
+      nbs-guide.pdf: 9f953b1b77694e6fa58f8fbca4db3e937420ea74a682c528160243b3822c99e2
+      the-sphere-emergency-training-toolkit.html: e11b00629ba01886b293b7dd8e67aae4fd0628cb56b8fdf85020c4d98582e4b3
+      the-sphere-emergency-training-toolkit.zip: df0a06d714ab21dc2ccc48fd9e80ec82ebfb74937b41be78bc1bd6a9e27fc410
+      sphere-online-training-package-english.html: d8cf88bb3945f7b88ee6de1b266e34a97533760244fbebc52f3b7250a7dddded
+      sphere-online-training-package-english.zip: 86e74dda6d590ed446e432d16a195b991996c1ad4959b0f32afff946b4d06163
+      sphere-microlearning-assets.html: f3db508d45714815411210cad120f569ed1ac326b73caeef01a5ade6f5b9e105
+      sphere-microlearning-assets.zip: 0064b2e119971a4caf6b5cac71fd6a0dd3e731b4a9b1904664fb21b9bec2d8c7
+    license_note: >-
+      Sphere resources subset, per-item license filter (Task 6 lane,
+      classify_item): item pages read 2026-12-11 as timestamp-pinned id_
+      replays (the live host edge-blocks this network; official URL first
+      in every pair so an unblocked fetch self-heals to the origin). Site
+      grant, verbatim (spherestandards.org/intellectual-property/): "Unless
+      otherwise stated, Sphere resources (except for third party
+      intellectual property within Sphere resources) are released under
+      the Attribution 4.0 International (CC BY 4.0) creative commons
+      license." Third-party default, verbatim (same page): "Unless
+      otherwise stated, third-party (non-Sphere) resources (except for
+      third party intellectual property within resources) are released
+      under the Attribution-NonCommercial-NoDerivatives 4.0 International
+      (CC BY-NC-ND 4.0) creative commons license." Admission census
+      2026-12-11: 17 items admitted (provider "Sphere"/"Esfera" or
+      Sphere-co-authored per the page's own declaration — see the section
+      header for the itemized list, the cap-cut, and the dropped
+      third-party/ambiguous/no-transport items); the live per-item census
+      is rebuilt at every pipeline run and recorded in the pack's
+      index.json. Files ship byte-verbatim under the CC BY 4.0 grant
+      (attribution: Sphere, spherestandards.org); per-file sha256 pins
+      verified on download and cache reuse. ES editions are the site's own
+      (es/recursos), Spanish content verified by pdftotext 2026-12-11.

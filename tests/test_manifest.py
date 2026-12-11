@@ -3,7 +3,12 @@ from pathlib import Path
 import pytest
 import yaml
 
-from compendium.manifest import CONTENT_TYPES, ManifestError, load_manifest
+from compendium.manifest import (
+    CONTENT_TYPES,
+    ManifestError,
+    load_licenses,
+    load_manifest,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -833,6 +838,8 @@ def test_repo_manifest_payloads_set_on_every_entry():
             "html",
             "ocw-zip",
             "fema-is",
+            "libretexts-book",
+            "sphere-resource",
             "video",
             "borden-books",
             "tool",
@@ -1219,3 +1226,884 @@ def test_tranche1_openstax_es_drop_recorded():
     # record above documents why the drop happened.
     for name in TRANCHE1_OPENSTAX_ES_DROPPED:
         assert name not in by_name, f"{name}: dropped entry must stay absent"
+
+
+# --- Content tranche 2, Task 1: iris/PAHO batch completion (spec rows 1-6) ----
+# Live probe 2026-12-10 via the DSpace REST chain (pid/find -> bundles ->
+# bitstreams) on iris.who.int / iris.paho.org; every URL below is a bitstream
+# UUID resolved that day, full-byte fetched, and sha256-pinned. Every title's
+# dc.rights metadata AND fetched-PDF copyright page carry CC BY-NC-SA 3.0 IGO
+# (the standing iris discipline; LBM4e was NEW and verified first-hand, both
+# sources agreeing).
+# ROW 4 (WHO Hospital Safety Index) WAS DROPPED at probe: both PDFs of the
+# current edition (guide for evaluators 2e + evaluation forms, WHO/PAHO 2015)
+# print "All rights reserved" on their copyright pages and the iris item has
+# no dc.rights license metadata — the per-title license gate failed. The drop
+# record lives in the manifest's tranche-2 section header comment and is
+# asserted below (tranche-1 OpenStax-ES-drop precedent).
+
+TRANCHE2_IRIS_SOURCES = {
+    # Row 1: WHO/PAHO IPC-outbreak framework & toolkit (2021) — the title the
+    # tranche-1 spec table named but that never shipped (gap closure).
+    "who-ipc-outbreak-toolkit": (["en"], [2, 3]),
+    "who-ipc-outbreak-toolkit-es": (["es"], [2, 3]),
+    # Row 2: PAHO ES administration curation (8 hand-picked ES-native titles).
+    "paho-es-admin": (["es"], [2, 4]),
+    # Row 3: WHO WASH FIT 2e (2022), EN + ES.
+    "who-wash-fit-2e": (["en"], [2, 4]),
+    "who-wash-fit-2e-es": (["es"], [2, 4]),
+    # Row 5: WHO Quality immunization services: a planning guide (2022), EN+ES.
+    "who-quality-immunization-2022": (["en"], [2, 4]),
+    "who-quality-immunization-2022-es": (["es"], [2, 4]),
+    # Row 6: WHO Laboratory Biosafety Manual, 4th ed (2020), EN + ES — [NEW]
+    # title, admitted only after first-hand dc.rights + copyright-page CC.
+    "who-laboratory-biosafety-manual-4e": (["en"], [3]),
+    "who-laboratory-biosafety-manual-4e-es": (["es"], [3]),
+}
+
+# Entries whose probe found a byte-identical Wayback `id_` replay (verified by
+# full-byte fetch 2026-12-10, same sha256 as the official bitstream).
+TRANCHE2_WAYBACK_PINNED = {
+    "who-ipc-outbreak-toolkit": ["20251207234118"],
+    "who-wash-fit-2e": ["20251104054642"],
+    "who-laboratory-biosafety-manual-4e-es": ["20260925013604"],
+    # The PAHO curation pins two of its eight files.
+    "paho-es-admin": ["20261013013929", "20261012201351"],
+}
+
+TRANCHE2_IRIS_HOSTS = ("iris.who.int", "iris.paho.org", "web.archive.org")
+
+
+def _tranche2_sources():
+    sources = load_manifest(REPO_ROOT / "manifest.yaml", REPO_ROOT / "licenses.yaml")
+    return {source.name: source for source in sources}
+
+
+def test_tranche2_iris_sources_present_and_gated():
+    by_name = _tranche2_sources()
+    for name, (languages, tiers) in TRANCHE2_IRIS_SOURCES.items():
+        source = by_name[name]
+        assert source.payload == "pdf", name
+        assert source.fetch_method == "http", name
+        assert source.license == "cc-by-nc-sa-3.0-igo", name
+        assert source.languages == languages, name
+        assert source.tiers == tiers, name
+        assert source.redistributable is True, name
+        assert source.placeholder is False, name
+        assert source.content_type == "guideline", name
+        assert source.title, f"{name}: tranche-2 entries must carry a display title"
+
+
+def test_tranche2_ipc_toolkit_gap_closure():
+    # Tranche-1 ruling T2-R1: this title was in the tranche-1 spec table but
+    # never planned or shipped. Its presence here IS the recorded gap closure
+    # (spec row 1); the entry must name the 2021 framework-and-toolkit title.
+    by_name = _tranche2_sources()
+    source = by_name["who-ipc-outbreak-toolkit"]
+    assert source.languages == ["en"]
+    note = source.license_note or ""
+    assert "Framework and toolkit" in note
+    assert "2021" in note
+    # The ES edition (spec row 1's per-title ES check) resolved on
+    # iris.who.int and ships as its own entry.
+    assert by_name["who-ipc-outbreak-toolkit-es"].languages == ["es"]
+
+
+def test_tranche2_urls_are_live_probed_iris_bitstreams():
+    # Every URL is a bitstream UUID resolved live via the DSpace REST chain
+    # (or a timestamped Wayback id_ replay of one) — never an invented path.
+    by_name = _tranche2_sources()
+    for name in TRANCHE2_IRIS_SOURCES:
+        for url in by_name[name].urls:
+            assert url.startswith("https://"), f"{name}: {url} must be https"
+            host = url.split("/", 3)[2]
+            assert host in TRANCHE2_IRIS_HOSTS, f"{name}: unexpected host {host}"
+            if host == "web.archive.org":
+                replay = url.split("web.archive.org/web/", 1)[1].split("/", 1)[0]
+                assert "id_" in replay, (
+                    f"{name}: Wayback fallback must be a raw-bytes id_ replay"
+                )
+            else:
+                assert "/server/api/core/bitstreams/" in url, (
+                    f"{name}: {url} is not a resolved DSpace bitstream"
+                )
+                staged = url.split("#", 1)[1]
+                assert staged.endswith(".pdf"), (
+                    f"{name}: no .pdf staging name in {url}"
+                )
+
+
+def test_tranche2_license_notes_carry_verbatim_evidence():
+    # Every license_note records the verbatim CC BY-NC-SA 3.0 IGO evidence
+    # (dc.rights and/or copyright page), the live-probe date, and per-staged-
+    # file sha256 pins from the 2026-12-10 full-byte fetch.
+    by_name = _tranche2_sources()
+    for name in TRANCHE2_IRIS_SOURCES:
+        source = by_name[name]
+        note = source.license_note or ""
+        assert "CC BY-NC-SA 3.0 IGO" in note, name
+        assert "2026-12-10" in note, name
+        assert "URL verified live 2026-12-10" in note, (
+            f"{name}: license_note must record the live verification line"
+        )
+        pins = source.sha256 or {}
+        official = [
+            url
+            for url in source.urls
+            if url.split("/", 3)[2] != "web.archive.org"
+        ]
+        assert len(pins) == len(official), (
+            f"{name}: one sha256 pin per staged file ({len(official)} official "
+            f"URLs, {len(pins)} pins)"
+        )
+        for url in official:
+            staged = url.split("#", 1)[1]
+            assert len(pins[staged]) == 64, (
+                f"{name}: pin for {staged} must be a full 64-hex digest"
+            )
+
+
+def test_tranche2_wayback_pins_where_byte_identical():
+    # Spec: non-US-gov entries get a Wayback `id_` pin WHERE a byte-identical
+    # replay exists. Pinned entries carry the id_ URL as an ordered fallback
+    # candidate (same #name.pdf fragment as its official predecessor) and say
+    # "byte-identical" in the note; unpinned entries must document the absence
+    # so a silently missing pin fails here.
+    by_name = _tranche2_sources()
+    for name in TRANCHE2_IRIS_SOURCES:
+        source = by_name[name]
+        timestamps = TRANCHE2_WAYBACK_PINNED.get(name, [])
+        wayback_urls = [
+            url for url in source.urls if url.split("/", 3)[2] == "web.archive.org"
+        ]
+        assert len(wayback_urls) == len(timestamps), (
+            f"{name}: {len(timestamps)} byte-identical replay(s) expected, "
+            f"{len(wayback_urls)} pinned"
+        )
+        for url, ts in zip(wayback_urls, timestamps, strict=True):
+            assert f"web.archive.org/web/{ts}id_/" in url, (
+                f"{name}: unexpected Wayback timestamp in {url}"
+            )
+        note = source.license_note or ""
+        if timestamps:
+            assert "byte-identical" in note, (
+                f"{name}: pinned replay must be recorded as byte-identical"
+            )
+        else:
+            assert "no byte-identical Wayback replay exists" in note, (
+                f"{name}: unpinned entry must document the CDX probe result"
+            )
+
+
+def test_tranche2_lbm4_first_hand_license_evidence():
+    # Row 6 was [NEW]: admitted only because BOTH first-hand sources agree —
+    # the iris item's dc.rights metadata and the fetched PDF's copyright page.
+    by_name = _tranche2_sources()
+    source = by_name["who-laboratory-biosafety-manual-4e"]
+    note = source.license_note or ""
+    assert "dc.rights" in note
+    assert "copyright page" in note
+    assert "CC BY-NC-SA 3.0 IGO" in note
+    # The EN capture found in the Wayback Machine (20251106193410) is STALE —
+    # iris re-served the file after capture, and the replay is NOT byte-
+    # identical to the pinned official bytes, so no pin is carried and the
+    # note records why.
+    assert "not byte-identical" in note
+    es_note = by_name["who-laboratory-biosafety-manual-4e-es"].license_note or ""
+    assert "byte-identical" in es_note  # ES replay verified identical
+
+
+def test_tranche2_paho_es_admin_curation():
+    # Row 2 (B1): 6-10 hand-picked ES-native iris.paho.org titles across
+    # health-services management, immunization-program management, and
+    # epidemiological-surveillance field guides.
+    by_name = _tranche2_sources()
+    source = by_name["paho-es-admin"]
+    assert source.languages == ["es"]
+    official = [
+        url for url in source.urls if url.split("/", 3)[2] == "iris.paho.org"
+    ]
+    assert 6 <= len(official) <= 10, f"B1 curation size: {len(official)} titles"
+    note = source.license_note or ""
+    # Verbatim PAHO permissions evidence (spec license gate).
+    assert "PAHO's open access applies to: all publications published by PAHO" in note
+    # The per-title probe census (title -> bytes + license source) is recorded.
+    assert "dc.rights" in note
+    assert "copyright page" in note
+
+
+TRANCHE2_HSI_DROPPED = "who-hospital-safety-index"
+
+
+def test_tranche2_hospital_safety_index_drop_recorded():
+    # Row 4 DROPPED at probe (2026-12-10): the current HSI edition's two PDFs
+    # (guide for evaluators 2e + evaluation forms, WHO/PAHO 2015) both print
+    # "All rights reserved" and the iris item carries no dc.rights license —
+    # the per-title license gate failed, never assumed. The drop must be
+    # RECORDED in the manifest section header (tranche-1 OpenStax-ES precedent).
+    text = (REPO_ROOT / "manifest.yaml").read_text()
+    header = text.index("Content tranche 2, Task 1")
+    section = text[header:]
+    assert TRANCHE2_HSI_DROPPED in section, "drop record must name the entry"
+    assert "DROPPED" in section, "drop record must carry the DROPPED marker"
+    assert "All rights reserved" in section, "drop record must cite the evidence"
+    by_name = _tranche2_sources()
+    assert TRANCHE2_HSI_DROPPED not in by_name, (
+        "dropped entry must stay absent from the manifest sources"
+    )
+
+
+# --- Content tranche 2, Task 2: FEMA per-file completion (spec rows 7-10) ----
+# Live probe 2026-12-10 via the courseMaterials.aspx?code=<CODE> traversal on
+# training.fema.gov. SPEC ROWS 7-9 RESOLVE EMPTY: IS-800.d's course-files
+# folder lists no files (its overview carries a "temporarily unavailable"
+# banner; delivery is FEMA-SID-sign-in-gated), IS-3 is RETIRED (its overview
+# 302-redirects to cdp.dhs.gov), and IS-360 lists no course-files (content
+# delivered via emilms sign-in). All three are DROPPED with records in the
+# manifest's tranche-2 Task-2 section header — never forced, per the tranche-1
+# IS-230.e/241.b/288/362 drop precedent. ROW 10 (PDS): the current-edition PDS
+# course pages probed (IS-120.c, IS-230.e, IS-235.c, IS-240.c, IS-242.c,
+# IS-244.b, IS-288.a, IS-393.b) all list nothing except IS-288.a, whose single
+# course-materials PDF is admitted through the per-file pdf lane tranche-1
+# could not use. EXTRAS (<=4, per the plan's catalog allowance): IS-703.b and
+# IS-75 (complete/all-files zips -> payload fema-is), IS-505 (student-manual
+# PDF -> payload pdf), IS-909 (official EN+ES PDF set -> payload pdf; the L0
+# community-preparedness layer with a real Español edition on the page).
+# Zombie folders of retired codes (is-279, is-809, is-810, is-813, legacy
+# is-288) were excluded: their overview pages say "Course cannot be found.
+# This course may be retired."
+
+TRANCHE2_FEMA_PDF_SOURCES = {
+    # Row 10 (PDS): the one current-edition PDS course whose materials page
+    # still lists a download — a single course-materials PDF (tranche-1
+    # dropped IS-288 only because it was not a complete-course zip).
+    "fema-is-288a-en": (["en"], [1, 2, 3, 4]),
+    # Extras:
+    "fema-is-505-en": (["en"], [1, 2, 4]),
+    "fema-is-909-en": (["en"], [0, 1, 2]),
+    "fema-is-909-es": (["es"], [0, 1, 2]),
+}
+
+# Extras whose live pages list a complete-course-style zip -> fema-is lane
+# (asserted here; the lane-level staging tests live in tests/test_fema.py).
+TRANCHE2_FEMA_ZIP_SOURCES = {
+    "fema-is-703b-en": (["en"], [1, 2, 3, 4]),
+    "fema-is-75-en": (["en"], [2, 3, 4]),
+}
+
+
+def test_tranche2_fema_sources_present_and_gated():
+    by_name = _tranche2_sources()
+    for name, (languages, tiers) in {
+        **TRANCHE2_FEMA_PDF_SOURCES,
+        **TRANCHE2_FEMA_ZIP_SOURCES,
+    }.items():
+        source = by_name[name]
+        assert source.fetch_method == "http", name
+        assert source.license == "public-domain-us-gov", name
+        assert source.languages == languages, name
+        assert source.tiers == tiers, name
+        assert source.redistributable is True, name
+        assert source.placeholder is False, name
+        assert source.content_type == "course", name
+        assert source.title, f"{name}: tranche-2 entries must carry a display title"
+        if name in TRANCHE2_FEMA_PDF_SOURCES:
+            assert source.payload == "pdf", name
+        else:
+            assert source.payload == "fema-is", name
+
+
+def test_tranche2_fema_urls_are_probe_recorded_course_files_hrefs():
+    # Never-invent discipline: every URL is an href seen on the course's
+    # live materials page (courseMaterials.aspx?code=<CODE>), under the
+    # _course-files tree; pdf-lane entries stage under #name.pdf fragments.
+    by_name = _tranche2_sources()
+    prefix = "https://training.fema.gov/programs/independent-study/_course-files/"
+    for name in TRANCHE2_FEMA_PDF_SOURCES:
+        assert by_name[name].urls, f"{name}: pdf entries carry explicit url lists"
+        for url in by_name[name].urls:
+            assert url.startswith(prefix), f"{name}: {url} is not a probe-recorded href"
+            staged = url.split("#", 1)[1]
+            assert staged.endswith(".pdf"), f"{name}: no .pdf staging name in {url}"
+    for name in TRANCHE2_FEMA_ZIP_SOURCES:
+        url = by_name[name].url
+        assert url.startswith(prefix), f"{name}: {url} is not a probe-recorded href"
+        assert url.endswith(".zip"), f"{name}: {url} is not a course zip"
+
+
+def test_tranche2_fema_license_notes_carry_verbatim_evidence():
+    # Same gate as the tranche-1 FEMA lane: per-entry EMI §105 quote, NDEMU
+    # attribution, the "unless otherwise indicated" third-party caveat, the
+    # per-course third-party front-matter check result, the materials-page
+    # provenance, the live-verification line, and sha256 pins from the
+    # 2026-12-10 full-byte fetch (pdf lane: one pin per staged file).
+    by_name = _tranche2_sources()
+    for name in {**TRANCHE2_FEMA_PDF_SOURCES, **TRANCHE2_FEMA_ZIP_SOURCES}:
+        note = by_name[name].license_note or ""
+        assert "17 USC" in note and "105" in note, name
+        assert "public domain" in note, name
+        assert "unless otherwise indicated" in note.lower(), name
+        assert "NDEMU" in note, name
+        assert "courseMaterials.aspx?code=" in note, name
+        assert "front matter" in note.lower(), name
+        assert "2026-12-10" in note, name
+        assert "no byte-identical Wayback replay exists" in note, (
+            f"{name}: the 2026-12-10 CDX/availability probe found zero captures "
+            "of _course-files URLs; the entry must document the absent pin"
+        )
+    for name in TRANCHE2_FEMA_PDF_SOURCES:
+        pins = by_name[name].sha256 or {}
+        assert len(pins) == len(by_name[name].urls), (
+            f"{name}: one sha256 pin per staged file"
+        )
+        for staged, digest in pins.items():
+            assert staged.endswith(".pdf"), name
+            assert len(digest) == 64, f"{name}: pin for {staged} must be 64-hex"
+
+
+def test_tranche2_fema_es_disposition_explicit():
+    # ES disposition is never silent: EN-only entries record that the live
+    # materials page carried no Español section; IS-909's official SPANISH
+    # files ship as their own -es entry (fetched HTTP 200, never a 404'd ES
+    # href left as EN-only).
+    by_name = _tranche2_sources()
+    for name in TRANCHE2_FEMA_PDF_SOURCES:
+        source = by_name[name]
+        assert name.endswith(f"-{source.languages[0]}"), name
+        note = source.license_note or ""
+        if name.endswith("-es"):
+            assert "SPANISH" in note, f"{name}: ES entry must name the SPANISH files"
+        else:
+            # EN-only entries record the absent Español section; IS-909's EN
+            # entry instead names its shipped -es companion (an explicit ES
+            # disposition either way — never silent).
+            assert "no ES edition" in note or "-es" in note, (
+                f"{name}: EN entry must record the Español-section check"
+            )
+    for name in TRANCHE2_FEMA_ZIP_SOURCES:
+        note = by_name[name].license_note or ""
+        assert "no ES edition" in note, (
+            f"{name}: EN-only entry must record the Español-section check"
+        )
+
+
+def test_tranche2_fema_no_wayback_pins_documented_absence():
+    # US-gov preservation rule: a Wayback id_ pin ships only where a
+    # byte-identical replay exists. The 2026-12-10 CDX + availability probe
+    # found ZERO captures of any _course-files URL, so these entries carry no
+    # web.archive.org URL and document the absent replay in the note
+    # (asserted verbatim above).
+    by_name = _tranche2_sources()
+    for name in TRANCHE2_FEMA_PDF_SOURCES:
+        assert not [
+            url for url in by_name[name].urls if "web.archive.org" in url
+        ], name
+
+
+TRANCHE2_FEMA_DROPPED = ("IS-800.d", "IS-3", "IS-360")
+
+
+def test_tranche2_fema_spec_row_drops_recorded():
+    # Rows 7-9 DROPPED at probe 2026-12-10 (never forced): the records live
+    # in the manifest's tranche-2 Task-2 section header, asserted here per
+    # the tranche-1 IS-230.e/241.b/288/362 precedent.
+    text = (REPO_ROOT / "manifest.yaml").read_text()
+    header = text.index("Content tranche 2, Task 2")
+    section = text[header:]
+    for code in TRANCHE2_FEMA_DROPPED:
+        assert code in section, f"drop record must name {code}"
+    assert "DROPPED" in section, "drop record must carry the DROPPED marker"
+    lowered = section.lower()
+    assert "temporarily unavailable" in lowered, "IS-800.d drop must cite the evidence"
+    assert "cdp.dhs.gov" in section, "IS-3 drop must cite the retirement redirect"
+    assert "emilms" in section, "IS-360 drop must cite the sign-in-only delivery"
+    by_name = _tranche2_sources()
+    for name in by_name:
+        assert not any(code.lower() in name for code in ("800d", "is-3-", "360")), (
+            f"dropped course leaked into the manifest as {name}"
+        )
+
+
+def test_tranche2_fema_pds_row_admits_only_288a():
+    # Spec row 10 (PDS series): of the current-edition PDS courses probed,
+    # only IS-288.a lists a download; the admission must be exactly that
+    # course's materials PDF (title names the course).
+    by_name = _tranche2_sources()
+    source = by_name["fema-is-288a-en"]
+    assert "Voluntary Organizations" in source.title
+    note = source.license_note or ""
+    assert "IS-288.a" in note and "PDS" in note, (
+        "the PDS-row admission must record its series provenance"
+    )
+
+
+def test_tranche2_fema_extra_courses_capped_at_four():
+    # The plan caps extras at <=4 high-value codes from the materials
+    # catalog. Admitted extras: IS-703.b, IS-75, IS-505, IS-909 (EN+ES).
+    # IS-274 and IS-995 (single training-aid PDFs) were probed and passed
+    # over as low value; retired-code zombie folders (is-279, is-809/810/813)
+    # must not appear.
+    by_name = _tranche2_sources()
+    extras = {
+        "fema-is-703b-en": "Resource Management",
+        "fema-is-75-en": "Military Resources",
+        "fema-is-505-en": "Religious Literacy",
+        "fema-is-909-en": "Community Preparedness",
+    }
+    for name, title_part in extras.items():
+        assert title_part in by_name[name].title, name
+    assert len(extras) <= 4, "plan cap: at most four extra codes"
+    for zombie in ("fema-is-279", "fema-is-809", "fema-is-810", "fema-is-813"):
+        assert zombie not in by_name, f"zombie folder of a retired course admitted: {zombie}"
+
+
+# --- Content tranche 2, Task 3: NIH Biosafety Monograph (spec row 12) -------
+# Owner gate Q1: NO veto on record in the ledger as of 2026-12-10, so this
+# task proceeded under the spec's recorded default (ruling T2-R2):
+# include-if-license-clean. Live probe 2026-12-10 found the official host
+# ALIVE AGAIN (the tranche-1 "ors.od.nih.gov is dead" finding was stale — the
+# NIH Division of Safety's SharePoint now serves the official path, Last-
+# Modified 2026-09-28): https://ors.od.nih.gov/sr/ds/Documents/biosafety-
+# monograph.pdf -> HTTP 200, application/pdf, 94210958 bytes — exactly the
+# size recorded from the 2026-12-07 fetch. The file was full-byte fetched
+# from the official URL, %PDF-magic checked, sha256-pinned. Front matter +
+# FULL-DOCUMENT third-party check (text extraction of every page 2026-12-10):
+# the monograph is an NIH Office of Research Services / Division of
+# Occupational Health and Safety work ("Safety by Design: 2015 Biosafety
+# Monograph", cover + title page), with three inline third-party credits,
+# each recorded verbatim in the entry's license_note: one short reprinted
+# symposium excerpt explicitly marked "Permission granted to reprint a
+# portion of:" an ABSA anthology chapter (pp. 89-90), one facility figure
+# credited "Courtesy of Welter and Clinton, 2011" (p. 172), and two
+# bibliographic citations carrying their publishers' copyright lines
+# (Appendix B; citations, not reproduced content). Aggregate third-party
+# material is ~2 pages + 1 figure of a 219-page federal work — documented
+# per the spec's "any hit is documented in the license_note" option, the
+# same "unless otherwise indicated" posture as the tranche-1/tranche-2 FEMA
+# entries. ADMITTED.
+# Preservation standing rule (US-gov): official URL + Wayback id_ pin +
+# sha256. The 2026-12-10 Wayback probe (CDX exact-URL + availability API +
+# direct id_ redirect, across http/https and bare/www host variants of the
+# official path) found ZERO captures of the file, so — per the tranche-2
+# Task-2 documented-absence discipline — no id_ pin is carried and the
+# entry documents the absent replay.
+
+TRANCHE2_NIH_SOURCE = "nih-biosafety-monograph-2015"
+TRANCHE2_NIH_EXPECTED_BYTES = 94_210_958
+
+
+def test_tranche2_nih_monograph_present_and_gated():
+    by_name = _tranche2_sources()
+    source = by_name[TRANCHE2_NIH_SOURCE]
+    assert source.payload == "pdf"
+    assert source.fetch_method == "http"
+    assert source.license == "public-domain-us-gov"
+    assert source.languages == ["en"]
+    assert source.tiers == [3]
+    assert source.redistributable is True
+    assert source.placeholder is False
+    assert source.content_type == "guideline"
+    assert "Safety by Design" in source.title
+
+
+def test_tranche2_nih_monograph_official_url_live_probed():
+    # The ors.od.nih.gov host was recorded DEAD at tranche-1 probe
+    # (2026-12-07) — the serving source had to be re-resolved live. The
+    # 2026-12-10 probe found the official SharePoint serving the official
+    # path again; every URL must be that official origin (never invented),
+    # and any Wayback fallback must be a raw-bytes id_ replay.
+    by_name = _tranche2_sources()
+    source = by_name[TRANCHE2_NIH_SOURCE]
+    assert source.urls, "entry must carry explicit url lists"
+    for url in source.urls:
+        assert url.startswith("https://"), url
+        host = url.split("/", 3)[2]
+        assert host in ("ors.od.nih.gov", "web.archive.org"), (
+            f"{url}: not the official origin or a Wayback replay"
+        )
+        staged = url.split("#", 1)[1]
+        assert staged.endswith(".pdf"), f"no .pdf staging name in {url}"
+        if host == "web.archive.org":
+            replay = url.split("web.archive.org/web/", 1)[1].split("/", 1)[0]
+            assert "id_" in replay, "Wayback fallback must be a raw-bytes id_ replay"
+
+
+def test_tranche2_nih_monograph_license_note_carry_usgov105_evidence():
+    # Same US-gov gate as the other public-domain-us-gov entries: the §105
+    # evidence (usa.gov government-copyright page), the live-verification
+    # line, and the front-matter third-party check result with its census.
+    by_name = _tranche2_sources()
+    note = by_name[TRANCHE2_NIH_SOURCE].license_note or ""
+    assert "17 U.S.C. 105" in note
+    assert "usa.gov/government-copyright" in note
+    assert "public domain" in note
+    assert "URL verified live 2026-12-10" in note
+    assert "front matter" in note.lower()
+    # The third-party census is recorded verbatim, not waved at: the ABSA
+    # reprint permission credit, the Welter and Clinton figure credit, and
+    # the two Appendix B bibliographic citations.
+    assert "Permission granted to reprint" in note
+    assert "Anthology of Biosafety" in note
+    assert "Courtesy of Welter and Clinton" in note
+    assert "Cold Spring Harbor" in note
+    assert "ASM Press" in note
+
+
+def test_tranche2_nih_monograph_byte_count_near_94mb():
+    # The spec/ledger record 94,210,958 bytes (live-fetched 2026-12-07); the
+    # 2026-12-10 official fetch reproduced that count exactly. The note must
+    # record the byte count within ±5% of the recorded figure (tolerance for
+    # a genuinely re-served file).
+    by_name = _tranche2_sources()
+    note = by_name[TRANCHE2_NIH_SOURCE].license_note or ""
+    import re
+
+    counts = [int(m) for m in re.findall(r"\b(\d{7,9})\b", note) if 80_000_000 <= int(m) <= 110_000_000]
+    assert counts, "license_note must record the verified byte count (~94 MB)"
+    for count in counts:
+        assert abs(count - TRANCHE2_NIH_EXPECTED_BYTES) / TRANCHE2_NIH_EXPECTED_BYTES <= 0.05, (
+            f"recorded byte count {count} outside ±5% tolerance of {TRANCHE2_NIH_EXPECTED_BYTES}"
+        )
+
+
+def test_tranche2_nih_monograph_sha256_pin():
+    by_name = _tranche2_sources()
+    source = by_name[TRANCHE2_NIH_SOURCE]
+    pins = source.sha256 or {}
+    assert len(pins) == 1, "one staged file, one pin"
+    (staged, digest), = pins.items()
+    assert staged == "nih-biosafety-monograph-2015.pdf"
+    assert len(digest) == 64
+
+
+def test_tranche2_nih_monograph_wayback_absence_documented():
+    # US-gov preservation rule: a Wayback id_ pin ships only where a
+    # byte-identical replay exists. The 2026-12-10 probe found ZERO captures
+    # of the official path (CDX + availability API + direct id_ redirect,
+    # http/https x bare/www variants), so no web.archive.org URL is pinned
+    # and the note must document the absent replay (Task-2 discipline —
+    # a silently missing pin must fail here).
+    by_name = _tranche2_sources()
+    source = by_name[TRANCHE2_NIH_SOURCE]
+    assert not [url for url in source.urls if "web.archive.org" in url]
+    note = source.license_note or ""
+    assert "no byte-identical Wayback replay exists" in note
+
+
+def test_tranche2_nih_monograph_resolves_parked_owner_question():
+    # Q1/T2-R2 ruling recorded: the tranche-1 manifest header parked the
+    # Monograph as "flagged to the owner ... not silently swapped in"; the
+    # tranche-2 spec set the default include-if-license-clean, no owner veto
+    # exists in the ledger, and the admission must name that disposition.
+    text = (REPO_ROOT / "manifest.yaml").read_text()
+    header = text.index("Content tranche 2, Task 3")
+    section = text[header:]
+    assert "include-if-license-clean" in section, (
+        "the section header must record the Q1 default ruling the entry ships under"
+    )
+    assert "Q1" in section
+    by_name = _tranche2_sources()
+    note = by_name[TRANCHE2_NIH_SOURCE].license_note or ""
+    assert "include-if-license-clean" in note or "Q1" in note or "owner" in note.lower()
+
+
+# --- Content tranche 2, Task 4: Ready.gov/listo.gov L0 civil-defense layer ---
+# Live probe 2026-12-10. www.ready.gov / www.fema.gov / listo.gov are
+# Akamai-fronted and hard-block this network's egress (HTTP 403 edge denial,
+# all UA variants), so the probe ran the tranche-1 CDC discipline inverted:
+# official item pages were read as same-week Wayback captures (2026-10 through
+# 2026-12), every PDF href was then full-byte fetched as a timestamp-pinned
+# `id_` raw-bytes replay (the archived original response body, %PDF-magic
+# verified, sha256-pinned), and each entry carries the official URL FIRST plus
+# the Wayback pin SECOND (pipeline tries the official host, falls back to the
+# pin). listo.gov itself 301/302-redirects to www.ready.gov/es (capture
+# 20261204214507), so the ES counterpart lane is ready.gov/es item pages.
+# ES verification was content-level, not filename-level: two files linked FROM
+# ES pages (2020-03 ready_emergency-supply-kit-checklist.pdf, 2021-01
+# ready_financial-emergency_info-sheet.pdf) extracted as ENGLISH and were
+# REPLACED by the genuine _spanish files (OpenStax-ES lesson); every shipped
+# ES file's Spanish content was verified by pdftotext 2026-12-10.
+# DROPS, all recorded in the manifest's Task-4 section header: five EN hazard
+# sheets (thunderstorm, landslide, cyberattack, avalanche, novel-pandemic) and
+# their three fetched 2021-08 ES counterparts dropped for the B3 ~20 MB cap;
+# the EN 12-ways postcard dropped for the same cap (its ES counterpart ships);
+# the pet-owners fact sheet pair probed but budget-passed; the 2020-11 ES
+# family-communication-plan dropped (superseded by the 2025-06 fillable ES
+# form). Flood ES counterpart does not exist upstream (es/inundaciones links
+# only a flood-insurance doc) -> flood sheet is EN-only, recorded.
+
+TRANCHE2_READY_SOURCES = {
+    # L0 household core, EN + ES (spec row 11: chw L0-L1 layer).
+    "ready-gov-household-en": (["en"], [0, 1, 2]),
+    "ready-gov-household-es": (["es"], [0, 1, 2]),
+    # Hazard-specific information sheets, EN + ES.
+    "ready-gov-hazards-en": (["en"], [0, 1, 2]),
+    "ready-gov-hazards-es": (["es"], [0, 1, 2]),
+    # The ledger-flagged fema.gov framework item: the NRF document the
+    # task-2 IS-800.d drop banner points at (fourth edition).
+    "fema-nrf": (["en"], [3, 4]),
+}
+
+TRANCHE2_READY_HOSTS = ("www.ready.gov", "www.fema.gov", "web.archive.org")
+
+# Staged-file counts per entry (probe 2026-12-10) and the B3 budget total.
+TRANCHE2_READY_FILE_COUNTS = {
+    "ready-gov-household-en": 4,
+    "ready-gov-household-es": 4,
+    "ready-gov-hazards-en": 10,
+    "ready-gov-hazards-es": 9,
+    "fema-nrf": 1,
+}
+TRANCHE2_READY_TOTAL_BYTES = 19_220_845
+
+
+def test_tranche2_ready_sources_present_and_gated():
+    by_name = _tranche2_sources()
+    for name, (languages, tiers) in TRANCHE2_READY_SOURCES.items():
+        source = by_name[name]
+        assert source.payload == "pdf", name
+        assert source.fetch_method == "http", name
+        assert source.license == "public-domain-us-gov", name
+        assert source.languages == languages, name
+        assert source.tiers == tiers, name
+        assert source.redistributable is True, name
+        assert source.placeholder is False, name
+        expected_type = "reference" if name == "fema-nrf" else "guideline"
+        assert source.content_type == expected_type, name
+        assert source.title, f"{name}: tranche-2 entries must carry a display title"
+
+
+def test_tranche2_ready_urls_are_probe_recorded_with_id_replays():
+    # Never-invent discipline under the Akamai block: every official URL is an
+    # href read on an archived official item page 2026-12-10 (capture
+    # timestamps in the license notes), and every file carries its
+    # timestamp-pinned `id_` raw-bytes replay second (tranche-1 CDC fallback
+    # pattern), full-byte fetched and sha256-pinned that day.
+    by_name = _tranche2_sources()
+    for name in TRANCHE2_READY_SOURCES:
+        source = by_name[name]
+        urls = source.urls
+        assert len(urls) == 2 * TRANCHE2_READY_FILE_COUNTS[name], (
+            f"{name}: official URL + id_ replay per staged file"
+        )
+        staged = [url.split("#", 1)[1] for url in urls]
+        assert len(set(staged)) == TRANCHE2_READY_FILE_COUNTS[name], (
+            f"{name}: exactly one official+replay pair per staged file"
+        )
+        for official, replay in zip(urls[::2], urls[1::2]):
+            assert official.split("/", 3)[2] in TRANCHE2_READY_HOSTS[:2], (
+                f"{name}: {official} is not an official ready.gov/fema.gov URL"
+            )
+            assert official.split("#", 1)[1].endswith(".pdf"), name
+            assert replay.startswith("https://web.archive.org/web/"), (
+                f"{name}: {replay} is not a Wayback replay"
+            )
+            marker = replay.split("web.archive.org/web/", 1)[1].split("/", 1)[0]
+            assert "id_" in marker, f"{name}: {replay} must be a raw-bytes id_ replay"
+            replay_origin = replay.split("id_/", 1)[1].split("#", 1)[0]
+            assert replay_origin == official.split("#", 1)[0], (
+                f"{name}: replay must reproduce the official URL {official}"
+            )
+        pins = source.sha256 or {}
+        assert len(pins) == TRANCHE2_READY_FILE_COUNTS[name], (
+            f"{name}: one sha256 pin per staged file"
+        )
+        for staged_name, digest in pins.items():
+            assert staged_name.endswith(".pdf"), name
+            assert len(digest) == 64, f"{name}: pin for {staged_name} must be 64-hex"
+
+
+def test_tranche2_ready_license_notes_carry_verbatim_evidence():
+    # Same gate as every US-gov lane: verbatim public-domain evidence
+    # (usa.gov government-copyright page, fetched live 2026-12-10), the
+    # usa.gov third-party caveat, the per-file front-matter third-party
+    # check result, the probe date, per-file bytes, and the id_ replay pins.
+    by_name = _tranche2_sources()
+    for name in TRANCHE2_READY_SOURCES:
+        note = by_name[name].license_note or ""
+        assert "17 U.S.C. 105" in note and "public domain" in note, name
+        assert "usa.gov/government-copyright" in note, name
+        assert (
+            "Government work is something created by a U.S. government "
+            "officer or employee" in note
+        ), f"{name}: verbatim usa.gov quote required"
+        assert "protected intellectual property used with the right holder's permission" in note, (
+            f"{name}: usa.gov third-party caveat required"
+        )
+        lowered = note.lower()
+        assert "full text extraction" in lowered and "no third-party credit lines" in lowered, (
+            f"{name}: per-file third-party check result required"
+        )
+        assert "2026-12-10" in note, name
+        assert " bytes" in note, f"{name}: per-file byte counts required"
+
+
+def test_tranche2_ready_es_disposition_explicit():
+    # ES disposition is never silent, and this lane verifies ES by CONTENT
+    # (pdftotext), not filename. ES entries record the Spanish-content check;
+    # EN entries record, per missing counterpart, either the shipped -es
+    # companion or the upstream-absence/flood-only finding.
+    by_name = _tranche2_sources()
+    for name in TRANCHE2_READY_SOURCES:
+        source = by_name[name]
+        assert name.endswith(f"-{source.languages[0]}") or name == "fema-nrf", name
+        note = source.license_note or ""
+        if name.endswith("-es"):
+            assert "Spanish content verified" in note, (
+                f"{name}: ES entry must carry the pdftotext content verification"
+            )
+    en_household = by_name["ready-gov-household-en"].license_note or ""
+    assert "ES counterparts ship as ready-gov-household-es" in en_household
+    en_hazards = by_name["ready-gov-hazards-en"].license_note or ""
+    assert "ES counterparts ship as ready-gov-hazards-es" in en_hazards
+    assert "no ES counterpart exists upstream (flood)" in en_hazards, (
+        "flood's EN-only status must be recorded upstream-absence, not silence"
+    )
+    nrf_note = by_name["fema-nrf"].license_note or ""
+    assert "no ES edition" in nrf_note, "NRF's EN-only status must be recorded"
+
+
+def test_tranche2_ready_wayback_replays_are_same_week_captures():
+    # The Akamai block made same-week archived item pages the probe source;
+    # the pins must be 2025-2026 captures (no stale replays), and each
+    # license note names the item page the href was read on.
+    by_name = _tranche2_sources()
+    for name in TRANCHE2_READY_SOURCES:
+        note = by_name[name].license_note or ""
+        assert "ready.gov/" in note or "fema.gov/" in note or "cap 2026" in note, (
+            f"{name}: license_note must name the official item page(s)"
+        )
+        for replay in [u for u in by_name[name].urls if "web.archive.org" in u]:
+            ts = replay.split("web.archive.org/web/", 1)[1].split("id_", 1)[0]
+            year = int(ts[:4])
+            assert 2025 <= year <= 2026, f"{name}: stale replay {replay}"
+
+
+def test_tranche2_ready_budget_within_b3_cap():
+    by_name = _tranche2_sources()
+    total = 0
+    for name, count in TRANCHE2_READY_FILE_COUNTS.items():
+        urls = by_name[name].urls
+        assert len({u.split('#', 1)[1] for u in urls}) == count, name
+        total += count
+    assert total == 28, "28 staged files across the 5 entries"
+    text = (REPO_ROOT / "manifest.yaml").read_text()
+    header = text.index("Content tranche 2, Task 4")
+    section = text[header:]
+    assert "19,220,845 bytes" in section, "probe-total must be recorded in the header"
+    assert "B3" in section and "20 MB" in section, "the B3 cap ruling must be recorded"
+    assert TRANCHE2_READY_TOTAL_BYTES <= 20_000_000
+
+
+def test_tranche2_nrf_framework_entry_resolves_is800d_pointer():
+    # Ledger-flagged L0/framework candidate, admitted: the NRF document is
+    # the fema.gov framework item the task-2 IS-800.d drop banner points at
+    # (live IS-800.d overview on training.fema.gov fetched 2026-12-10 ->
+    # frameworks/response page -> NRF fourth-edition PDF href).
+    by_name = _tranche2_sources()
+    source = by_name["fema-nrf"]
+    assert "National Response Framework" in source.title
+    assert "Fourth" in source.title
+    note = source.license_note or ""
+    assert "frameworks/response" in note, "provenance: the FEMA frameworks page"
+    assert "IS-800.d" in note, "the entry must record the task-2 drop pointer it resolves"
+    assert "2026-12-10" in note
+
+
+TRANCHE2_READY_DROPPED = (
+    "thunderstorm",
+    "landslide",
+    "cyberattack",
+    "avalanche",
+    "novel-pandemic",
+)
+
+
+def test_tranche2_ready_drops_recorded():
+    # Budget/upstream drops are recorded in the Task-4 section header, per
+    # the tranche-1 OpenStax-ES precedent, and no dropped file leaked in.
+    text = (REPO_ROOT / "manifest.yaml").read_text()
+    header = text.index("Content tranche 2, Task 4")
+    section = text[header:]
+    for topic in TRANCHE2_READY_DROPPED:
+        assert topic in section, f"drop record must name {topic}"
+    assert "dropped for the B3" in section, "drop records must cite the budget ruling"
+    assert "listo.gov" in section and "ready.gov/es" in section, (
+        "the listo.gov -> ready.gov/es redirect must be recorded"
+    )
+    assert "ready_emergency-supply-kit-checklist.pdf" in section and "ENGLISH" in section, (
+        "the 2020-03 ES-page/EN-content disproof must be recorded"
+    )
+    assert "ready_financial-emergency_info-sheet.pdf" in section, (
+        "the 2021-01 ES-page/EN-content disproof must be recorded"
+    )
+    assert "flood-insurance" in section, "flood ES-absence record must cite the probed ES page"
+    by_name = _tranche2_sources()
+    all_urls = " ".join(u for name in TRANCHE2_READY_SOURCES for u in by_name[name].urls)
+    for topic in TRANCHE2_READY_DROPPED:
+        assert topic not in all_urls, f"dropped sheet leaked into a URL: {topic}"
+
+
+# --- Content tranche 2, Task 5: LibreTexts Español audited lane (rows 13-14) ---
+# Live probe 2026-12-10/11. The lane (src/compendium/libretexts.py, payload
+# libretexts-book) shipped with its full fixture matrix; the first probed
+# book — Microbiología (Sin límites) (spec row 13) — FAILED its per-page
+# license audit and was REJECTED (ruling T2-R3): two exported content pages
+# (15.3A, 15.3B) declare "not declared" licenses, three exported structural
+# pages (Licensing, Index, Glossary) carry no license statement, and the
+# export's own Detailed Licensing section says the resource's licensing
+# information "is not available at this time". Per the HSI/task-1 drop
+# discipline the rejection is recorded in the manifest section header and
+# pinned here — NO libretexts-book entry may exist (it would fail every
+# pipeline run, breaking the task-8 rebuild), and row 14 does not proceed
+# (B2 gates further titles on the first audit passing).
+
+TRANCHE2_LIBRETEXTS_BOOK = "libretexts-microbiologia-es"
+
+
+def test_tranche2_libretexts_book_rejected_no_manifest_entry():
+    by_name = _tranche2_sources()
+    assert TRANCHE2_LIBRETEXTS_BOOK not in by_name, (
+        "the rejected book must NOT be a manifest entry: it would fail the "
+        "pipeline's audit on every run (the rejection belongs in the "
+        "section header + ledger, the HSI drop discipline)"
+    )
+    assert not [
+        name for name in by_name if name.startswith("libretexts-")
+    ], "no LibreTexts source may ship while its audit is unpassed"
+
+
+def test_tranche2_libretexts_rejection_recorded_in_section_header():
+    text = (REPO_ROOT / "manifest.yaml").read_text()
+    header = text.index("Content tranche 2, Task 5")
+    section = text[header:]
+    # The live probe record: export mechanism, byte count + sha256 pin,
+    # the census, and the named offending pages.
+    assert "downloads.libretexts.org" in section
+    assert "espanol-59862" in section
+    assert "49,064,204" in section
+    assert "234928c4d56a706bb5f4705d19cf347be91b0569756e08d70e20ae1a77559cd2" in section
+    assert "782" in section, "the audited page-set size must be recorded"
+    assert "767" in section, "the CC BY-SA 4.0 census count must be recorded"
+    assert "not declared" in section
+    assert "15.3A" in section and "15.3B" in section
+    assert "not available at this time" in section, (
+        "the export's own Detailed Licensing disclaimer must be quoted"
+    )
+    # The verdict and its consequences.
+    assert "REJECTED" in section
+    assert "T2-R3" in section
+    assert "B2" in section, "row-14 gating must be recorded"
+    assert "no byte-identical Wayback replay" in section
+
+
+def test_tranche2_libretexts_no_new_license_keys():
+    # Only CC BY-SA 4.0 was found on the audited pages; licenses.yaml must
+    # not have gained keys for licenses that never survived a census.
+    licenses = load_licenses(REPO_ROOT / "licenses.yaml")
+    assert "cc-by-sa-4.0" in licenses
+    for key in licenses:
+        assert not key.startswith("libretexts-"), (
+            f"spurious lane-scoped license key {key!r}: licenses.yaml keys "
+            "are licenses, not lanes"
+        )

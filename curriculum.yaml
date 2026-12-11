@@ -124,6 +124,85 @@ schools:
               the responder.
             es: Explica cómo pedir ayuda y qué información dar a quien
               responde.
+      - id: household-emergency-preparedness
+        title:
+          en: Household and community emergency preparedness
+          es: Preparación de hogares y comunidades para emergencias
+        summary:
+          en: Plain-language household readiness — family plans, supply
+            kits, hazard-by-hazard guidance, and the community health
+            worker's role before and during a disaster.
+          es: Preparación del hogar en lenguaje sencillo — planes
+            familiares, kits de suministros, orientación para cada
+            peligro y el rol del agente comunitario de salud antes y
+            durante un desastre.
+        items:
+          - kind: zim
+            ref: ready_gov_household_es_2026-12
+            note:
+              en: The ¿Está listo? household guide and family forms in
+                Spanish — build a family communication plan and supply
+                kit checklist with a real family.
+              es: La guía ¿Está listo? y los formularios familiares en
+                español — elabore con una familia real el plan de
+                comunicación y la lista del kit de suministros.
+          - kind: zim
+            ref: ready_gov_household_en_2026-12
+            note:
+              en: The same household guide in English (Are You Ready? and
+                the family forms) — for English-speaking families and for
+                practicing the vocabulary in both languages.
+              es: La misma guía del hogar en inglés (Are You Ready? y los
+                formularios familiares) — para familias de habla inglesa
+                y para practicar el vocabulario en ambos idiomas.
+          - kind: zim
+            ref: ready_gov_hazards_es_2026-12
+            note:
+              en: The hazard fact sheets in Spanish — earthquake,
+                hurricane, wildfire, tornado, winter storm, extreme heat,
+                power outage, tsunami, and volcano. The flood sheet has
+                no Spanish edition; it lives in the English guide.
+              es: Las hojas por peligro en español — terremoto, huracán,
+                incendio forestal, tornado, tormenta invernal, calor
+                extremo, corte de electricidad, tsunami y volcán. La hoja
+                de inundación no tiene edición en español; está en la
+                guía en inglés.
+          - kind: zim
+            ref: ready_gov_hazards_en_2026-12
+            note:
+              en: The same hazard sheets in English, including the flood
+                hazard sheet that has no Spanish edition.
+              es: Las mismas hojas por peligro en inglés, incluida la de
+                inundación, que no tiene edición en español.
+          - kind: zim
+            ref: fema_is_909_es_2026-12
+            note:
+              en: FEMA's Community Preparedness course (IS-909) in
+                Spanish — simple activities a community can implement
+                before a disaster strikes.
+              es: El curso Preparación Comunitaria de FEMA (IS-909) en
+                español — actividades sencillas que una comunidad puede
+                implementar antes de un desastre.
+          - kind: zim
+            ref: fema_is_909_en_2026-12
+            note:
+              en: The same course in English.
+              es: El mismo curso en inglés.
+        checklist:
+          - en: Helps a family complete a communication plan and a supply
+              kit checklist for its own home.
+            es: Ayuda a una familia a completar un plan de comunicación y
+              la lista del kit de suministros para su propio hogar.
+          - en: Gives hazard-appropriate advice for the community's local
+              risks using the fact sheets.
+            es: Da consejos apropiados para cada peligro según los riesgos
+              locales de la comunidad usando las hojas informativas.
+          - en: Describes how a community health worker supports
+              preparedness activities in the neighborhood before a
+              disaster.
+            es: Describe cómo apoya el agente comunitario de salud las
+              actividades de preparación del vecindario antes de un
+              desastre.
       - id: common-medicines
         title:
           en: Common medicines
@@ -307,6 +386,35 @@ schools:
               es: Microbiología de OpenStax. Solo en inglés — concéntrese en
                 los capítulos sobre bacterias, virus y control del
                 crecimiento microbiano.
+          - kind: zim
+            ref: who_wash_fit_2e_es_2026-12
+            note:
+              en: The WASH FIT 2nd edition guide in Spanish — the WHO/UNICEF
+                step-by-step approach for improving water, sanitation, and
+                hygiene in health facilities.
+              es: La guía WASH FIT 2.ª edición en español — el enfoque paso
+                a paso de la OMS/UNICEF para mejorar el agua, el
+                saneamiento y la higiene en los centros de salud.
+          - kind: zim
+            ref: who_wash_fit_2e_en_2026-12
+            note:
+              en: The same WASH FIT guide in English.
+              es: La misma guía WASH FIT en inglés.
+          - kind: zim
+            ref: paho_es_admin_es_2026-12
+            note:
+              en: The PAHO Spanish administration collection — for this
+                module, the immunization program guides (national
+                strategy, COVID-19 vaccine deployment plan, regional
+                Immunization Plan of Action 2030) and the guides on
+                detecting and managing outbreaks in health facilities.
+                Spanish only.
+              es: La colección de administración de la OPS en español —
+                para este módulo, las guías de programas de inmunización
+                (estrategia nacional, plan de despliegue de vacunación
+                contra la COVID-19, Plan de Acción regional de
+                Inmunización 2030) y las guías de detección y manejo de
+                brotes en establecimientos de salud. Solo en español.
         checklist:
           - en: Demonstrates correct hand hygiene and explains when each
               technique is required.
@@ -319,6 +427,16 @@ schools:
               and work surfaces.
             es: Describe cómo preparar, limpiar y esterilizar instrumentos y
               superficies de trabajo.
+          - en: Works through the WASH FIT steps to assess and improve
+              water, sanitation, and hygiene in a facility.
+            es: Aplica los pasos de WASH FIT para evaluar y mejorar el
+              agua, el saneamiento y la higiene de un centro de salud.
+          - en: Explains how a national immunization strategy and a
+              deployment plan translate into daily vaccination work, using
+              the PAHO guides.
+            es: Explica cómo una estrategia nacional de inmunización y un
+              plan de despliegue se traducen en el trabajo diario de
+              vacunación, usando las guías de la OPS.
       - id: emergency-and-neonatal-care
         title:
           en: Emergency and neonatal care
@@ -693,6 +811,32 @@ schools:
               es: El formulario del compendio — medicamentos esenciales de
                 la OMS con texto de etiqueta de DailyMed y nombres en
                 español.
+          - kind: zim
+            ref: who_laboratory_biosafety_manual_4e_es_2026-12
+            note:
+              en: The WHO Laboratory Biosafety Manual, 4th edition, in
+                Spanish — risk assessment and safe practices for laboratory
+                work, the lab-methods companion to the biosafety
+                references.
+              es: El Manual de Bioseguridad en el Laboratorio de la OMS,
+                4.ª edición, en español — evaluación de riesgos y prácticas
+                seguras para el trabajo de laboratorio, el complemento de
+                métodos de laboratorio de las referencias de bioseguridad.
+          - kind: zim
+            ref: who_laboratory_biosafety_manual_4e_en_2026-12
+            note:
+              en: The same Laboratory Biosafety Manual in English.
+              es: El mismo Manual de Bioseguridad en el Laboratorio en
+                inglés.
+          - kind: zim
+            ref: nih_biosafety_monograph_2015_en_2026-12
+            note:
+              en: The NIH Biosafety Monograph "Safety by Design" (2015) —
+                in-depth biosafety methods and facility design guidance.
+                English only.
+              es: La Monografía de Bioseguridad del NIH "Safety by Design"
+                (2015) — orientación en profundidad sobre métodos de
+                bioseguridad y diseño de instalaciones. Solo en inglés.
         checklist:
           - en: Answers a clinical question end-to-end using only offline
               sources, citing what was consulted.
@@ -706,6 +850,12 @@ schools:
               specialist or protocol must be consulted.
             es: Indica cuándo una respuesta de referencia no es suficiente y
               debe consultarse a un especialista o un protocolo.
+          - en: Answers a specimen-handling or laboratory-biosafety
+              question using the WHO Laboratory Biosafety Manual and
+              applies its risk assessment.
+            es: Responde una pregunta de manejo de muestras o bioseguridad
+              de laboratorio con el Manual de Bioseguridad en el
+              Laboratorio de la OMS y aplica su evaluación de riesgos.
       - id: guidelines-trauma-and-global-health
         title:
           en: Guidelines, trauma, and global health
@@ -765,6 +915,23 @@ schools:
                 low-resource settings.
               es: Medicina global del MIT OpenCourseWare, para la práctica
                 en entornos con pocos recursos.
+          - kind: zim
+            ref: who_ipc_outbreak_toolkit_es_2026-12
+            note:
+              en: The WHO infection-prevention-and-control outbreak toolkit
+                in Spanish — practical IPC guidance for outbreak
+                preparedness, readiness, and response at the national
+                level.
+              es: El kit de herramientas de prevención y control de
+                infecciones para brotes de la OMS en español — orientación
+                práctica de PCI para la preparación, el estado de
+                preparación y la respuesta ante brotes a nivel nacional.
+          - kind: zim
+            ref: who_ipc_outbreak_toolkit_en_2026-12
+            note:
+              en: The same IPC outbreak toolkit in English.
+              es: El mismo kit de herramientas de PCI para brotes en
+                inglés.
         checklist:
           - en: Locates the relevant WHO guideline for a given condition
               and summarizes its recommendations.
@@ -778,6 +945,11 @@ schools:
               stating what is lost and what is kept.
             es: Adapta un tratamiento estándar a un entorno con pocos
               recursos, indicando qué se pierde y qué se conserva.
+          - en: Applies the core actions of the WHO outbreak IPC toolkit
+              to a facility outbreak scenario.
+            es: Aplica las acciones fundamentales del kit de herramientas
+              de PCI para brotes de la OMS a un escenario de brote en un
+              centro.
 
   - id: admin
     level: 4
@@ -818,6 +990,18 @@ schools:
               es: Principios de Epidemiología de los CDC (SS1978). Solo en
                 inglés — el curso de autoestudio sobre medidas, diseños de
                 estudio y vigilancia.
+          - kind: zim
+            ref: paho_es_admin_es_2026-12
+            note:
+              en: The PAHO Spanish administration collection — for this
+                module, the field-surveillance guides (community
+                event-based surveillance, dengue early-alert and response,
+                outbreak management in health facilities). Spanish only.
+              es: La colección de administración de la OPS en español —
+                para este módulo, las guías de vigilancia de campo
+                (vigilancia de eventos basada en la comunidad, alerta y
+                respuesta temprana ante el dengue, manejo de brotes en
+                establecimientos de salud). Solo en español.
         checklist:
           - en: Calculates attack rate, incidence, and prevalence from a
               small outbreak dataset.
@@ -829,6 +1013,13 @@ schools:
               field is for.
             es: Redacta una lista lineal de vigilancia sencilla e indica
               para qué sirve cada campo.
+          - en: Applies a PAHO field-surveillance guide (community
+              event-based surveillance, dengue early alert, or outbreak in
+              a facility) to a surveillance scenario.
+            es: Aplica una guía de vigilancia de campo de la OPS
+              (vigilancia de eventos basada en la comunidad, alerta
+              temprana ante el dengue o brote en un establecimiento) a un
+              escenario de vigilancia.
       - id: health-information-systems
         title:
           en: Health information systems
@@ -850,6 +1041,16 @@ schools:
                 OpenCourseWare. Solo en inglés — concéntrese en calidad de
                 datos, estándares y diseño de sistemas para entornos con
                 pocos recursos.
+          - kind: zim
+            ref: paho_es_admin_es_2026-12
+            note:
+              en: The PAHO Spanish administration collection — for this
+                module, the functional evaluation of health information
+                systems guide (2022). Spanish only.
+              es: La colección de administración de la OPS en español —
+                para este módulo, la guía de evaluación funcional en
+                sistemas de información para la salud (2022). Solo en
+                español.
         checklist:
           - en: Designs a minimal patient register for the facility and
               justifies each field.
@@ -862,6 +1063,11 @@ schools:
           - en: Produces a monthly summary report from raw registers.
             es: Produce un informe mensual resumido a partir de registros
               sin procesar.
+          - en: Evaluates a routine health information system against the
+              PAHO functional-evaluation guide and names its weaknesses.
+            es: Evalúa un sistema rutinario de información en salud con la
+              guía de evaluación funcional de la OPS y nombra sus
+              debilidades.
       - id: global-health-programs
         title:
           en: Global health programs
@@ -880,6 +1086,34 @@ schools:
               es: Medicina global del MIT OpenCourseWare. Solo en inglés —
                 concéntrese en las clases sobre sistemas de salud y
                 programas.
+          - kind: zim
+            ref: paho_es_admin_es_2026-12
+            note:
+              en: The PAHO Spanish administration collection — for this
+                module, the integrated health services networks framework
+                (2025 update) and the regional Immunization Plan of Action
+                2030. Spanish only.
+              es: La colección de administración de la OPS en español —
+                para este módulo, la actualización del marco de redes
+                integradas de servicios de salud (2025) y el Plan de
+                Acción regional sobre inmunización para las Américas
+                2030. Solo en español.
+          - kind: zim
+            ref: who_quality_immunization_2022_es_2026-12
+            note:
+              en: The WHO/UNICEF planning guide for quality immunization
+                services in Spanish — use it to plan an immunization
+                session end to end.
+              es: La guía de planificación de la OMS/UNICEF para servicios
+                de inmunización de calidad en español — úsela para planificar
+                una jornada de vacunación de principio a fin.
+          - kind: zim
+            ref: who_quality_immunization_2022_en_2026-12
+            note:
+              en: The same quality immunization services planning guide in
+                English.
+              es: La misma guía de planificación de servicios de
+                inmunización de calidad en inglés.
         checklist:
           - en: Explains how to set program priorities with limited
               resources.
@@ -893,6 +1127,11 @@ schools:
               what each one shows.
             es: Define indicadores para evaluar un programa y explica qué
               muestra cada uno.
+          - en: Drafts an improvement plan for a vaccination service using
+              the WHO/UNICEF quality immunization planning guide.
+            es: Redacta un plan de mejora para un servicio de vacunación
+              usando la guía de planificación de la OMS/UNICEF para
+              servicios de inmunización de calidad.
       - id: emergency-preparedness-and-outbreaks
         title:
           en: Emergency preparedness and outbreaks
@@ -939,6 +1178,88 @@ schools:
               in the facility.
             es: Enumera las cinco primeras acciones cuando se sospecha un
               brote en el centro.
+      - id: emergency-management-frameworks
+        title:
+          en: Emergency management frameworks
+          es: Marcos de gestión de emergencias
+        summary:
+          en: The United States emergency-management canon — the National
+            Response Framework, NIMS resource management, military
+            support to civil authorities, voluntary organizations, and
+            religious literacy in disasters.
+          es: El canon estadounidense de gestión de emergencias — el Marco
+            Nacional de Respuesta, la gestión de recursos del NIMS, el
+            apoyo militar a las autoridades civiles, las organizaciones
+            voluntarias y la alfabetización religiosa en desastres.
+        items:
+          - kind: zim
+            ref: fema_nrf_en_2026-12
+            note:
+              en: The National Response Framework, 4th edition — who does
+                what, at every level, when a disaster strikes. English
+                only.
+              es: El Marco Nacional de Respuesta, 4.ª edición — quién hace
+                qué, en cada nivel, cuando ocurre un desastre. Solo en
+                inglés.
+          - kind: zim
+            ref: fema_is_703b_en_2026-12
+            note:
+              en: IS-703.b, NIMS Resource Management — how organizations
+                identify, type, inventory, and share resources during an
+                incident. English only.
+              es: IS-703.b, Gestión de Recursos del NIMS — cómo las
+                organizaciones identifican, clasifican, llevan el inventario
+                y comparten recursos durante un incidente. Solo en inglés.
+          - kind: zim
+            ref: fema_is_75_en_2026-12
+            note:
+              en: IS-75, Military Resources in Emergency Management —
+                defense support of civil authorities and how it is
+                requested. English only.
+              es: IS-75, Recursos Militares en la Gestión de Emergencias —
+                el apoyo de la defensa a las autoridades civiles y cómo se
+                solicita. Solo en inglés.
+          - kind: zim
+            ref: fema_is_288a_en_2026-12
+            note:
+              en: IS-288.a, The Role of Voluntary Organizations in
+                Emergency Management — the nonprofits and community groups
+                that respond alongside government. English only.
+              es: IS-288.a, El Rol de las Organizaciones Voluntarias en la
+                Gestión de Emergencias — las organizaciones sin fines de
+                lucro y comunitarias que responden junto al gobierno. Solo
+                en inglés.
+          - kind: zim
+            ref: fema_is_505_en_2026-12
+            note:
+              en: IS-505, Concepts of Religious Literacy for Emergency
+                Management — working respectfully with faith communities
+                during response and recovery. English only.
+              es: IS-505, Conceptos de Alfabetización Religiosa para la
+                Gestión de Emergencias — trabajar con respeto con las
+                comunidades de fe durante la respuesta y la recuperación.
+                Solo en inglés.
+        checklist:
+          - en: Outlines the roles and structures of the National Response
+              Framework and explains how a local facility connects to them.
+            es: Esboza los roles y las estructuras del Marco Nacional de
+              Respuesta y explica cómo se conecta con ellos un centro
+              local.
+          - en: Explains how NIMS resource management supports a facility
+              during a disaster, using the IS-703.b concepts.
+            es: Explica cómo la gestión de recursos del NIMS apoya a un
+              centro durante un desastre, usando los conceptos del
+              IS-703.b.
+          - en: States what defense support of civil authorities means,
+              when it is requested, and which organizations respond.
+            es: Indica qué significa el apoyo de la defensa a las
+              autoridades civiles, cuándo se solicita y qué organizaciones
+              responden.
+          - en: Explains why religious and cultural literacy matters when
+              planning a facility's response and recovery.
+            es: Explica por qué importa la alfabetización religiosa y
+              cultural al planificar la respuesta y la recuperación de un
+              centro.
       - id: health-administration-reference
         title:
           en: Health administration reference

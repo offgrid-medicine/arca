@@ -14,6 +14,10 @@ runs the whole content build in stage order:
     OCW course-zip lane — one course zip, one ZIM, ``payload: fema-is``
     sources go through the FEMA Independent Study course-zip lane — one
     complete-course zip, one ZIM per course edition; ``payload:
+    libretexts-book`` sources go through the LibreTexts Español audited
+    per-book lane — the per-page license audit must pass before the
+    whole-book PDF export is fetched and built into one ZIM per book;
+    ``payload:
     borden-books`` sources go through the Borden book lane — the pinned
     zimit ZIM is staged as a build input (never shipped, never
     cataloged) and one ZIM is built per enumerated book;
@@ -42,7 +46,12 @@ runs the whole content build in stage order:
     (every ``payload: video`` source's lecture-video collection is staged
     under ``media/<course-slug>/`` with per-file pins and a 20 GB budget —
     NO ZIM is built and zims.json is untouched: store now, serve later,
-    ruling W2-R11) -> formulary db
+    ruling W2-R11) -> sphere stage (tranche 2, Task 6: the manifest's
+    ``payload: sphere-resource`` sources are per-item licensed harvests —
+    every item page classifies BEFORE its file stages, and admitted
+    items build the on-demand ``humanitarian-standards`` pack under
+    ``data/humanitarian-standards/`` — outside the core bundle and
+    zims.json by design, spec row 15) -> formulary db
     build -> bundle manifest printout with per-file sha256 + provenance
     and a 64 GB budget check.
 
@@ -167,6 +176,7 @@ _ZIM_CREATORS = (
     ("openstax-", "OpenStax (Rice University)"),
     ("ocw-", "MIT OpenCourseWare"),
     ("fema-", "Federal Emergency Management Agency (FEMA)"),
+    ("libretexts-", "LibreTexts"),
     ("borden-", "Borden Institute (U.S. Army Medical Center of Excellence)"),
     ("who-", "World Health Organization"),
     ("fda-", "U.S. Food and Drug Administration"),
@@ -519,6 +529,7 @@ def _build_source_zims(
             "html",
             "ocw-zip",
             "fema-is",
+            "libretexts-book",
         ):
             continue
         if source.placeholder:
@@ -569,6 +580,18 @@ def _build_source_zims(
         if source.payload == "fema-is":
             built.append(
                 _build_fema_source_zims(
+                    source,
+                    staging_root=staging_root,
+                    zims_dir=zims_dir,
+                    license_map=license_map,
+                    skip_fetch=skip_fetch,
+                    transport=transport,
+                )
+            )
+            continue
+        if source.payload == "libretexts-book":
+            built.append(
+                _build_libretexts_source_zims(
                     source,
                     staging_root=staging_root,
                     zims_dir=zims_dir,
@@ -1638,6 +1661,114 @@ def _build_ocw_source_zims(
     }
 
 
+def _build_libretexts_source_zims(
+    source: Source,
+    *,
+    staging_root: Path,
+    zims_dir: Path,
+    license_map: dict[str, dict],
+    skip_fetch: bool,
+    transport=None,
+) -> dict:
+    """LibreTexts Español audited lane (tranche 2, Task 5): one book -> one ZIM.
+
+    The license filter runs BEFORE any consumer (ruling T2-R3): the
+    book's page set is enumerated breadth-first and staged under
+    ``staging/<source>/pages/`` (URL-hash cache, resumable); the
+    per-page license audit (:func:`compendium.libretexts.audit_book_license`)
+    must pass — EVERY page footer resolving to an admitted license —
+    or the whole book is rejected loudly and NO ZIM is built. Only then
+    is the whole-book PDF export fetched through the downloads service
+    job API into ``staging/<source>/<source.name>.pdf`` (sha256-pinned
+    per staged filename) and built into ONE PDF ZIM via
+    ``build_pdf_zim`` (the pdf lane's record shape, so zims.json and the
+    bundle manifest pick it up unchanged). The audit census is logged
+    and stamped into the ZIM index attribution.
+    ``--skip-fetch`` rebuilds offline from the staged page set and
+    re-audits it; a missing staged set is a loud stage failure, never a
+    download and never a silent skip.
+    """
+    from compendium.libretexts import (
+        audit_book_license,
+        fetch_book_export_pdf,
+        load_staged_pages,
+        stage_book_pages,
+    )
+    from compendium.zim import build_pdf_zim
+
+    staged_dir = staging_root / source.name
+    pages_dir = staged_dir / "pages"
+    if skip_fetch:
+        pages = load_staged_pages(pages_dir)
+        _log(
+            "zims",
+            f"{source.name}: {len(pages)} staged pages (cached, --skip-fetch)",
+        )
+    else:
+        pages = stage_book_pages(
+            source.urls[0], pages_dir, transport=transport
+        )
+        _log(
+            "zims",
+            f"{source.name}: staged {len(pages)} book pages -> {pages_dir}",
+        )
+
+    # The compliance gate: no audit pass -> no export fetch -> no ZIM.
+    audit = audit_book_license(pages)
+    _log(
+        "zims",
+        f"{source.name}: per-page license audit PASS — {audit.summary()}",
+    )
+
+    pdf_name = f"{source.name}.pdf"
+    pdf_result = fetch_book_export_pdf(
+        dataclasses.replace(source, name=pdf_name),
+        staged_dir,
+        transport=transport,
+    )
+    provenance = "cached" if pdf_result.from_cache else pdf_result.served_url
+    pins = source.sha256 or {}
+    pin_status = (
+        "pin verified"
+        if pdf_name in pins
+        else "UNPINNED (digest recorded; backfill into the manifest's "
+        "'sha256:' map)"
+    )
+    _log(
+        "zims",
+        f"{source.name}: {pdf_name} sha256:{pdf_result.sha256} {pin_status} "
+        f"provenance:{provenance} ({_human(pdf_result.bytes)})",
+    )
+
+    out_path = zims_dir / zim_filename(source)
+    build_pdf_zim(
+        [pdf_result.path],
+        _source_title(source),
+        source.languages[0],
+        out_path,
+        creator=_zim_creator(source.name),
+        attribution=(
+            f"Per-page license audit passed ({audit.summary()}). "
+            f"{_zim_attribution(source, license_map)}"
+        ),
+    )
+    _log(
+        "zims",
+        f"{source.name}: built {out_path.name} ({_human(out_path.stat().st_size)})",
+    )
+    return {
+        "path": out_path,
+        "source": source.name,
+        "title": _source_title(source),
+        "tiers": source.tiers,
+        "license_name": _license_name(source, license_map),
+        "type": source.content_type,
+        "sha256": _sha256_file(out_path),
+        "lang": source.languages[0],
+        "inputs": [pdf_result],
+    }
+
+
 def _build_fema_source_zims(
     source: Source,
     *,
@@ -1878,6 +2009,94 @@ def _build_borden_source_zims(
                 "sha256": _sha256_file(out_path),
                 "lang": lang,
                 "inputs": [result],
+            }
+        )
+    return records
+
+
+def _stage_sphere(
+    sources,
+    *,
+    staging_root: Path,
+    content_dir: Path,
+    skip_fetch: bool,
+    skip_zim: bool,
+    transport=None,
+) -> list[dict]:
+    """Sphere resources harvest (tranche 2, Task 6, spec row 15): pack only.
+
+    Every non-placeholder ``payload: sphere-resource`` source is a
+    per-item licensed harvest (see :mod:`compendium.sphere`): each
+    manifest-listed item page is fetched through the cache (official URL
+    first, Wayback ``id_`` pin second), CLASSIFIED before its file is
+    staged (CC BY 4.0 per the site's grant admits; third-party CC
+    BY-NC-ND defaults drop; ambiguous never admits), and admitted items
+    stage into the on-demand pack payload directory
+    ``content_dir / "humanitarian-standards"`` (the data/<pack>/
+    convention provisioning's generic pack hook pushes). The harvest is
+    capped at ~20 items / ~150 MB (spec B4; clean cutoff, loud overrun).
+
+    The pack is OUTSIDE the core bundle by design (spec: it never enters
+    the core ZIM set or zims.json): its files are not bundle-manifest
+    artifacts and do not count against the 64 GB budget. One record per
+    source is returned for the log + source-versions only.
+    """
+    from compendium.sphere import PACK_NAME, harvest_items
+
+    records = []
+    for source in sources:
+        if source.payload != "sphere-resource":
+            continue
+        if source.placeholder:
+            _log(
+                "sphere",
+                f"{source.name}: skipped (placeholder — license pending, ruling R7)",
+            )
+            continue
+        if skip_zim:
+            _log("sphere", f"{source.name}: pack build skipped (--skip-zim)")
+            continue
+        pack_dir = Path(content_dir) / PACK_NAME
+        result = harvest_items(
+            source,
+            pack_dir=pack_dir,
+            pages_dir=Path(staging_root) / source.name / "pages",
+            transport=transport,
+            skip_fetch=skip_fetch,
+        )
+        for outcome in result.outcomes:
+            _log(
+                "sphere",
+                f"{source.name}: {outcome.slug}: {outcome.verdict} — "
+                f"{outcome.reason}",
+            )
+        for staged in result.staged:
+            provenance = "cached" if staged.from_cache else staged.served_url
+            _log(
+                "sphere",
+                f"{source.name}: {staged.path.name} sha256:{staged.sha256} "
+                f"provenance:{provenance} ({_human(staged.bytes)})",
+            )
+        _log(
+            "sphere",
+            f"{source.name}: pack '{PACK_NAME}' — {len(result.admitted())} "
+            f"admitted, {len(result.dropped())} dropped, "
+            f"{_human(result.bytes)} -> {pack_dir} (on-demand pack; outside "
+            "the core bundle and zims.json)",
+        )
+        records.append(
+            {
+                "source": source.name,
+                "slug": PACK_NAME,
+                "status": "staged",
+                "files": result.staged,
+                "bytes": result.bytes,
+                "detail": (
+                    f"on-demand pack '{PACK_NAME}': {len(result.admitted())} "
+                    f"admitted / {len(result.dropped())} dropped "
+                    f"(per-item license filter; pack index at "
+                    f"{pack_dir / 'index.json'})"
+                ),
             }
         )
     return records
@@ -2300,6 +2519,22 @@ def run_pipeline(args) -> int:
     media_records.extend(khan_media_records)
     media_records.extend(khan_es_media_records)
 
+    # --- sphere (tranche 2, Task 6: per-item licensed harvest -> pack) ---
+    # On-demand pack ONLY: the staged files never enter the bundle
+    # manifest or the 64 GB core budget (spec row 15: outside core
+    # zims.json by design).
+    sphere_records = _stage(
+        "sphere",
+        lambda: _stage_sphere(
+            sources,
+            staging_root=content_dir / "staging",
+            content_dir=content_dir,
+            skip_fetch=args.skip_fetch,
+            skip_zim=args.skip_zim,
+            transport=transport,
+        ),
+    )
+
     # --- db-build ---
     today = datetime.now(UTC).date().isoformat()
     source_versions = {
@@ -2322,6 +2557,10 @@ def run_pipeline(args) -> int:
             )
         else:
             source_versions[record["source"]] = record["detail"]
+    for record in sphere_records:
+        # The pack is outside the core budget; its record contributes
+        # visibility (source versions) only, never bundle artifacts.
+        source_versions[record["source"]] = record["detail"]
     for artifact in university_artifacts:
         if "sha256" in artifact:
             source_versions[artifact["path"].stem] = (

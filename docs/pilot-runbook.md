@@ -1618,3 +1618,101 @@ new surfaces when the identity pack is enabled: the hub Administration
 card + `/admin/` redirect, the kanidm JWKS endpoint, the arca-people
 unauthenticated-302 (never admin HTML), the notify `/healthz`, and the
 Kolibri SSO entry redirect. All green on the preview VM 2026-12-11.
+
+
+## 19. Content tranche 2 (2026-12-11): facility resilience, ES science lane, L0 civil defense
+
+Content tranche 2 (2026-12-10/11) grew the bundle from tranche-1's 33.6 GiB
+to **33.8 GiB total (17,363 artifacts)** against the 64 GB budget — 21 new
+core ZIMs (208 MiB shipped) plus the Sphere **on-demand pack**
+`humanitarian-standards` (112.6 MiB, outside the core bundle by design).
+Validated by the full live pipeline run + fresh VM rebuild on 2026-12-11.
+Design + rulings:
+`docs/superpowers/specs/2026-12-10-content-tranche2-design.md`; per-source
+provenance + license evidence in each source's `license_note` in
+`manifest.yaml`.
+
+### What's new in the library (21 core ZIMs)
+
+| ZIM | contents | size | sha256 (prefix) |
+| --- | --- | --- | --- |
+| `who_ipc_outbreak_toolkit_en` | WHO Framework and Toolkit for IPC in Outbreak Preparedness, Readiness and Response (2021) — the tranche-1 spec item that never shipped | 0.8 MiB | `1d29175ae811` |
+| `who_ipc_outbreak_toolkit_es` | OMS Marco y herramientas para las IPC (2023 ES translation) | 2.2 MiB | `bf74a660bf37` |
+| `paho_es_admin_es` | PAHO ES administration curation (8 titles in one ZIM): integrated health-networks framework 2025, health-information-systems evaluation 2022, national immunization strategy 2023, COVID-19 vaccination deployment plan 2021, Immunization Plan of Action 2030 (2025), facility outbreak pathogens 2026, dengue early alert 2021, community event-based surveillance 2026 | 45.9 MiB | `4a3136029d43` |
+| `who_wash_fit_2e_en` | WHO/UNICEF WASH FIT 2e (2022) — facility water/sanitation/hygiene improvement | 5.6 MiB | `16899a0b5b09` |
+| `who_wash_fit_2e_es` | OMS/UNICEF WASH FIT 2e (ES) | 4.4 MiB | `268facdcff65` |
+| `who_quality_immunization_2022_en` | WHO Quality immunization services: a planning guide (2022) | 0.5 MiB | `f7ed85da704e` |
+| `who_quality_immunization_2022_es` | OMS Servicios de inmunización de calidad (2022 ES) | 0.7 MiB | `640fd03772bd` |
+| `who_laboratory_biosafety_manual_4e_en` | WHO Laboratory Biosafety Manual 4e (2020) — first-hand license-verified at probe (dc.rights + copyright page, both CC) | 3.1 MiB | `971ed82492aa` |
+| `who_laboratory_biosafety_manual_4e_es` | OMS Manual de bioseguridad en el laboratorio 4e (ES) | 1.8 MiB | `38358450ffc9` |
+| `fema_is_288a_en` | FEMA IS-288.a Role of Voluntary Organizations (PDS completion, current-edition per-file PDF) | 0.8 MiB | `44e2b6d88a2e` |
+| `fema_is_703b_en` | FEMA IS-703.b NIMS Resource Management (complete-course zip; 8 PDFs) | 12.0 MiB | `4276770983a6` |
+| `fema_is_75_en` | FEMA IS-75 Military Resources in Emergency Management (DSCA playbook) | 9.7 MiB | `c5f4142a6357` |
+| `fema_is_505_en` | FEMA IS-505 Religious Literacy and Competency in Crises | 2.0 MiB | `368aab885e19` |
+| `fema_is_909_en` | FEMA IS-909 Community Preparedness (L0) | 4.9 MiB | `00163c8d3d64` |
+| `fema_is_909_es` | FEMA IS-909 Community Preparedness, official Spanish edition | 4.9 MiB | `b7bb7d7467f6` |
+| `fema_nrf_en` | FEMA National Response Framework, 4th ed (2019) — resolves the dropped IS-800.d (its materials page is empty; the NRF document is the framework) | 1.5 MiB | `9d6f28c2e7cd` |
+| `nih_biosafety_monograph_2015_en` | NIH Safety by Design: 2015 Biosafety Monograph (219 pp; owner gate Q1 defaulted include-if-license-clean, no veto on record) | 89.9 MiB | `95424ed9d1cd` |
+| `ready_gov_household_en` | Ready.gov household preparedness: Are You Ready? + supply-kit checklist, family comms plan, document safeguarding | 5.6 MiB | `1c14ff13becf` |
+| `ready_gov_household_es` | listo.gov/ready.gov/es counterparts: ¿Está listo? + kit checklist, family comms form ES, 12-maneras postcard | 5.0 MiB | `57264b968dbf` |
+| `ready_gov_hazards_en` | 10 hazard info sheets 2024–2025 (earthquake, flood, hurricane, wildfire, tornado, winter storm, extreme heat, power outage, tsunami, volcano) | 3.8 MiB | `5922b075a53e` |
+| `ready_gov_hazards_es` | 9 ES hazard sheets | 2.9 MiB | `dbb7f313e14a` |
+
+All WHO/PAHO titles are CC BY-NC-SA 3.0 IGO (non-commercial family, §10);
+all US-gov titles public domain §105 (attribution carried per source).
+
+### Considered and dropped (with reasons)
+
+- **WHO Hospital Safety Index** — DROPPED at probe: the current edition's
+  copyright pages print "All rights reserved", no dc.rights CC — never
+  assumed (tranche-1 OpenStax-ES lesson).
+- **FEMA IS-800.d / IS-3 / IS-360** — DROPPED: IS-800.d's materials page
+  lists no files (delivery is sign-in-gated; the NRF document ships instead
+  as `fema_nrf_en`); IS-3 is retired (302 to a DHS course); IS-360 has no
+  course-files (content behind emilms sign-in).
+- **LibreTexts Español Microbiología ("Sin límites")** — REJECTED by the
+  new audited lane's per-page license audit: 15 of 782 pages carry no
+  declared allowlisted license (live census 2026-12-11). No manifest entry,
+  no artifact — the ES micro/immuno gap stays open (recorded follow-up);
+  the lane stands ready for the next hand-picked candidate. Per-book
+  license audit results in the manifest Task-5 header.
+- **Sphere Handbook itself + third-party Sphere-catalog items** — excluded
+  (Handbook all-rights-reserved, permission letter drafted; HSP standards
+  all third-party CC BY-NC-ND 4.0, default-drop).
+- **AHRQ** — still owner-gated (Q2 US-only public-domain ruling; unfilled,
+  re-flagged, not re-litigated).
+
+### On-demand pack: humanitarian-standards (Sphere resources)
+
+The Sphere harvest (spec row 15) ships as the on-demand pack
+`packs/humanitarian-standards`, NOT in the core bundle: no zims.json entry
+(123 core entries), no bundle-manifest artifact, no 64 GB budget count.
+17 Sphere-authored resources admitted (11 EN + 6 ES, CC BY 4.0 per the
+site's "Unless otherwise stated…" grant; per-item license filter at
+fetch), 112.6 MiB of the ~150 MB cap; one item (sphere-microlearning-assets,
+39.4 MB) cap-cut. Pack payload + per-item census at
+`data/humanitarian-standards/` (index.json with the verbatim grant,
+admissions with sha256, drops with reasons). The pack lands dark until an
+operator enables it AND the guest-side installer ships (platform
+follow-up, same class as the hub media route). The `/library` page shows
+the pack only as a source-version note, not a card.
+
+### Validated rebuild (2026-12-11)
+
+Full live `just pipeline` run: every tranche-2 fetch sha256-verified
+against the manifest pins (iris.who.int / iris.paho.org bitstreams,
+training.fema.gov, ors.od.nih.gov live; ready.gov official URLs unblocked
+since the task-4 probe, self-healing as designed; Sphere wp-content pins
+via timestamped Wayback `id_` replays). All 21 core ZIMs built, bundle at
+**33.8 GiB (17,363 artifacts)** — the spec's ≈34 GiB arithmetic holds.
+Suite 1132 passed / ruff clean. VM validation: fresh 60G overlay,
+`image/provision-vm.sh` from this branch, `HUB_PORT=8081
+image/smoke-test.sh 127.0.0.1` all green (hub, formulary, Wikipedia
+through the proxy, OCW + Borden link-audit crawls, university, identity,
+notify). Tranche spot-checks through the hub's `/content/` proxy: WASH FIT
+2e ES and LBM4 ES open under their Spanish titles, the IPC toolkit and
+NRF open EN, `ready_gov_household_es` renders in Spanish, IS-909 EN/ES
+resolve, the NIH Monograph opens, and a WASH FIT chapter PDF serves
+byte-exact (4,563,540 B) through the raw path — the embedded PDF.js
+reader wraps PDFs by default (the reader-viewer wave), raw download stays
+reachable.
