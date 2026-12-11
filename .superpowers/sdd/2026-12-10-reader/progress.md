@@ -381,3 +381,61 @@
   move keyboard/screen-reader focus into the nav drawer when it opens
   and trap/restore it on close — plus `:focus-visible` styles so
   keyboard users get a visible focus ring on reader chrome controls.
+
+## Task 6 — Whole-branch review, VM smoke, PR (done 2026-12-10)
+
+- Whole-branch review closed before this task: 2 findings, both fixed in
+  `f9c0548` (`fix(reader): reject dot-segments before interception; handle
+  InvalidURL nav fetch`); 751 tests green (2 known environmental
+  `zimwriterfs` failures ignored).
+- **VM reprovision (bootstrap):** this worktree is fresh — no `data/`.
+  Bootstrapped per the runbook: `data/` → symlink to
+  `.worktrees/pilot-bundle/data` (ssh key, known_hosts, kiwix tarball,
+  formulary.db, 97 ZIMs; guest zim set verified identical before
+  touching anything), `--content-dir` pointed at the same dir. The VM
+  (pilot-bundle's qemu, forwards :2222/:8081/:8082) was running the
+  identity+notify wave's build; that wave's verification is complete and
+  reprovisioning was pre-authorized. `uv build` →
+  `image/provision-vm.sh --content-dir …/pilot-bundle/data` (idempotent:
+  ZIMs/media size-gated, wheel always refreshed). Guest hub now runs this
+  branch's wheel.
+- **Live smoke (Playwright headless Chromium + curl, hub :8081)**, Borden
+  book `borden_borden_tb_med_mgmt_chemical_casualties_en_2026-12`, all
+  PASS (23 checks, `/tmp/reader-smoke.py`):
+  - `…/I/Chem Ch 1.pdf` GET → reader shell (`text/html`); sidebar lists
+    EPUB + 12 chapter PDFs; open chapter `aria-current="page"`; pdf.js
+    rendered 14 page canvases.
+  - Theme light/dark/system toggle flips `data-theme` + computed colors
+    (dark body rgb(20,21,25)); persists across reload in
+    `arca.reader.theme.v1`.
+  - Download (topbar `?raw=1`) bytes identical to `?raw=1` curl
+    (271,541 B, `%PDF-1.7`).
+  - EPUB `…/I/9780160925375.epub` → epub.js rendition (spread, 2 views);
+    dark theme inside the rendition iframe body rgb(20,21,25).
+  - Non-PDF/EPUB (`A/index.html`) unchanged: plain kiwix page, no reader
+    chrome.
+  - `image/smoke-test.sh` (appliance smoke): all green.
+- **Live-only fix (this task):** EPUB dark theme registered as
+  `{body: [[prop, value, important], …]}` — an object form epub.js
+  0.3.93's `registerRules` serializer does NOT support: it iterates
+  `Object.keys` over each declaration tuple, producing invalid
+  `0:background;1:#141519;2:true` declarations that the browser drops,
+  i.e. an empty `body {}` rule — the rendition stayed white in dark mode.
+  The offline static guards only matched the `register("dark"` prefix, so
+  the suite was green while the feature was broken. Fixed in reader.js to
+  the supported array form `["body", [["background", "#141519", true],
+  ["color", "#e6e8eb", true]]]`; regression guard added pinning the exact
+  working form + colors. Wheel rebuilt, VM re-provisioned, smoke re-run:
+  dark theme now applies inside the rendition. `just check` green
+  (754 passed at close; the 2 environmental `test_pipeline.py`
+  zimwriterfs failures are absent in this host environment).
+- PR opened and merged per repo convention (merge commit, as PRs #7–#11).
+
+### Deferred / follow-ups
+
+- Non-blocking a11y items from the whole-branch review remain deferred:
+  drawer focus management (trap/restore on open/close) and
+  `:focus-visible` styles on reader chrome controls.
+- R18's scanned-page image inversion in dark PDF mode was not observed
+  harming figures in the Borden smoke; revisit if clinical figure-heavy
+  scans get complaints.

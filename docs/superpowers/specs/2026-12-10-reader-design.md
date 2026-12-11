@@ -1,6 +1,6 @@
 # Reader wave — embedded PDF.js / EPUB viewer with bundle navigation
 
-Date: 2026-12-10. Status: approved (owner directive, auto mode).
+Date: 2026-12-10. Status: verified live on the preview VM (task 6, 2026-12-10).
 Authority: `docs/user-direction.md` 2026-12-10 entry.
 
 ## Problem
@@ -98,3 +98,30 @@ hand-rolled, no build step.
 - Live smoke on the preview VM: open a Borden chapter PDF → reader with
   sidebar listing EPUB + chapters; theme toggle persists; download button
   serves identical bytes to `?raw=1`.
+
+## Status (2026-12-10, task 6 close-out)
+
+Verified live on the preview VM (hub :8081), reprovisioned with this
+branch's wheel; Playwright (headless Chromium) + curl against the Borden
+book `borden_borden_tb_med_mgmt_chemical_casualties_en_2026-12`:
+
+- Borden chapter PDF (`/content/<book>/I/Chem Ch 1.pdf`) serves the reader
+  shell; sidebar lists the book's EPUB + 12 chapter PDFs; the open chapter
+  is `aria-current` in the nav; pdf.js rendered 14 page canvases.
+- Theme toggle light/dark/system applies (`data-theme` + computed colors)
+  and persists across reload via `arca.reader.theme.v1` in localStorage.
+- Download button bytes identical to the same URL with `?raw=1`
+  (271,541 B, `%PDF-1.7`).
+- The book's EPUB opens in the epub.js rendition (spread, 2 page views);
+  dark theme applies inside the rendition iframe (`body` computed
+  background rgb(20, 21, 25) = #141519).
+- Non-PDF/EPUB path unchanged: the book's `A/index.html` serves the plain
+  kiwix page with no reader chrome.
+- `image/smoke-test.sh` (appliance smoke) fully green.
+
+Live-smoke fix folded into the wave: the EPUB dark theme had been
+registered in an object form epub.js 0.3.93's `registerRules` serializer
+does not support (it emitted empty `body {}` rules — invisible to the
+offline unit guards), so the rendition stayed white in dark mode.
+Re-registered in the supported `[selector, [[prop, value, important]]]`
+array form and pinned by a test guard.
