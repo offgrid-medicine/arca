@@ -32,3 +32,16 @@ epubjs:
     - member: package/license
       dest: epubjs/LICENSE
       sha256: 8663e726f4194e1a34913b223c2e4745ed06f3ec645a66a41ab70b735070b692
+jszip:
+  version: "3.10.1"
+  url: https://registry.npmjs.org/jszip/-/jszip-3.10.1.tgz
+  license: MIT
+  files:
+    # epub.js 0.3.93 takes JSZip as an EXTERNAL UMD dependency (its dist
+    # build calls window.JSZip at load time); without it ePub is undefined.
+    - member: package/dist/jszip.min.js
+      dest: jszip/jszip.min.js
+      sha256: acc7e41455a80765b5fd9c7ee1b8078a6d160bbbca455aeae854de65c947d59e
+    - member: package/LICENSE.markdown
+      dest: jszip/LICENSE
+      sha256: 566c953c6090b1218ca6217dd7359d45dde46581968586dc607d59a78af6a9c4

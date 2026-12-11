@@ -294,3 +294,86 @@
 - Task 6: VM smoke of the JS behavior (theme persist across reloads,
   drawer/scrim, zoom, download bytes equal to `?raw=1`), whole-branch
   review, PR.
+
+## Task 5 — EPUB rendering (done 2026-12-10)
+
+- `reader.js` gains `initEpub()` (format-gated on `data-format="epub"`):
+  `ePub(raw_url)` → `book.renderTo(#reader-pages, {width/height 100%,
+  spread "auto", minSpreadWidth 768})`; topbar prev/next buttons + arrow/
+  page-key navigation; `relocated` → CFI persisted per document;
+  `rendition.display(storedCfi)` on reopen; `openFailed` → status-line
+  error with the topbar download button as the fallback; window resize →
+  `rendition.resize()`.
+- Theme plumbing shared with PDF via a `themeListeners` bridge: theme
+  clicks notify listeners; the epub side resolves "system" through
+  `matchMedia` (with a change listener) and calls
+  `rendition.themes.select(light|dark)`; light/dark registered on the
+  rendition (dark body declarations injected `!important` so publisher
+  styles cannot override night-reading colors; light stays normal
+  specificity).
+- `reader.html`: EPUB pending notice removed; the status line is live for
+  both formats (the shared failure surface); format-gated topbar prev/
+  next buttons (EN/ES strings `reader_prev`/`reader_next`); the
+  `pdfViewer` class becomes pdf-only; EPUB pages load jszip → epub.min.js
+  → reader.js, all `defer`, all vendored.
+- `reader.css`: the epub surface hugs the main area (padding 0) and its
+  backdrop rides `--reader-canvas-bg`, which both dark blocks re-bind.
+- Tests (`tests/test_reader_shell.py`, +3 net): EPUB rendition wiring
+  (script order, page-nav chrome, live status, pending notice gone,
+  pdf-only classes/strings, download fallback), ES page-nav strings,
+  static JS guards (openFailed signal, loc key, theme registration/
+  select, relocated, spread, keys), CSS epub-surface guard; vendor/asset
+  list extended with the two epub runtime files.
+- `just check`: lint clean; 748 passed, 1 skipped; the two pre-existing
+  `test_pipeline.py` environmental failures (missing `zimwriterfs`)
+  remain, unrelated.
+
+### Rulings
+
+- **R23 (jszip is a hard external dependency):** epub.min.js 0.3.93's
+  UMD wrapper calls `window.JSZip` at load time — JSZip is NOT bundled
+  (Task 1's vendor set was incomplete; without it `ePub` is undefined
+  and the shell dead). Vendored jszip 3.10.1 (`dist/jszip.min.js` +
+  LICENSE, tarball's `LICENSE.markdown` normalized per R4): dual
+  MIT/GPLv3 — **MIT chosen** (GPLv3 would infect appliance bundling);
+  pins YAML gains a third package, `licenses.yaml` a vet line with the
+  evidence quote, fetch script re-run (all packages re-verified).
+- **R24 (corrupt-book signal is `openFailed`, not `ready`):** the Book
+  constructor catches `open()` rejections and emits `openFailed` instead,
+  so `book.ready` can HANG on a corrupt file — listening on `ready`
+  alone would spin the status line forever. reader.js binds
+  `book.on("openFailed", fail)` plus a `.catch(fail)` on the display
+  chain; the failure text is the shared `reader_load_error` string and
+  the topbar download button stays as the way to read a broken book.
+- **R25 (spread "auto", not "always"):** the plan's "spread display" is
+  implemented as `spread: "auto"` with `minSpreadWidth: 768` — two-page
+  spread at desktop widths, single page below 768px. `"always"` forces
+  two columns on phones; that is a readability regression, not a spread.
+- **R26 (epub dark theme needs a JS bridge):** R21 made PDF dark mode
+  pure CSS, but the epub theme lives inside the rendition iframe where
+  page CSS cannot reach — so theme changes cross a `themeListeners`
+  bridge and the epub side selects the registered theme, resolving
+  "system" via `matchMedia` plus a change listener (re-syncs only while
+  `data-theme="system"`). Registered themes: light `{body: bg #fff, ink
+  #1a1c20}` normal specificity; dark `{body: bg #141519, ink #e6e8eb}`
+  via epub.js's array-rule form with `!important`, matching the reader
+  dark tokens so night-shift EPUB matches night-shift PDF.
+- **R27 (resume location = CFI in a per-document storage key):** the
+  `relocated` event's `location.start.cfi` is stored under
+  `arca.reader.epub-loc.v1:` + the document's raw URL and replayed
+  through `rendition.display(cfi)`. Per-document key (not one shared
+  JSON map) keeps with the R21/progress.js key pattern and never grows a
+  stale map of finished books; storage-blocked clients start at the
+  beginning, same as the theme override.
+- **R28 (one template, format-gated — no separate EPUB shell):** the
+  plan's escape hatch (separate template if epubjs quirks demanded) was
+  not needed: the EPUB page differs only by format-gated topbar buttons
+  (prev/next vs zoom), three deferred vendored `<script>` tags, and the
+  now-format-conditional `pdfViewer` class. Chrome/sidebar/download/
+  EN-ES/theme are byte-identical to the PDF shell.
+
+### Deferred / follow-ups
+
+- Task 6: VM smoke of the epub rendition proper (open a Borden EPUB,
+  spread/prev/next, theme follows toggle, resume after reload, corrupt
+  file error path), whole-branch review, PR.

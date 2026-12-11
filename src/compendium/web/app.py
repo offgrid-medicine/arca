@@ -491,16 +491,12 @@ STRINGS: dict[str, dict[str, str]] = {
     "reader_theme_system": {"en": "System", "es": "Sistema"},
     "reader_zoom_in": {"en": "Zoom in", "es": "Acercar"},
     "reader_zoom_out": {"en": "Zoom out", "es": "Alejar"},
+    "reader_prev": {"en": "Previous page", "es": "Página anterior"},
+    "reader_next": {"en": "Next page", "es": "Página siguiente"},
     "reader_loading": {"en": "Loading document…", "es": "Cargando documento…"},
     "reader_load_error": {
         "en": "The document could not be loaded.",
         "es": "No se pudo cargar el documento.",
-    },
-    "reader_epub_pending": {
-        "en": "EPUB rendering arrives with a future update. "
-        "Download the file to read it now.",
-        "es": "La lectura de EPUB llegará en una actualización futura. "
-        "Descargue el archivo para leerlo ahora.",
     },
     "reader_js_required": {
         "en": "The embedded reader needs JavaScript — use the download "

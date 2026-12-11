@@ -1,4 +1,4 @@
-"""Reader shell: chrome, theme, sidebar, PDF.js wiring (reader wave Task 4).
+"""Reader shell: chrome, theme, sidebar, PDF.js + epub.js wiring (Tasks 4-5).
 
 JS behavior is exercised live in Task 6's VM smoke; these tests pin the
 server-rendered shell (structure, strings, hooks, vendored references) and
@@ -220,13 +220,39 @@ def test_shell_chrome_strings_bilingual(client):
     assert "Volver al libro" in es.text
 
 
-def test_shell_epub_renders_pending_notice(client):
+def test_shell_epub_renders_rendition_wiring(client):
     page = client.get(EPUB, headers={"accept": BROWSER_ACCEPT})
     assert page.status_code == 200
     assert 'data-format="epub"' in page.text
-    assert "EPUB rendering arrives with a future update" in page.text
-    # No PDF loading status is shown (or awaited) for epub.
-    assert re.search(r'id="reader-status"[^>]*\shidden', page.text)
+    # The epub.js runtime + its jszip dependency load before reader.js,
+    # both vendored and same-origin (jszip is epub.js's external UMD dep).
+    jszip_at = page.text.index("/static/vendor/jszip/jszip.min.js")
+    epubjs_at = page.text.index("/static/vendor/epubjs/epub.min.js")
+    readerjs_at = page.text.index("/static/reader.js")
+    assert jszip_at < epubjs_at < readerjs_at
+    # Topbar page-turn controls (the pdf zoom buttons stay pdf-only; the
+    # zoom CSS rules still ride the inlined stylesheet).
+    assert 'class="reader-page-nav"' in page.text
+    assert 'data-nav="prev"' in page.text
+    assert 'data-nav="next"' in page.text
+    assert 'class="reader-zoom"' not in page.text
+    assert 'aria-label="Previous page"' in page.text
+    # The status line is live (loading shown) — this is also the failure
+    # path surface — and the pending notice is gone.
+    assert "EPUB rendering arrives with a future update" not in page.text
+    assert not re.search(r'id="reader-status"[^>]*\shidden', page.text)
+    assert 'id="reader-status"' in page.text
+    # The surface hosts the rendition; pdf.js viewer class is pdf-only.
+    assert 'id="reader-pages"' in page.text
+    assert "pdfViewer" not in page.text
+    # Download stays available as the corrupt-book fallback.
+    assert f'href="{EPUB}?raw=1"' in page.text
+
+
+def test_shell_epub_chrome_strings_bilingual(client):
+    es = client.get(EPUB, params={"lang": "es"}, headers={"accept": BROWSER_ACCEPT})
+    assert 'aria-label="Página anterior"' in es.text
+    assert 'aria-label="Página siguiente"' in es.text
 
 
 def test_shell_references_only_vendored_assets(client):
@@ -258,6 +284,8 @@ def test_reader_static_and_vendor_assets_served(client):
         "/static/vendor/pdfjs/pdf.min.mjs",
         "/static/vendor/pdfjs/pdf.worker.min.mjs",
         "/static/vendor/pdfjs/pdf_viewer.css",
+        "/static/vendor/epubjs/epub.min.js",
+        "/static/vendor/jszip/jszip.min.js",
     ):
         response = client.get(path)
         assert response.status_code == 200, path
@@ -306,3 +334,32 @@ def test_reader_js_dark_mode_and_same_origin_only():
     assert "prefers-color-scheme: dark" in css
     # Theme override persistence key, mirroring the progress.js pattern.
     assert 'arca.reader.theme.v1' in source
+
+
+def test_reader_js_epub_rendition_wiring():
+    source = (STATIC_DIR / "reader.js").read_text()
+    # The epub failure path: openFailed is the corrupt-book signal (the
+    # Book constructor swallows ready rejections), surfaced via the shared
+    # status line; reading location persists per document for resume.
+    assert 'book.on("openFailed"' in source
+    assert "arca.reader.epub-loc.v1" in source
+    assert 'rendition.themes.register("light"' in source
+    assert 'rendition.themes.register("dark"' in source
+    assert 'rendition.themes.select(' in source
+    assert 'rendition.on("relocated"' in source
+    assert 'spread: "auto"' in source
+    # Page turns: topbar chrome (server-rendered, bound here by class) +
+    # keyboard shortcuts.
+    assert 'querySelectorAll(".reader-page-nav")' in source
+    assert '"ArrowRight"' in source
+    assert '"ArrowLeft"' in source
+    assert '"PageDown"' in source
+    assert '"PageUp"' in source
+
+
+def test_reader_css_epub_surface_follows_theme():
+    css = (STATIC_DIR / "reader.css").read_text()
+    # The epub rendition surface hugs the main area and its backdrop rides
+    # the --reader-canvas-bg alias, which the dark blocks re-bind.
+    assert 'body.reader[data-format="epub"] .reader-pages' in css
+    assert "var(--reader-canvas-bg)" in css

@@ -1,15 +1,18 @@
-/* ARCA embedded reader (reader wave Task 4): chrome behavior + PDF.js
- * viewer.
+/* ARCA embedded reader (reader wave Tasks 4-5): chrome behavior + PDF.js
+ * viewer + epub.js rendition.
  *
- * Three jobs, all same-origin (offline rule): theme select (server default
- * from data-theme, per-device override in localStorage), the sidebar
- * (inline column above the nav breakpoint, overlay drawer + scrim below,
- * default per data-sidebar-default on desktop and closed on mobile), and
- * the PDF viewer — a hand-rolled page renderer on the vendored pdf.js core
- * API (getDocument + TextLayer), lazy-rendering pages near the viewport
- * and re-rendering on zoom. All chrome text is server-rendered (status
- * strings ride data attributes); this file holds no UI text of its own
- * except the zoom percentage. Storage keys: "arca.reader.theme.v1".
+ * Four jobs, all same-origin (offline rule): theme select (server default
+ * from data-theme, per-device override in localStorage; theme listeners let
+ * the epub rendition follow the same plumbing), the sidebar (inline column
+ * above the nav breakpoint, overlay drawer + scrim below), the PDF viewer —
+ * a hand-rolled page renderer on the vendored pdf.js core API (getDocument +
+ * TextLayer), lazy-rendering pages near the viewport and re-rendering on
+ * zoom — and the EPUB rendition (vendored epub.js: spread display, topbar
+ * prev/next + arrow/page keys, reading location persisted per document so
+ * re-opening resumes). All chrome text is server-rendered (status strings
+ * ride data attributes); this file holds no UI text of its own except the
+ * zoom percentage. Storage keys: "arca.reader.theme.v1",
+ * "arca.reader.epub-loc.v1:" + rawUrl.
  */
 (function () {
   "use strict";
@@ -21,6 +24,16 @@
 
   var THEME_KEY = "arca.reader.theme.v1";
   var THEMES = ["light", "dark", "system"];
+  var themeListeners = []; // epub rendition follows theme changes (initEpub)
+
+  function resolveTheme(theme) {
+    // "system" resolves against the OS preference; the pdf side needs no
+    // JS for this (pure CSS) but the epub theme lives inside the iframe.
+    if (theme !== "system") return theme;
+    return window.matchMedia("(prefers-color-scheme: dark)").matches
+      ? "dark"
+      : "light";
+  }
 
   function storedTheme() {
     try {
@@ -44,6 +57,9 @@
         localStorage.setItem(THEME_KEY, theme);
       } catch (e) {} // storage blocked: the choice just does not persist
     }
+    themeListeners.forEach(function (fn) {
+      fn(theme);
+    });
   }
 
   function initTheme() {
@@ -243,10 +259,123 @@
       });
   }
 
+  // --- EPUB rendition (vendored epub.js; jszip loads before it, template) ---
+
+  function initEpub() {
+    if (body.getAttribute("data-format") !== "epub") return;
+    var host = document.getElementById("reader-pages");
+    var status = document.getElementById("reader-status");
+    var rawUrl = body.getAttribute("data-raw-url");
+    if (!host || !status || !rawUrl) return;
+
+    var LOC_PREFIX = "arca.reader.epub-loc.v1:";
+    var rendition = null;
+    var currentTheme = body.getAttribute("data-theme") || "system";
+
+    function fail() {
+      // Corrupt/unopenable book: the status line reports it and the
+      // topbar download button stays as the fallback way to read.
+      status.textContent = status.getAttribute("data-error");
+      status.hidden = false;
+    }
+
+    if (typeof ePub !== "function") {
+      fail(); // vendored epub.min.js missing or jszip failed to load
+      return;
+    }
+
+    function storedLoc() {
+      try {
+        return localStorage.getItem(LOC_PREFIX + rawUrl);
+      } catch (e) {
+        return null; // storage blocked: always start at the beginning
+      }
+    }
+
+    function syncTheme(theme) {
+      currentTheme = theme || currentTheme;
+      if (!rendition) return; // applies once the rendition exists too
+      rendition.themes.select(resolveTheme(currentTheme));
+    }
+    themeListeners.push(syncTheme);
+    var scheme = window.matchMedia("(prefers-color-scheme: dark)");
+    var onSchemeChange = function () {
+      if (body.getAttribute("data-theme") === "system") syncTheme("system");
+    };
+    if (scheme.addEventListener) scheme.addEventListener("change", onSchemeChange);
+    else scheme.addListener(onSchemeChange); // pre-Safari 14 engines
+
+    document.querySelectorAll(".reader-page-nav").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        if (!rendition) return;
+        if (btn.getAttribute("data-nav") === "next") rendition.next();
+        else rendition.prev();
+      });
+    });
+
+    document.addEventListener("keydown", function (event) {
+      if (!rendition) return;
+      var tag = (event.target && event.target.tagName) || "";
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag)) return;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.key === "ArrowRight" || event.key === "PageDown") {
+        event.preventDefault();
+        rendition.next();
+      } else if (event.key === "ArrowLeft" || event.key === "PageUp") {
+        event.preventDefault();
+        rendition.prev();
+      }
+    });
+
+    window.addEventListener("resize", function () {
+      if (rendition) rendition.resize();
+    });
+
+    var book = ePub(rawUrl);
+    // openFailed, not book.ready, is the corrupt-book signal: the Book
+    // constructor swallows open() rejections and emits this instead, so a
+    // hang on ready would leave the status line spinning forever.
+    book.on("openFailed", fail);
+    book.ready
+      .then(function () {
+        rendition = book.renderTo(host, {
+          width: "100%",
+          height: "100%",
+          // Spread (two-page) on wide viewports, single page on narrow:
+          // "always" would force two columns on phones.
+          spread: "auto",
+          minSpreadWidth: 768,
+        });
+        rendition.themes.register("light", {
+          body: { background: "#ffffff", color: "#1a1c20" },
+        });
+        rendition.themes.register("dark", {
+          body: [
+            ["background", "#141519", true],
+            ["color", "#e6e8eb", true],
+          ],
+        });
+        syncTheme();
+        rendition.on("relocated", function (location) {
+          var cfi = location && location.start && location.start.cfi;
+          if (!cfi) return;
+          try {
+            localStorage.setItem(LOC_PREFIX + rawUrl, cfi);
+          } catch (e) {} // storage blocked: resume just does not persist
+        });
+        return rendition.display(storedLoc() || undefined);
+      })
+      .then(function () {
+        status.hidden = true;
+      })
+      .catch(fail);
+  }
+
   function init() {
     initTheme();
     initSidebar();
     initPdf();
+    initEpub();
   }
 
   if (document.readyState === "loading") {

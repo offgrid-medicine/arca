@@ -1,7 +1,8 @@
 """Reader wave (Task 1): vendored viewer assets match their pins.
 
-scripts/fetch-reader-vendor.sh downloads the pinned pdfjs-dist (Apache-2.0)
-and epubjs (BSD-2-Clause) dist builds once at dev time into
+scripts/fetch-reader-vendor.sh downloads the pinned pdfjs-dist (Apache-2.0),
+epubjs (BSD-2-Clause), and jszip (MIT, epub.js's external dependency) dist
+builds once at dev time into
 ``static/vendor/``; the appliance serves them and never fetches at runtime.
 These tests are fully offline: they only parse
 ``scripts/reader-vendor-pins.yaml`` and check the in-tree files against the
@@ -20,7 +21,7 @@ PINS_PATH = REPO_ROOT / "scripts" / "reader-vendor-pins.yaml"
 FETCH_SCRIPT = REPO_ROOT / "scripts" / "fetch-reader-vendor.sh"
 VENDOR_DIR = REPO_ROOT / "src" / "compendium" / "web" / "static" / "vendor"
 
-EXPECTED_PACKAGES = {"pdfjs-dist", "epubjs"}
+EXPECTED_PACKAGES = {"pdfjs-dist", "epubjs", "jszip"}
 
 
 @pytest.fixture(scope="module")
@@ -33,7 +34,7 @@ def test_pins_yaml_parses_with_expected_shape(pins):
     for package, pin in pins.items():
         assert pin["version"], f"{package}: missing version"
         assert pin["url"].startswith("https://"), f"{package}: bad url"
-        assert pin["license"] in {"Apache-2.0", "BSD-2-Clause"}
+        assert pin["license"] in {"Apache-2.0", "BSD-2-Clause", "MIT"}
         for entry in pin["files"]:
             assert set(entry) == {"member", "dest", "sha256"}, entry
             assert len(entry["sha256"]) == 64

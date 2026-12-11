@@ -217,6 +217,19 @@ body.reader {
   margin: 0 auto;
 }
 
+/* EPUB: the rendition iframe fills the surface, so the epub surface hugs
+   the main area (padding would fight the spread layout) and its backdrop
+   follows the theme — the iframe document itself is themed by epub.js. */
+body.reader[data-format="epub"] .reader-main {
+  padding: 0;
+}
+
+body.reader[data-format="epub"] .reader-pages {
+  width: 100%;
+  height: 100%;
+  background: var(--reader-canvas-bg);
+}
+
 .reader-status {
   text-align: center;
   color: var(--reader-muted);

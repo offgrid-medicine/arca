@@ -36,6 +36,10 @@
       <span class="reader-zoom-level" aria-hidden="true">100%</span>
       <button type="button" class="reader-zoom" data-zoom="in" aria-label="{{ t('reader_zoom_in') }}">+</button>
       {% endif %}
+      {% if format == "epub" %}
+      <button type="button" class="reader-page-nav" data-nav="prev" aria-label="{{ t('reader_prev') }}">‹</button>
+      <button type="button" class="reader-page-nav" data-nav="next" aria-label="{{ t('reader_next') }}">›</button>
+      {% endif %}
       <div class="reader-theme" role="group" aria-label="{{ t('reader_theme_toggle') }}">
         {% for option in ("light", "dark", "system") %}
         <button
@@ -69,24 +73,25 @@
     </nav>
     {% endif %}
     <main class="reader-main">
-      {% if format == "epub" %}
-      <p class="reader-notice" role="status">
-        {{ t('reader_epub_pending') }}
-        <a href="{{ raw_url }}" download>{{ t('reader_download') }}</a>
-      </p>
-      {% endif %}
-      <div id="reader-pages" class="reader-pages pdfViewer"></div>
+      <div id="reader-pages" class="reader-pages{% if format == 'pdf' %} pdfViewer{% endif %}"></div>
       <p
         id="reader-status"
         class="reader-status"
         role="status"
         data-loading="{{ t('reader_loading') }}"
         data-error="{{ t('reader_load_error') }}"
-        {% if format != "pdf" %}hidden{% endif %}
-      >{% if format == "pdf" %}{{ t('reader_loading') }}{% endif %}</p>
+        {% if format not in ("pdf", "epub") %}hidden{% endif %}
+      >{% if format in ("pdf", "epub") %}{{ t('reader_loading') }}{% endif %}</p>
     </main>
   </div>
   <noscript><p class="reader-notice">{{ t('reader_js_required') }}</p></noscript>
+  {% if format == "epub" %}
+  {#- epub.js 0.3.93 takes JSZip as an external UMD dependency, so jszip
+      loads first; both are vendored (license: BSD-2-Clause / MIT, see
+      static/vendor/{epubjs,jszip}/LICENSE). reader.js drives the rendition. -#}
+  <script src="/static/vendor/jszip/jszip.min.js" defer></script>
+  <script src="/static/vendor/epubjs/epub.min.js" defer></script>
+  {% endif %}
   <script src="/static/reader.js" defer></script>
 </body>
 </html>

@@ -90,6 +90,12 @@ mit:
 # notice ... 2. Redistributions in binary form must reproduce the above
 # copyright notice ... in the documentation and/or other materials provided
 # with the distribution." The vendored LICENSE file satisfies both.
+# jszip 3.10.1 (Task 5): epub.js 0.3.93's external UMD dependency. npm
+# registry metadata declares "(MIT OR GPL-3.0-or-later)"; the package LICENSE
+# reads "JSZip is dual licensed. At your choice you may use it under the MIT
+# license *or* the GPLv3 license." MIT chosen (GPLv3 would infect appliance
+# bundling); MIT permits redistribution ("The above copyright notice ... shall
+# be included in all copies"), satisfied by the vendored LICENSE.
 pdfjs-dist:
   name: Apache License 2.0 (pdfjs-dist viewer runtime)
   spdx_or_url: Apache-2.0
@@ -97,4 +103,8 @@ pdfjs-dist:
 epubjs:
   name: BSD 2-Clause License (epub.js viewer runtime)
   spdx_or_url: BSD-2-Clause
+  redistribution: true
+jszip:
+  name: MIT License (epub.js JSZip dependency, MIT option of dual license)
+  spdx_or_url: MIT
   redistribution: true
