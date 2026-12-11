@@ -1,9 +1,10 @@
 # Content Expansion Wave (Tranche 2) — Design
 
 Date: 2026-12-10
-Status: DRAFT (for controller/owner review before planning; tranche-1 spec
-was Status IMPLEMENTED 2026-12-07 — this wave builds on its recorded
-follow-ups and the gaps its implementation left)
+Status: IMPLEMENTED 2026-12-11 (Task 8: full live rebuild validated at
+33.8 GiB / 17,363 artifacts against the 64 GB core; all 21 core ZIMs +
+the humanitarian-standards pack built, pins verified; suite 1132 green;
+VM smoke + spot-checks green — see the runbook §19 and the wave ledger)
 Parent: `2026-12-05-offline-medical-compendium-design.md` (library spec)
 Tranche-1 spec: `docs/superpowers/specs/2026-12-07-content-expansion-design.md`
 Evidence base: `docs/research/2026-12-07-source-expansion.md` (all license

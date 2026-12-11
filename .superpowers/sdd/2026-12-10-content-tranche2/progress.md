@@ -598,3 +598,114 @@ data/tools), unrelated, reported not fixed. `test_curriculum.py`: 10
 passed, 1 skipped (zims.json sync test — zims.json is pipeline output,
 built by task 8; the simulated-inventory validation above stands in).
 Ruff (scoped src tests) clean.
+
+
+### Task 8 — Rebuild + sha256 backfill + gates + VM validation + docs — 2026-12-11 — DONE (WAVE CLOSED)
+
+Worktree bootstrap: `data` symlinked → `.worktrees/pilot-bundle/data` for
+the whole task (tools + caches + VM dir), removed at task end, per the
+environment notes. With data present the 3 pre-existing environmental
+failures re-baselined away (data/tools zimwriterfs pair + data/identity
+pinned debs) — 1131 passed, 1 failed, the one failure being
+`test_repo_curriculum_validates_against_shipped_zims` (expected: zims.json
+is task-8 output; now green after the rebuild).
+
+Review-nit fold-in first (committed `3bb5e74`,
+`refactor(sphere): remove unreachable overrun guard and redundant
+branch`): the post-admission `staged_bytes > max_bytes` SphereError guard
+removed (both the cache-warm and the cold admission paths cut/record
+BEFORE adding bytes — unreachable), the redundant double-return in
+`_explicit_license` collapsed (behavior identical), the two stale
+doc/comment references brought in line. Ruff + sphere/pipeline tests
+green.
+
+REBUILD (3 runs, all resumable-from-cache):
+- Run 1 completed every stage through `media`, then failed the sphere
+  stage: archive.org began TLS-throttling this host mid-stage (the T6
+  end-of-probe throttle, intermittent — bursts of 4-6 archive.org
+  requests then SSL resets at connect). All tranche-2 core fetches had
+  already landed with pins verified (iris EN/ES ×8 titles incl. LBM4,
+  PAHO ×8, fema.gov IS-288a/703b/75/505/909 EN+ES, ready.gov OFFICIAL
+  URLs — the task-4 Akamai block has lifted, the self-healing
+  official-first chain engaged as designed — and the NIH Monograph from
+  the live ors.od.nih.gov, 94,287,375-byte ZIM).
+- Runs 2-3: paced, pin-verified pre-fetch of the 11 remaining
+  archive.org-hosted Sphere pack files from their manifest-pinned Wayback
+  `id_` URLs (20-45 s spacing; every file sha256-checked against its
+  manifest pin before landing in `data/humanitarian-standards/`; the
+  pipeline's `fetch_source` re-verifies pins on cache reuse — fetch.py
+  lines 84-99). DEVIATION RECORDED: those 11 files were transported by a
+  paced manual curl of the pipeline's own pinned URLs rather than the
+  pipeline's burst, solely because of the throttle; one pinned NbS URL
+  302-redirects to an earlier capture (curl needed `-L`; the pipeline's
+  httpx follows redirects by default — the pin covers the final bytes).
+  All pins matched; no partial building; no URL invented.
+- Run 3: sphere stage fully cache-warm, microlearning zip from S3 (cap-
+  cut as recorded at T6), pack built: **17 admitted / 1 dropped, 112.6
+  MiB**. db-build + bundle completed.
+
+BUNDLE ARITHMETIC (vs 64 GB core): pre-wave 33.6 GiB → **33.8 GiB
+(17,363 artifacts)** — inside the spec's ≈34 GiB estimate, nowhere near
+the 36 GiB STOP-and-report line. zims.json: 123 entries, no sphere entry;
+bundle-manifest: no sphere/humanitarian artifact (pack outside the core
+by design); `/library` shows the pack as a source-version note only.
+Per-source core ZIM sizes (21 ZIMs, 218,095,995 B = 207.99 MiB shipped):
+
+| ZIM | bytes |
+| --- | --- |
+| who_ipc_outbreak_toolkit_en | 856,011 |
+| who_ipc_outbreak_toolkit_es | 2,311,590 |
+| paho_es_admin_es | 48,079,739 |
+| who_wash_fit_2e_en | 5,886,566 |
+| who_wash_fit_2e_es | 4,640,035 |
+| who_quality_immunization_2022_en | 562,800 |
+| who_quality_immunization_2022_es | 709,939 |
+| who_laboratory_biosafety_manual_4e_en | 3,218,976 |
+| who_laboratory_biosafety_manual_4e_es | 1,929,516 |
+| fema_is_288a_en | 868,468 |
+| fema_is_703b_en | 12,591,946 |
+| fema_is_75_en | 10,188,054 |
+| fema_is_505_en | 2,113,138 |
+| fema_is_909_en | 5,141,054 |
+| fema_is_909_es | 5,105,693 |
+| ready_gov_household_en | 5,902,128 |
+| ready_gov_household_es | 5,196,005 |
+| ready_gov_hazards_en | 3,933,633 |
+| ready_gov_hazards_es | 3,038,404 |
+| fema_nrf_en | 1,534,925 |
+| nih_biosafety_monograph_2015_en | 94,287,375 |
+
+GATES: `uv run pytest -q` — **1132 passed, 0 failed** (the curriculum
+zims.json sync test now green against the rebuilt catalog); `uv run ruff
+check src tests` — clean. BACKFILL: manifest.yaml pins/byte evidence were
+already complete from tasks 1-6 (this rebuild verified every pin live or
+from cache — zero mismatches); `data/bundle-manifest.json` updated by the
+pipeline's own bundle stage (normal discipline).
+
+VM VALIDATION (fresh 60G overlay, provisioned from this branch):
+`image/smoke-test.sh` — **all checks green** (hub, formulary, Wikipedia
+via proxy with injected top bar, OCW + Borden link-audit crawls,
+university card + Kolibri + SSO redirect, identity admin card + kanidm
+JWKS + arca-people 302 + notify healthz). Spot-checks through the hub
+proxy: WASH FIT 2e ES + LBM4 ES open under Spanish titles (facility
+resilience), IPC toolkit EN + NRF EN open, `ready_gov_household_es`
+renders in Spanish (ES shipped), IS-909 EN/ES resolve, NIH Monograph
+opens, a WASH FIT chapter PDF serves byte-exact (4,563,540 B) via the raw
+path (embedded PDF.js reader by default), Sphere pack confirmed OUTSIDE
+the core zims set (not in zims.json, not a library card, payload at
+`data/humanitarian-standards/` with index.json census). LibreTexts: no
+check — rejected at T5, nothing shipped. VM left running per instructions.
+
+Q DISPOSITIONS: Q1 (NIH Monograph) — no veto on record; shipped
+include-if-license-clean under T2-R2 (license gate PASSED with documented
+third-party census at T3). Q2 (AHRQ US-only PD) — still unruled; AHRQ
+stays out, re-flagged for the owner in the spec (not re-litigated).
+Q3-Q5 remain with the owner (permission letters, LibreTexts audit risk
+appetite — moot for this wave after the T5 rejection — ES MT posture).
+
+Wave follow-ups carried forward: ES micro/immuno gap OPEN (LibreTexts
+lane ready for the next hand-picked book); Sphere pack guest-side
+installer + 15 uncaptured item pages + 2 no-transport zips re-probe next
+wave; microlearning cap-cut re-order if the owner wants it; archive.org
+throttle behavior noted for future waves (paced fetches, same pinned
+URLs, pins pipeline-verified).
