@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>{{ t('new_person') }}</h2>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/persons?lang={{ lang }}" class="person-form">
+  <label>
+    {{ t('person_name') }}
+    <input name="name" required value="{{ person.name if person else '' }}">
+    <small>{{ t('person_name_help') }}</small>
+  </label>
+  <label>
+    {{ t('person_displayname') }}
+    <input name="displayname" required value="{{ person.displayname if person else '' }}">
+  </label>
+  <label>
+    {{ t('person_email') }}
+    <input name="email" type="email" value="{{ person.email if person else '' }}">
+  </label>
+  <label>
+    {{ t('person_phone') }}
+    <input name="phone" type="tel" value="{{ person.phone if person else '' }}">
+  </label>
+  <button type="submit">{{ t('save_person') }}</button>
+  <a class="cancel" href="/?lang={{ lang }}">{{ t('cancel') }}</a>
+</form>
+{% endblock %}

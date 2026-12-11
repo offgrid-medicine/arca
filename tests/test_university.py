@@ -23,6 +23,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 UNIVERSITY_IMAGE = REPO_ROOT / "image" / "university"
+INSTALL_IDENTITY_SCRIPT = REPO_ROOT / "image" / "identity" / "install-identity.sh"
 KOLIBRI_SERVICE = UNIVERSITY_IMAGE / "kolibri.service"
 IMPORT_SERVICE = UNIVERSITY_IMAGE / "arca-university-import.service"
 IMPORT_SCRIPT = UNIVERSITY_IMAGE / "import-university.sh"
@@ -213,6 +214,21 @@ def test_import_script_idempotency_guard():
         text,
     )
     assert guard, "the re-run guard must check the marker AND the channels"
+
+
+def test_import_script_kolibri_invocations_see_the_oidc_plugins():
+    # T6 live finding: kolibri's plugin registry purges an enabled plugin
+    # it cannot import, and the pex hides PYTHONPATH dirs without
+    # PEX_INHERIT_PATH=prefer. The import's every boot-time kolibri
+    # invocation (channels_present) must carry the plugin env when the
+    # stack is installed, or federation silently dies on restart.
+    text = IMPORT_SCRIPT.read_text(encoding="utf-8")
+    fn = text.split("kolibri_cmd()", 1)[1].split("\n}", 1)[0]
+    assert "PEX_INHERIT_PATH=prefer" in fn
+    assert "PYTHONPATH=" in fn
+    assert "kolibri-plugins" in fn
+    # Content-only appliances (no plugin dir) stay untouched.
+    assert 'if [[ -d "${UNIVERSITY_DIR}/kolibri-plugins" ]]' in fn
 
     # channels_present is a cheap kolibri command over the channel dbs.
     present_fn = text.split("channels_present()", 1)[1].split("\n}", 1)[0]
@@ -529,18 +545,145 @@ def test_install_university_verifies_pex_digest():
     )
 
 
+def test_install_university_oidc_wiring_is_the_spike_outcome():
+    # Task 6 spike (PASS, wired): the official kolibri-oidc-client-plugin
+    # stack + the ARCA claim shim, all pinned and rendered from
+    # SITE_DOMAIN. These assertions pin the live-verified shapes.
+    text = INSTALL_SCRIPT.read_text(encoding="utf-8")
+    bash_syntax_ok(INSTALL_SCRIPT)
+
+    # Wheel pins, equal to the manifest's university-kolibri-oidc* pins.
+    manifest = (REPO_ROOT / "manifest.yaml").read_text(encoding="utf-8")
+    for const, wheel, source in (
+        ("OIDC_PLUGIN_SHA256", "kolibri_oidc_client_plugin", "university-kolibri-oidc"),
+        ("OIDC_MOZILLA_SHA256", "mozilla_django_oidc", "university-kolibri-oidc-mozilla"),
+        ("OIDC_JOSEPY_SHA256", "josepy", "university-kolibri-oidc-josepy"),
+    ):
+        pin = re.search(rf'^{const}="([0-9a-f]{{64}})"', text, re.MULTILINE)
+        assert pin, f"install-university.sh must pin {const}"
+        block = manifest.split(f"- name: {source}", 1)[1]
+        manifest_pin = re.search(rf"{wheel}[^\n]*:\s*([0-9a-f]{{64}})", block)
+        assert manifest_pin and pin.group(1) == manifest_pin.group(1), (
+            f"guest {const} must equal the manifest's {source} sha256 pin"
+        )
+
+    # No pip: std-lib zipfile extraction into the plugin dir, and the
+    # shim ships image-side next to the installer.
+    assert "python3 -m zipfile -e" in text
+    shim = UNIVERSITY_IMAGE / "arca_oidc_shim"
+    assert (shim / "kolibri_plugin.py").is_file()
+    shim_src = (shim / "auth.py").read_text(encoding="utf-8")
+    # The spike's root cause, pinned: kanidm sends preferred_username,
+    # the official backend reads nickname/username only — the shim
+    # subclasses it and falls back.
+    assert "preferred_username" in shim_src
+    assert "OIDCKolibriAuthenticationBackend" in shim_src
+
+    # options.ini renders every endpoint from SITE_DOMAIN (kanidm's
+    # endpoints are not the plugin's assumed PROVIDER_URL relatives).
+    fn = text.split("render_options_ini()", 1)[1].split("\n}", 1)[0]
+    assert fn.count("@SITE_DOMAIN@") >= 6
+    assert "cmp -s" in fn, "options.ini must be cmp-conditional (idempotent)"
+    assert "/ui/oauth2" in fn and "/oauth2/token" in fn
+    assert "public_key.jwk" in fn
+
+    # The kanidm client is created at install, idempotently, with the
+    # spike-pinned posture. The CLI exits 0 on failure — every call
+    # asserts on output.
+    assert "configure_kanidm_client" in text
+    assert "No matching entries" in text
+    assert "kanidm_assert_ok" in text
+    for sub in (
+        "system oauth2 create",
+        "system oauth2 add-redirect-url",
+        "update-scope-map",
+        "warning-insecure-client-disable-pkce",
+        "warning-enable-legacy-crypto",
+        "disable-consent-prompt",
+        "prefer-short-username",
+        "show-basic-secret",
+    ):
+        assert sub in text, f"spike-pinned kanidm config step missing: {sub}"
+    # Secret lands in the kolibri.service EnvironmentFile, 0640 kolibri-readable.
+    assert 'install -m 0640 -o root -g "${PACK_USER}"' in text
+    assert "CLIENT_SECRET=" in text
+
+    # Dark/content-only posture: no site.env or no OIDC payload -> skip.
+    cfg = text.split("configure_oidc()", 1)[1].split("\n}", 1)[0]
+    assert "site.env" in cfg and "return 0" in cfg
+    assert "${UNIVERSITY_DIR}/oidc" in cfg
+    # The wiring runs before the units step so the restart starts it federated.
+    main_body = text.split("main() {", 1)[1]
+    assert main_body.index("configure_oidc") < main_body.index("install_units")
+
+    # The idm_admin session is renewed through the identity pack's pty
+    # helper (the CLI password prompt needs a TTY).
+    assert "IDENTITY_LOGIN_HELPER" in text
+    assert "kanidm-login-pty.py" in text
+
+
+def test_kolibri_service_unit_carries_oidc_environment():
+    unit = KOLIBRI_SERVICE.read_text(encoding="utf-8")
+    assert "Environment=PYTHONPATH=/opt/compendium/university/kolibri-plugins" in unit
+    assert "Environment=PEX_INHERIT_PATH=prefer" in unit
+    assert "Environment=CLIENT_ID=kolibri" in unit
+    # Optional secret file: present only when identity is enabled.
+    assert "EnvironmentFile=-/etc/arca/kolibri-oidc-env" in unit
+    # The spike-pinned service shape is unchanged.
+    assert "--port 8082" in unit
+    assert "--foreground" in unit
+
+
+def test_install_identity_installs_the_login_helper_for_other_packs():
+    # The university OIDC wiring drives `kanidm` as idm_admin through
+    # the identity pack's pty login helper — it must be installed to a
+    # permanent path (the staging dir is transient).
+    text = INSTALL_IDENTITY_SCRIPT.read_text(encoding="utf-8")
+    assert 'install -m 0755 "${pack}/kanidm-login-pty.py"' in text
+    assert "IDENTITY_DIR}/kanidm-login-pty.py" in text
+    assert "cmp -s" in text
+
+
 def test_provision_vm_pushes_pack_payloads_via_generic_hook():
     text = PROVISION_VM.read_text(encoding="utf-8")
     bash_syntax_ok(PROVISION_VM)
 
-    # Generic convention: a pack ships when the pipeline emitted
-    # data/<pack>/ AND image/<pack>/install-<pack>.sh exists — nothing
+    # Generic convention: a pack ships when the repo carries
+    # image/<pack>/install-<pack>.sh — content packs (a university payload
+    # from the pipeline) AND system packs alike (notify has no data/<pack>/
+    # at all; the loop keys off the image-side installer, T6 live finding:
+    # keying off data/ dirs silently skipped notify). Nothing
     # university-specific in the base provisioner.
     assert re.search(r"^push_pack_payloads\(\)", text, re.MULTILINE)
-    assert "install-${pack}.sh" in text
+    assert "install-*.sh" in text
+    hook = text.split("push_pack_payloads()", 1)[1].split("\n}", 1)[0]
+    # The pipeline payload (data/<pack>/) pushes only when present.
+    assert 'if [[ -d "${payload_dir}" ]]' in hook
+    # image/vm/install-in-guest.sh is the base installer, not a pack —
+    # data/vm/ is the VM disk image and must never be tar-pushed (T6
+    # live finding: it filled the guest rootfs).
+    assert '[[ "${pack}" == "vm" ]] && continue' in hook
+    # The image-side staging is recursive (review finding): pack dirs are
+    # no longer flat (the university pack carries arca_oidc_shim/), and a
+    # non-recursive scp glob aborts a fresh provision. The staged copy is
+    # rebuilt from scratch so removed pack files never linger.
+    assert re.search(
+        r'scp -r "\$\{SCP_OPTS\[@\]\}" "\$\{SCRIPT_DIR\}/\$\{pack\}"', text
+    ), "pack image-side staging must scp -r the pack dir"
+    assert "rm -rf" in hook
     # Media trees are named by the pack's own media-sources.txt and are
-    # size-gated like the ZIMs (a re-provision must not re-push GiB).
+    # size-gated like the ZIMs (a re-provision must not re-push GiB). The
+    # gate compares REGULAR-FILE bytes only: directory apparent sizes
+    # drift with creation history, du -sb misfired (T6 live finding).
     assert "media-sources.txt" in text
+    size_fn = text.split("remote_file_sizes()", 1)[1].split("\n}", 1)[0]
+    assert "find" in size_fn and "-printf" in size_fn
+    assert not re.search(r"du -", size_fn)
+    hook = text.split("push_pack_payloads()", 1)[1].split("\n}", 1)[0]
+    assert 'size="$(find' in hook and "du " not in hook.split("remote_file_sizes()")[0].rsplit("size=", 1)[-1]
+    # Sizes stream back and are summed on the host (remote awk quoting
+    # through ssh failed open once — T6 live finding).
+    assert 'awk "{s+=\\$1}' not in size_fn
     # T6 live-run finding: the list must be mapfile'd into an array —
     # a `while read < file` loop shares stdin with the guest_ssh calls
     # inside it, and the first ssh swallows every remaining line (only
@@ -565,3 +708,24 @@ def test_install_in_guest_hook_stays_domain_agnostic():
     # ...and the base installer learns NOTHING about any specific pack.
     assert "university" not in text.lower()
     assert "kolibri" not in text.lower()
+
+
+def test_oidc_shim_declares_no_frontend_bundle_hook():
+    # T7 LIVE VERIFY: the shim's WebpackBundleHook for a login button
+    # 500'd Kolibri's whole auth page (the official wheel ships no built
+    # frontend for the bundle id, and the auth render reads the missing
+    # build stats file: WebpackError/FileNotFoundError on *_stats.json).
+    # The SSO entry stays the documented /oidcauthenticate/ link; the
+    # shim must not register any webpack/user-auth hook.
+    plugin = (UNIVERSITY_IMAGE / "arca_oidc_shim" / "kolibri_plugin.py").read_text(encoding="utf-8")
+    # code lines only — the file's history comment may name what was
+    # removed; the assertions are about what the plugin REGISTERS.
+    code = "\n".join(
+        ln for ln in plugin.splitlines() if not ln.lstrip().startswith("#")
+    )
+    assert "WebpackBundleHook" not in code
+    assert "UserAuthSyncHook" not in code
+    assert "openid_login_item" not in code
+    # the logout redirect hook (IdP logout on Kolibri logout) stays
+    assert "LogoutRedirectHook" in plugin
+    assert "EnableOIDCClient" in plugin

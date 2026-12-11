@@ -1,0 +1,96 @@
+# OpenSMTPD for the notify pack — trusted-LAN ingress, store-and-forward.
+#
+# Trusted-LAN posture (design, ingress builder's call): anything on the
+# site LAN may hand us mail without per-host credentials — the same
+# open-LAN posture as the rest of the appliance, and Kolibri's bind
+# shape (LISTEN_ADDRESS=0.0.0.0). Per-pack SMTP credentials are the
+# documented hardening step for deployments that want them.
+#
+# Two listeners, two jobs (ruling IN-R4):
+#   * port 25 is INGRESS: every accepted message is piped to
+#     arca-notify-mda, which enqueues a dispatch-queue row (pending,
+#     channel smtp) — EMR-originated mail is first-class queue traffic,
+#     not an opaque SMTP hop.
+#   * port 587 (localhost submission) is EGRESS: the arca-notify
+#     dispatcher relays queued rows back into this listener, and this
+#     action ("deliver") performs REAL smtp delivery to the recipient
+#     host — OpenSMTPD owns LAN delivery and its spool/retry.
+
+# Port 25 binds every interface (the LAN); 587 is localhost submission
+# only — LAN clients never reach it. The MDA match is scoped to non-local
+# sources below: everything the appliance itself submits (587 dispatcher
+# runs, and any delivery session landing back on port 25) matches
+# `from local` first, so egress can never loop into the queue.
+listen on 0.0.0.0 port 25
+listen on 127.0.0.1 port 587
+
+# The MDA pipe's recipient handling (Task 7 live verify — three pins):
+#   * an mda action delivers LOCALLY: OpenSMTPD validates the
+#     recipient's userpart against the userbase (getpwnam) at RCPT time,
+#     so a plain pipe 550s every EMR recipient that is not a system
+#     account ("Invalid recipient"), and would run the pipe AS that
+#     user;
+#   * a `virtual <table>` expansion accepts ARBITRARY recipients: the
+#     aliases-format table's `@` catch-all maps every userpart to the
+#     compendium service user, smtpd drops privileges to it before
+#     exec'ing the pipe, and the queue's SQLite file stays single-uid;
+#   * the pipe wrapper therefore does NOT drop privileges itself (the
+#     shipped wrapper's `runuser` does not exist on Debian 12 — util-
+#     linux there ships no runuser — and the first live delivery died
+#     with `exec: runuser: not found`).
+table arca_mda_users file:/etc/arca/mda-users.txt
+action "arca_mda" mda "/usr/local/libexec/arca-notify-mda" virtual <arca_mda_users>
+action "deliver" relay
+
+# Match order (first match wins) and why it is not negotiable:
+#   1. DEPLOYER GATE: WAN relay — commented out by default, ABOVE
+#      everything local so an enabled relay catches the dispatcher's
+#      587 submissions BEFORE the loop-breaker can shadow it. Scoped
+#      `from local` on purpose: LAN ingress must never match it, so
+#      enabling the relay can never bypass the queue + WAN gate for
+#      EMR-originated mail (widen to `from any` only if you accept
+#      that).
+#   2. Loop-breaker `from local` → deliver: sessions originating from
+#      the appliance itself (the 587 dispatcher's submissions; delivery
+#      sessions this daemon initiates to ITSELF when a local_domains
+#      entry's MX/A record is the appliance — see the notify.toml
+#      warning; the appliance hosts no mailboxes) must never re-enter
+#      the MDA, so this rule precedes the pipe match.
+#   3. Port-25 LAN ingress (anything not from the appliance itself) →
+#      arca_mda (always queues — the queue is the audit trail; the
+#      relay block above cannot match LAN sessions). Task 7 live
+#      verify: the original `match tag LAN` formulation was NOT
+#      reliable across source classes on the preview VM (a tagged
+#      session from the slirp gateway source was not steered to the
+#      pipe while the appliance's own LAN source was), silently
+#      relaying LAN mail instead of queueing it — the listener
+#      boundary plus the `from local` loop-breaker carries the same
+#      guarantee without the tag.
+#   4. Catch-all → deliver (in practice unreachable: local sessions hit
+#      rule 2/1 first — kept as an explicit safety net).
+
+# --- DEPLOYER GATE: WAN relay -------------------------------------------
+# Uncommenting the relay action below makes this daemon relay mail to
+# arbitrary external addresses — an open-relay risk. Enable only with
+# the matching `wan_relay = true` in /etc/arca/notify.toml so the
+# dispatcher and the MTA agree on the posture, and prefer an
+# authenticated smarthost action over a bare relay. Ordering only
+# matters once the gate is on: with wan_relay off the consumer never
+# submits external rows, and while this block is commented out the
+# loop-breaker (rule 2) catches every local submission including the
+# dispatcher's.
+#action "relay" relay
+#match from local for any action "relay"
+
+# Loop-breaker: sessions from the appliance itself deliver, never
+# re-enter the MDA (self-delivery loop protection — rule 2 above).
+match from local for any action "deliver"
+
+# LAN-originated mail on port 25 (any source that is not the appliance
+# itself), any destination: accept and enqueue (store-and-forward
+# posture — EMR mail is first-class queue traffic).
+match from any for any action "arca_mda"
+
+# Safety-net catch-all: real delivery to the recipient host, with
+# OpenSMTPD's on-disk queue and retry.
+match from any for any action "deliver"

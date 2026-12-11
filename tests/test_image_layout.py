@@ -255,6 +255,30 @@ def test_hub_unit_university_enablement_follows_the_pack_marker():
     )
 
 
+def test_hub_unit_identity_enablement_follows_the_pack_marker():
+    # Same pack-driven enablement as the university marker (identity-notify
+    # wave): the identity installer drops /etc/arca/identity-enabled carrying
+    # ARCA_IDENTITY_ARGS=--people-url http://127.0.0.1:8084, and the hub
+    # unit appends the UNBRACED expansion to ExecStart. Marker absent ->
+    # the expansion is empty -> no Administration card/nav and /admin/ 404s
+    # (the web side handles people_url=None; tests/test_web.py pins it).
+    hub = HUB_UNIT.read_text(encoding="utf-8")
+    hub_exec = unit_exec_start(hub)
+    assert "--people-url" not in hub_exec, (
+        "the base hub unit must not hardcode --people-url; enablement "
+        "follows the marker the identity installer writes"
+    )
+    assert "EnvironmentFile=-/etc/arca/identity-enabled" in hub, (
+        "the hub unit must read the optional identity enablement marker"
+    )
+    assert "${ARCA_IDENTITY_ARGS}" not in hub_exec
+    assert "$ARCA_IDENTITY_ARGS" in hub_exec
+    assert re.search(r"#.*\$ARCA_IDENTITY_ARGS.*word.?split", hub, re.IGNORECASE), (
+        "a comment must document why the expansion is unbraced, so a "
+        "braced 'tidy-up' fails this test"
+    )
+
+
 # --- Update timer (sources-wave3 Task 8) ------------------------------------
 
 

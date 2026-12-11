@@ -1,0 +1,150 @@
+/* arca-people styles — a minimal token-faithful subset of the hub's
+   tokens.css so the admin service looks like the appliance without
+   depending on the hub package. Values mirror
+   src/compendium/web/static/tokens.css; keep them in sync by eye. */
+
+:root {
+  --arca-color-primary: #0b5394;
+  --arca-color-primary-dark: #083a68;
+  --arca-color-primary-contrast: #ffffff;
+  --arca-color-ink: #1a1a1a;
+  --arca-color-paper: #fdfdfd;
+  --arca-color-muted: #555555;
+  --arca-color-border: #cccccc;
+  --arca-color-surface: #f0f2f5;
+  --arca-color-warn-bg: #fff3cd;
+  --arca-color-warn-border: #b58900;
+  --arca-color-warn-ink: #856404;
+  --arca-color-ok-bg: #d4edda;
+  --arca-color-ok-ink: #155724;
+  --arca-font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --arca-text-base: 1rem;
+  --arca-text-lg: 1.25rem;
+  --arca-text-xl: 1.5rem;
+  --arca-space-2: 0.5rem;
+  --arca-space-3: 1rem;
+  --arca-space-4: 1.5rem;
+  --arca-radius-sm: 4px;
+  --arca-radius-md: 8px;
+  --arca-touch: 44px;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: var(--arca-font-family);
+  font-size: var(--arca-text-base);
+  color: var(--arca-color-ink);
+  background: var(--arca-color-paper);
+  line-height: 1.5;
+}
+
+main {
+  max-width: 52rem;
+  margin: 0 auto;
+  padding: var(--arca-space-4) var(--arca-space-3);
+}
+
+.site-chrome {
+  display: flex;
+  align-items: center;
+  gap: var(--arca-space-3);
+  flex-wrap: wrap;
+  padding: var(--arca-space-2) var(--arca-space-3);
+  background: var(--arca-color-primary);
+  color: var(--arca-color-primary-contrast);
+}
+
+.site-chrome a {
+  color: var(--arca-color-primary-contrast);
+  text-decoration: none;
+  min-height: var(--arca-touch);
+  display: inline-flex;
+  align-items: center;
+}
+
+.arca-site-title { font-size: var(--arca-text-lg); font-weight: 700; }
+.site-chrome nav { display: flex; gap: var(--arca-space-3); flex: 1; }
+
+h2 { font-size: var(--arca-text-xl); }
+
+a { color: var(--arca-color-primary); }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--arca-color-paper);
+}
+
+th, td {
+  text-align: left;
+  padding: var(--arca-space-2);
+  border-bottom: 1px solid var(--arca-color-border);
+}
+
+thead th { border-bottom: 2px solid var(--arca-color-primary); }
+
+.person-form { display: grid; gap: var(--arca-space-3); max-width: 28rem; }
+
+.person-form label { display: grid; gap: var(--arca-space-2); font-weight: 600; }
+.person-form small { font-weight: 400; color: var(--arca-color-muted); }
+
+input {
+  min-height: var(--arca-touch);
+  padding: var(--arca-space-2);
+  border: 1px solid var(--arca-color-border);
+  border-radius: var(--arca-radius-sm);
+  font: inherit;
+}
+
+button, .button {
+  display: inline-block;
+  min-height: var(--arca-touch);
+  padding: var(--arca-space-2) var(--arca-space-3);
+  border: none;
+  border-radius: var(--arca-radius-sm);
+  background: var(--arca-color-primary);
+  color: var(--arca-color-primary-contrast);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+button:hover, .button:hover { background: var(--arca-color-primary-dark); }
+
+a.cancel { display: inline-block; min-height: var(--arca-touch); line-height: var(--arca-touch); }
+
+.notice {
+  padding: var(--arca-space-2) var(--arca-space-3);
+  background: var(--arca-color-ok-bg);
+  color: var(--arca-color-ok-ink);
+  border-radius: var(--arca-radius-md);
+}
+
+.error {
+  padding: var(--arca-space-2) var(--arca-space-3);
+  background: var(--arca-color-warn-bg);
+  color: var(--arca-color-warn-ink);
+  border: 1px solid var(--arca-color-warn-border);
+  border-radius: var(--arca-radius-md);
+}
+
+.groups ul { list-style: none; padding: 0; display: grid; gap: var(--arca-space-2); }
+.groups li { display: flex; align-items: center; gap: var(--arca-space-2); }
+.groups .group-name { min-width: 10rem; font-weight: 600; }
+
+form.inline { display: inline; }
+
+.badge {
+  padding: 0 var(--arca-space-2);
+  border-radius: var(--arca-radius-sm);
+  background: var(--arca-color-surface);
+  color: var(--arca-color-muted);
+  font-size: 0.875rem;
+}
+
+.qr { max-width: 16rem; margin: var(--arca-space-3) 0; }
+.qr svg { width: 100%; height: auto; }
+
+.reset-link { word-break: break-all; }

@@ -1,0 +1,19 @@
+[Unit]
+Description=arca-notify dispatcher: claims due dispatch-queue rows and hands them to the channel consumers (smtp now; gsm-sms/meshtastic inert)
+After=network.target
+
+[Service]
+Type=simple
+User=compendium
+Group=compendium
+# The consumer loop: claims due rows, relays smtp rows back into this
+# appliance's OpenSMTPD on localhost:587, rejects external recipient
+# domains while the WAN gate is off, requeues inert-transport rows with
+# backoff. Startup sweep in the queue reconciles rows left inflight by
+# a crash (claimed, never acked) so nothing is lost across restarts.
+ExecStart=/opt/compendium/venv/bin/python -m compendium.notify --dispatch
+Restart=on-failure
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1348,6 +1348,89 @@ the ES media budget cut left some referenced files unstaged; affected
 lessons simply render without that file. Bundle: 33.5 GiB total against
 the 64 GB budget (Khan ES media 4.7 GiB of its 8 GiB cap).
 
+**OIDC federation with kanidm (identity pack, Task 6 spike: PASS —
+wired).** When `appliance.yaml` declares `site_domain` (identity pack
+enabled) AND the OIDC wheel payload (`data/university/oidc/`, pinned in
+`manifest.yaml` under `university-kolibri-oidc*`) is staged,
+`install-university.sh` wires Kolibri to use kanidm as its login
+provider, fully offline:
+
+- The official **`kolibri-oidc-client-plugin` 0.3.2** (+ its pinned
+  `mozilla-django-oidc` 1.2.4 / `josepy` 2.3.0 wheels) is sha256-verified
+  in the guest and zipfile-extracted to
+  `/opt/compendium/university/kolibri-plugins`; `kolibri.service` puts
+  that dir on `PYTHONPATH` with `PEX_INHERIT_PATH=prefer` (the pinned
+  pex ships no pip, and a pex hides plain PYTHONPATH dirs without the
+  override).
+- `/var/lib/kolibri/options.ini` is rendered from `site_domain` with
+  kanidm's exact endpoints (they are NOT the plugin's assumed
+  `PROVIDER_URL`-relative paths).
+- The **`kolibri` OAuth2 client** is created and configured in kanidm at
+  install (idempotent): exact callback redirect
+  `http://<site_domain>:8082/oidccallback/` (strict redirect URIs are
+  the kanidm 1.12.2 default), scope map `idm_all_persons → openid
+  profile email`, PKCE disabled (mozilla-django-oidc 1.2.4 cannot do
+  PKCE), legacy RS256 crypto (the plugin hardcodes RS256; kanidm defaults
+  to ES256), consent prompt off, short usernames. The client secret
+  lands in `/etc/arca/kolibri-oidc-env` (0640 root:kolibri), read by
+  the service as an optional `EnvironmentFile`.
+- **The ARCA claim shim** (`image/university/arca_oidc_shim`) subclasses
+  the plugin's authentication backend to also accept kanidm's
+  `preferred_username` claim — the official backend reads only
+  `nickname`/`username` and user creation fails with "The given username
+  must be set" without it. The shim uses the subclass hook
+  mozilla-django-oidc provides for exactly this; the official plugin
+  module is otherwise unmodified.
+
+**Validated spike evidence (2026-12-07/10, x86 VM):** (a) a kanidm
+person logging in at `http://<site_domain>:8082/oidcauthenticate/` for
+the first time is auto-created in Kolibri (clean-room: user deleted,
+full curl-driven flow, user reappeared); (b) progress continuity — a
+person whose Kolibri account already exists locally logs in via OIDC
+into the SAME row (id-preserving, no duplicate), repeat OIDC logins
+never duplicate, and a recorded content session log survives re-login;
+(c) fully offline by construction — every flow endpoint is
+appliance-local (kolibri on the guest, kanidm resolved via the guest's
+`/etc/hosts`); local username/password login is unaffected
+(`AUTHENTICATION_BACKENDS` appends; `FacilityUserBackend` stays first).
+**Operator URLs:** SSO entry is
+`http://<appliance>:8082/oidcauthenticate/` — the plugin's PyPI wheel
+ships no built frontend bundle, so Kolibri's login page shows no SSO
+button; bookmark/link the URL (e.g. from the hub or the clinic runbook).
+
+**Browse Kolibri under the site domain.** The kanidm OAuth2 client's
+registered origin and callback are `http://<site_domain>:8082` — so
+clients must open Kolibri AS `http://<site_domain>:8082/…` (deployer DNS
+resolving the site domain to the appliance). Reaching Kolibri by bare IP
+or any other name logs in fine locally, but the OIDC round trip then
+dies at kanidm with `invalid_origin`/redirect-mismatch (strict redirect
+URIs are the kanidm 1.12.2 default). Put the site-domain URL in the
+hub's University card target and the clinic runbook.
+
+**TLS verification caveat.** The plugin sets `OIDC_VERIFY_SSL = False`
+(its own default): Kolibri's server-side userinfo/JWKS fetches skip
+certificate verification. On the appliance this is loopback/LAN traffic
+to kanidm's per-site CA, so the exposure is limited — but it is a
+hardcoded plugin default, not an ARCA choice, and is recorded as a
+threat-model follow-up (see the identity+notify ledger); revisit if the
+plugin gains a config knob or the shim needs to pin the site CA itself.
+
+**Two live-only pitfalls, both pinned in the installers:** (1) any
+kolibri CLI invocation that loads plugins WITHOUT the plugin env
+(`PEX_INHERIT_PATH=prefer PYTHONPATH=.../kolibri-plugins`) silently
+PURGES the enabled shim from `plugins.json` (pex hides the dir; the
+registry clears unimportable plugins, output discarded) — the import
+script's per-boot `channels_present` was exactly such a caller and
+killed federation on every restart until the env was added there. When
+driving `kolibri manage ...` by hand on an OIDC-wired appliance, export
+those two vars first. (2) The kanidm CLI exits 0 even when a call fails
+(404/403 on stderr) and its password prompt requires a TTY — pack
+installers drive it through `kanidm-login-pty.py` and assert on output.
+
+Without `site_domain` (or without the staged wheels) the installer
+logs the skip and the pack runs as the plain local-account Kolibri —
+content-only appliances are unchanged.
+
 
 ## 17. Content tranche 1 (2026-12-07): FEMA, WHO iris, CDC, OCW immunology
 
@@ -1414,3 +1497,124 @@ IS0100c instructor/student materials), the ES IS-200.c index renders in
 Spanish, the WHO Managing Epidemics ZIM opens with its 15.7 MiB PDF
 fetching 200, and the CDC ES emergency-response guide renders under its
 Spanish title.
+
+## 18. Identity + notify packs (kanidm, arca-people, arca-notify): operations
+
+The identity pack makes kanidm 1.12.2 the appliance's IdP (OIDC + LDAPS,
+TLS pinned to a **per-site CA**), with the `arca-people` admin service
+on `:8084` in front of it; the notify pack adds the `arca-notify`
+`send()` API on `:8085` with a durable SQLite dispatch queue and
+OpenSMTPD as the single MTA (port 25 LAN ingress, 587 localhost
+submission). Live-verified end to end on the preview VM
+2026-12-11 (Task 7). The x86 VM forwards: kanidm https `127.0.0.1:8443`
+(`curl --resolve <site-domain>:8443:127.0.0.1 --cacert <ca.pem>`),
+ldaps `127.0.0.1:3636`, arca-people `127.0.0.1:8084`, arca-notify
+`127.0.0.1:8085`, guest SMTP `127.0.0.1:8025`.
+
+**Enabling identity — read first.** `appliance.yaml` needs a
+`site_domain` the deploying organization **owns or controls** (a
+subdomain per site). The validator refuses domains nobody controls, in
+plain language, at install. A `.local` fallback is accepted only with
+`passkeys: false` and is PASSKEY-LIMITED (Chromium's RP-ID check —
+password + TOTP only; ruling IN-R1). Enabling identity or notify also
+prints a non-blocking warning: the packs **declare** `encryption-at-rest`
+and `backup` guarantees the platform does not enforce yet (the
+data-guarantees wave is the tracked follow-up). Browse Kolibri and the
+people page **under the site domain**, not a bare IP — kanidm binds
+strict OAuth2 redirect URIs to `http://<site-domain>:8082/…` and
+`http://<site-domain>:8084/…`.
+
+**CA trust ceremony (every client, once).** Kanidm's certificate
+chains to a per-site CA the installer creates; it is in no system trust
+store. The ops payload is `/etc/arca/kanidm/ca.pem` +
+`ca.fingerprint` (colon-hex SHA-256). Verify before trusting: compare
+the fingerprint out of band (it also displays as a QR at install), then
+either trust the CA per-client or pass `--cacert ca.pem` (curl) /
+configure the app. arca-people and the identity installer pin this CA
+for every kanidm call.
+
+**Kanidm.** Web UI + OIDC at `https://<site-domain>:8443`, LDAPS
+`:3636`. Kanidm is the **only** credential store — ARCA services never
+see passwords. The installer recovers the built-in `idm_admin`
+(root-only `/etc/arca/kanidm-admin`, 0600) and creates the
+`svc_arca_people` service account (`/etc/arca/kanidm-service-account`,
+0600), granted `idm_people_admins` + `idm_group_admins` (a bare service
+account sees nothing over the v1 API). A weekly offline
+`kanidmd database backup` timer writes `/var/backups/kanidm/`
+(rotation is the tracked TODO). Observed floor: ~141 MB RSS under
+repeated OIDC load — well inside the provisional 1 GB floor.
+
+**arca-people (people administration).** Unauthenticated visitors are
+302'd to kanidm and never see admin HTML. Sign in as the first admin
+person **`arca_admin`** (the installer creates it; root-only
+`/etc/arca/people-admin` holds the generated credential — 0600, never
+logged). `arca_admin` is a member of the **`admins`** group, which
+gates every admin route (membership records are SPNs server-side; the
+service matches bare names). From the people page: create/edit persons
+(display name, email, phone), toggle group membership (groups must
+exist — create them with `kanidm group create <name>`), and mint a
+**credential-reset link/QR** per person — the person enrols their own
+password/TOTP/passkey at the kanidm reset page; credentials never
+travel through arca-people. Saving an email/phone also records the
+person's **notification channels** in notify's channel table (channel
+capture), so `send()` can address people by name. An expired account
+(`kanidm person validity expire-at`) fails closed: the person can sign
+in at kanidm but arca-people refuses them.
+
+**Notify semantics.** `POST /send {to, message, urgency}` on `:8085`:
+`to` may be a **person name** (resolved through the channel table;
+unknown person → 422 naming them) or a **free-form address** (always
+accepted; channel inferred). Rows land in the SQLite queue
+(`/var/lib/arca-notify/queue.db`) and the dispatcher relays smtp rows
+through localhost:587 into OpenSMTPD, which owns real delivery and its
+spool. **WAN relay is off by default**: a recipient domain not in
+`/etc/arca/notify.toml`'s `local_domains` becomes a `rejected` queue
+row + log line, never a relay attempt; enabling outbound mail is a
+two-place deployer gate (the commented relay block in `/etc/smtpd.conf`
++ `wan_relay = true`, and prefer an authenticated smarthost).
+`local_domains` lists ONLY domains served by other LAN hosts — the
+appliance hosts no mailboxes, and a listed domain whose DNS resolves
+back to the appliance self-delivers into its own port 25 and spins
+(remove the site domain from the list if it points at the appliance).
+Note for LAN mail: **OpenSMTPD resolves via DNS only** — `/etc/hosts`
+entries do not count; LAN mail domains need real DNS (or an internal
+resolver). LAN-originated mail arriving on port 25 (EMR systems,
+monitors) is piped to `arca-notify-mda`, which enqueues it
+(store-and-forward: EMR mail is first-class queue traffic); malformed
+mail becomes a `rejected` row and the pipe always exits 0, so one bad
+message never stalls ingress. The dispatcher's envelope sender is null
+(`MAIL FROM:<>`) so failed deliveries cannot bounce into a loop. The
+inert gsm-sms/meshtastic channels requeue with backoff (routing policy
+surface until the hardware lands).
+
+**Bundle export/import (sneakernet federation).** Site keys:
+`python -m compendium.identity keygen --dir <site>`. Destination creates
+an invite (`invite create --dir <site> --site <name> --out invite.json`)
+and communicates its **fingerprint** out of band (QR-displayable); the
+source verifies it (`invite verify --invite … --fingerprint …
+--store …` — a never-verified or mismatched fingerprint refuses
+export). Export from a live directory: dump the persons fixture with
+the kanidm service account, then `export --persons … --signing-key …
+--invite … --fingerprint … --store … --out bundle.json` (data-only:
+name/displayname/mail + groups; credentials never travel; any other
+attribute refuses the export loudly). The destination diffs before
+applying (`diff --bundle … --state-from … --decrypt-key …
+--signer-key …` — per-person create/update with per-attribute LWW and
+additive group merge, printed for admin confirmation) and imports with
+`import --yes` or an interactive prompt; tampered ciphertext or an
+untrusted signer fails closed in plain language. Imported people
+re-enrol their credentials at the destination (reset-link ceremony).
+
+**Kolibri OIDC (university pack).** Learners sign in at
+`http://<site-domain>:8082/oidcauthenticate/` (kanidm → auto-created
+Kolibri account; repeat logins never duplicate; progress survives
+across login methods). No SSO button renders — the official plugin
+wheel ships no built frontend for it (a login-button hook 500'd the
+auth page and was removed; the URL is the operator link). Local
+username/password login is unaffected and remains the fallback.
+
+**Smoke.** `HUB_PORT=8081 image/smoke-test.sh 127.0.0.1` covers the
+new surfaces when the identity pack is enabled: the hub Administration
+card + `/admin/` redirect, the kanidm JWKS endpoint, the arca-people
+unauthenticated-302 (never admin HTML), the notify `/healthz`, and the
+Kolibri SSO entry redirect. All green on the preview VM 2026-12-11.

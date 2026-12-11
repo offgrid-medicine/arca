@@ -745,6 +745,132 @@ sources:
       release artifact (105.4 MB) is fetched once through the fetch
       cache; sha256 pinned 2026-12-07 at first live fetch (Task 6).
 
+  # --- University pack, Task 6: pinned Kolibri OIDC plugin stack (payload: tool) ---
+  # payload: tool — appliance INPUTS, not content: the official
+  # kolibri-oidc-client-plugin wheel plus its one missing runtime
+  # dependency chain (mozilla-django-oidc pins josepy; Django, requests,
+  # cryptography and six are already vendored inside the Kolibri wheel).
+  # The guest extracts the three pinned wheels into Kolibri's plugin dir
+  # (no pip in the appliance; std-lib zipfile extraction, verified
+  # against these digests in-guest first). Fetched live through the PyPI
+  # JSON API 2026-12-07; digests match the PyPI file metadata.
+  - name: university-kolibri-oidc
+    content_type: reference
+    title: kolibri-oidc-client-plugin 0.3.2 + mozilla-django-oidc 1.2.4 + josepy 2.3.0 (pinned wheels)
+    payload: tool
+    license: mit
+    urls:
+      - "https://files.pythonhosted.org/packages/46/df/67812ed8716c82eac90ad0b443d1e2481f78ecf0de34de5a7112d147f13c/kolibri_oidc_client_plugin-0.3.2-py2.py3-none-any.whl"
+    languages: [en]
+    tiers: [1, 2]
+    fetch_method: http
+    expected_sha256: null
+    sha256:
+      kolibri_oidc_client_plugin-0.3.2-py2.py3-none-any.whl: 7c89953ca80a32e93063ed1879cb9b07e8b0d727dc893b36e6c801096dd56f46
+    redistributable: true
+    update_policy: pinned
+    license_note: >-
+      kolibri-oidc-client-plugin is free/open-source software under the
+      MIT license (github.com/learningequality/kolibri-oidc-client-plugin,
+      LICENSE file in the wheel, verified 2026-12-07); MIT permits
+      redistribution. PyPI 0.3.2 (2023-10-23) is the latest release and
+      requires kolibri>=0.15; the upstream repo is archived (development
+      moved into the Kolibri monorepo).
+  - name: university-kolibri-oidc-mozilla
+    content_type: reference
+    title: mozilla-django-oidc 1.2.4 (pinned wheel, kolibri-oidc-client-plugin dependency)
+    payload: tool
+    license: mpl-2.0
+    urls:
+      - "https://files.pythonhosted.org/packages/a4/72/1ac46f3b34266031829ea910c8d3e6a2f5b5dc0a522546ec4a09193df7da/mozilla_django_oidc-1.2.4-py2.py3-none-any.whl"
+    languages: [en]
+    tiers: [1, 2]
+    fetch_method: http
+    expected_sha256: null
+    sha256:
+      mozilla_django_oidc-1.2.4-py2.py3-none-any.whl: a5130790bc71096b864d67486bbdabbbd4efc9bf1a755fb50d1f51891c11f423
+    redistributable: true
+    update_policy: pinned
+    license_note: >-
+      mozilla-django-oidc is free/open-source software under the Mozilla
+      Public License 2.0 (wheel METADATA "License: MPL 2.0", upstream
+      github.com/mozilla/mozilla-django-oidc, verified 2026-12-07);
+      MPL-2.0 permits redistribution of unmodified copies. Version is
+      pinned by the plugin (==1.2.4).
+  - name: university-kolibri-oidc-josepy
+    content_type: reference
+    title: josepy 2.3.0 (pinned wheel, mozilla-django-oidc dependency)
+    payload: tool
+    license: apache-2.0
+    urls:
+      - "https://files.pythonhosted.org/packages/48/4f/afae542e4095e7fe4571a909f49f88d48fd2e8c069e1eba9d6446489ec57/josepy-2.3.0-py3-none-any.whl"
+    languages: [en]
+    tiers: [1, 2]
+    fetch_method: http
+    expected_sha256: null
+    sha256:
+      josepy-2.3.0-py3-none-any.whl: 63a17ed5df81b360518d49c3b99f1e86897b318a41ae13333a145e400b5f0e57
+    redistributable: true
+    update_policy: pinned
+    license_note: >-
+      josepy is free/open-source software under the Apache License 2.0
+      (wheel METADATA "License-Expression: Apache-2.0", upstream
+      github.com/certbot/josepy, verified 2026-12-07); Apache-2.0
+      permits redistribution of unmodified copies.
+
+  # --- Identity pack, Task 3: pinned Kanidm server + CLI debs (payload: tool) ---
+  # payload: tool — an appliance INPUT, not content: the pinned Kanidm
+  # 1.12.2 server daemon + client CLI debs the identity pack's kanidm unit
+  # runs. Spike outcome (2026-12-07, Task 3): the Kanidm community PPA
+  # (kanidm.github.io/kanidm_ppa, pointed to by the kanidm.github.io
+  # packaging docs) serves v1.12.2 bookworm debs on BOTH amd64 and arm64 —
+  # the appliance is Debian 12, so these are native packages (the openSUSE
+  # OBS alternative ships rpms; the official container was rejected — the
+  # appliance has no container runtime and no servable-binary gap exists).
+  # GitHub releases ship zero binaries (recon 2026-12-07). Staged filenames
+  # carry the arch + a cli marker because the PPA names both the server and
+  # the client deb from the same `kanidm` pool prefix. Both debs are pushed
+  # by provision's generic pack hook; the guest re-verifies the pinned
+  # sha256 before dpkg installs them (KANIDMD/KANIDM_CLI_DEB_SHA256_* in
+  # image/identity/install-identity.sh) and installs the pair matching the
+  # guest architecture.
+  - name: identity-kanidm
+    content_type: reference
+    title: Kanidm Identity Server 1.12.2 (pinned debs, community PPA)
+    payload: tool
+    license: mpl-2.0
+    urls:
+      - "https://kanidm.github.io/kanidm_ppa/pool/bookworm/stable/k/kanidmd/kanidmd_1.12.2-202611260101+dc87d9a_amd64.deb#kanidmd_1.12.2_amd64.deb"
+      - "https://kanidm.github.io/kanidm_ppa/pool/bookworm/stable/k/kanidm/kanidm_1.12.2-202611260101+dc87d9a_amd64.deb#kanidm-cli_1.12.2_amd64.deb"
+      - "https://kanidm.github.io/kanidm_ppa/pool/bookworm/stable/k/kanidmd/kanidmd_1.12.2-202611260101+dc87d9a_arm64.deb#kanidmd_1.12.2_arm64.deb"
+      - "https://kanidm.github.io/kanidm_ppa/pool/bookworm/stable/k/kanidm/kanidm_1.12.2-202611260101+dc87d9a_arm64.deb#kanidm-cli_1.12.2_arm64.deb"
+    languages: [en]
+    tiers: [1, 2]
+    fetch_method: http
+    expected_sha256: null
+    # Runtime integrity pin (Task 3 spike, live fetch 2026-12-07): sha256
+    # recomputed on the fetched bytes; each matches the PPA's Packages
+    # metadata for its arch. The guest re-verifies against the same
+    # digests before anything installs from them.
+    sha256:
+      kanidmd_1.12.2_amd64.deb: 8aa0c46a405a0fd7f5999c340060784b211d97f09ebbdf069d426fa09ad26eef
+      kanidm-cli_1.12.2_amd64.deb: f718dcc5c7b007986eefacbf266ea6eb28db06d41d98fbf87ce1c551109e3768
+      kanidmd_1.12.2_arm64.deb: f63052ae2bd0f56d6435af650fee889b8b9a3cd14b4e1ae7391f4ff1a08c4dbe
+      kanidm-cli_1.12.2_arm64.deb: fffb694d41cafc461fb79cc8a5b538ba6eeb3ba886d4a1e66bccd68afc93c30c
+    redistributable: true
+    update_policy: pinned
+    license_note: >-
+      Kanidm is free/open-source software under the Mozilla Public License
+      2.0 (deb copyright file "License: MPL-2.0", upstream
+      github.com/kanidm/kanidm, verified 2026-12-07 from the pinned
+      1.12.2 debs); MPL-2.0 permits redistribution of unmodified copies.
+      The pinned v1.12.2 bookworm debs (kanidmd server + kanidm client,
+      ~13.9 + ~7.1 MB amd64, ~12.1 + ~5.5 MB arm64) come from the Kanidm
+      community PPA (kanidm.github.io/kanidm_ppa — community-supported per
+      the Kanidm packaging docs, not the core project) and were fetched +
+      sha256-verified live 2026-12-07; every digest matches the PPA's
+      signed Packages metadata on both architectures.
+
   # --- Wave 2, Task 2: Kiwix catalog wave (ready-made ZIM downloads) ---
   # Every entry here is a ready-made ZIM from download.kiwix.org (the
   # canonical host; it 301-redirects to a load balancer, then to a mirror —

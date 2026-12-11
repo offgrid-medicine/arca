@@ -275,6 +275,89 @@ else
         echo "FAIL  kolibri login page via :${KOLIBRI_PORT}  (${KOLIBRI_BASE}/)" >&2
         failures=$((failures + 1))
     fi
+
+    # Kolibri OIDC federation (identity wave): the SSO entry point must
+    # redirect to Kanidm. A 404 means the university pack runs without the
+    # OIDC wiring (no identity pack / no site_domain — a supported shape):
+    # skip with a note; reachable-but-wrong still FAILs.
+    oidc_code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "${KOLIBRI_BASE}/oidcauthenticate/")"
+    if [[ "${oidc_code}" == "302" ]]; then
+        echo "ok    kolibri SSO entry redirects to kanidm (/oidcauthenticate/ 302)"
+    elif [[ "${oidc_code}" == "404" ]]; then
+        echo "skip  kolibri OIDC not wired on this appliance (/oidcauthenticate/ -> 404)"
+    else
+        echo "FAIL  kolibri /oidcauthenticate/ must redirect to kanidm (302) — got ${oidc_code}  (${KOLIBRI_BASE}/oidcauthenticate/)" >&2
+        failures=$((failures + 1))
+    fi
+fi
+
+# --- Identity + notify packs: kanidm / people / notify checks (Task 7) -----
+# Guarded like the university block: the hub renders an Administration
+# card (an /admin/ link) only when the identity pack is enabled; a bundle
+# without it skips these checks with a note, never fails. Port overrides
+# mirror the x86 VM's localhost forwards (KANIDM_PORT=8443 is also the
+# on-appliance layout; PEOPLE_PORT=8084 / NOTIFY_PORT=8085 are the pack
+# ports everywhere).
+KANIDM_PORT="${KANIDM_PORT:-8443}"
+PEOPLE_PORT="${PEOPLE_PORT:-8084}"
+NOTIFY_PORT="${NOTIFY_PORT:-8085}"
+
+if [[ "${hub_home}" != *'href="/admin/"'* ]]; then
+    echo "skip  identity/notify checks — hub renders no Administration card (bundle without the identity pack)"
+else
+    echo "ok    administration card on the hub home page (/admin/ link)"
+
+    # /admin/ is a 302 to arca-people on the request host's :8084, the
+    # same redirect shape as /learn/.
+    admin_code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "${HUB_BASE}/admin/")"
+    if [[ "${admin_code}" == "302" ]]; then
+        echo "ok    /admin/ redirects to arca-people (302)"
+    else
+        echo "FAIL  /admin/ redirects to arca-people (302) — got ${admin_code}  (${HUB_BASE}/admin/)" >&2
+        failures=$((failures + 1))
+    fi
+
+    # Kanidm active: the arca-people client's OIDC public keys must
+    # answer. The cert is the per-site CA's leaf (deployer trust ceremony
+    # — the runbook), so this check pins the JSON body, not the PKI: -k
+    # plus a "kty" requirement. Unreachable skips with a note (a smoke
+    # host off the appliance network), reachable-but-broken FAILs.
+    if ! curl -sk -o /dev/null --max-time 10 "https://${HOST}:${KANIDM_PORT}/" 2>/dev/null; then
+        echo "skip  kanidm checks — :${KANIDM_PORT} unreachable (smoke host cannot reach the IdP)"
+    elif jwks="$(curl -fsSk --max-time 20 "https://${HOST}:${KANIDM_PORT}/oauth2/openid/arca-people/public_key.jwk")" &&
+        grep -q '"kty"' <<<"${jwks}"; then
+        echo "ok    kanidm answers on :${KANIDM_PORT} (arca-people OIDC public keys)"
+    else
+        echo "FAIL  kanidm arca-people OIDC public keys via :${KANIDM_PORT}  (https://${HOST}:${KANIDM_PORT}/oauth2/openid/arca-people/public_key.jwk)" >&2
+        failures=$((failures + 1))
+    fi
+
+    # arca-people OIDC front door: an unauthenticated GET must 302 to
+    # Kanidm's authorize endpoint — /ui/oauth2 with this client's id
+    # (kanidm 1.12.2 layout, Task 7 live verify) — and must NEVER render
+    # admin HTML (Review Focus 3).
+    people_url="http://${HOST}:${PEOPLE_PORT}/"
+    people_code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "${people_url}")"
+    people_location="$(curl -s -o /dev/null -w '%{redirect_url}' --max-time 20 "${people_url}")"
+    if [[ "${people_code}" == "302" &&
+        "${people_location}" == *"/ui/oauth2"* &&
+        "${people_location}" == *"client_id=arca-people"* ]]; then
+        echo "ok    arca-people unauthenticated GET 302s to kanidm authorize (never admin HTML)"
+    else
+        echo "FAIL  arca-people unauthenticated GET must 302 to kanidm authorize — got ${people_code} -> ${people_location}  (${people_url})" >&2
+        failures=$((failures + 1))
+    fi
+
+    # arca-notify health: the /send API answers and knows whether the
+    # identity pack is present. (No /send POST here: a smoke run must not
+    # enqueue real mail.)
+    if notify_health="$(curl -fsS --max-time 20 "http://${HOST}:${NOTIFY_PORT}/healthz" 2>/dev/null)" &&
+        grep -q '"status": *"ok"' <<<"${notify_health}"; then
+        echo "ok    arca-notify /healthz on :${NOTIFY_PORT} (${notify_health})"
+    else
+        echo "FAIL  arca-notify /healthz on :${NOTIFY_PORT}  (http://${HOST}:${NOTIFY_PORT}/healthz)" >&2
+        failures=$((failures + 1))
+    fi
 fi
 
 if ((failures > 0)); then

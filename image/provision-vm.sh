@@ -81,7 +81,7 @@ die() {
 
 preflight() {
     local missing=0 tool
-    for tool in ssh scp curl sha256sum; do
+    for tool in ssh scp curl sha256sum uv; do
         if ! command -v "${tool}" >/dev/null 2>&1; then
             echo "preflight: missing required tool: ${tool}" >&2
             missing=1
@@ -170,8 +170,14 @@ remote_size() {
 
 # Directory analogue of remote_size for size-gating pack media trees
 # (empty output when the directory does not exist).
-remote_size_dir() {
-    guest_ssh "du -sb '$1' 2>/dev/null | cut -f1"
+remote_file_sizes() {
+    # The regular files' sizes, one per line (summed on the host — no
+    # remote awk quoting to get wrong). NOT `du`: directory apparent
+    # sizes depend on creation history (deleting entries does not shrink
+    # a dir's size on ext4), so du totals drift between the host tree and
+    # its pushed copy and the size-gate misfires (T6 live finding: every
+    # re-provision re-pushed 9 GiB of media).
+    guest_ssh "find '$1' -type f -printf '%s\\n' 2>/dev/null"
 }
 
 # A payload file counts as present if it is still staged OR a previous run
@@ -191,6 +197,29 @@ copy_if_changed() {
     scp "${SCP_OPTS[@]}" "${src}" "${SSH_TARGET}:${GUEST_STAGE}/${base}"
 }
 
+# Appliance-level site config (identity pack, Task 3): when appliance.yaml
+# declares a site_domain, stage it for the guest's pack installers as
+# site.env (compendium.packs site-env renders validated KEY=VALUE lines;
+# validated domains are [a-z0-9.-], safe to source). No site_domain -> no
+# site.env -> the identity installer skips (ruling IN-R2: packs land dark
+# until appliance.yaml enables them); a present-but-empty domain in a
+# site.env is a misconfiguration the installer refuses loudly.
+push_site_config() {
+    local site_env
+    site_env="$(cd "${REPO_ROOT}" && uv run python -m compendium.packs site-env \
+        appliance.yaml packs/)" || die "compendium.packs site-env failed"
+    if [[ -n "${site_env}" ]]; then
+        log "  > site.env ($(printf '%s\n' "${site_env}" | head -n 1))"
+        local tmp
+        tmp="$(mktemp)"
+        printf '%s\n' "${site_env}" > "${tmp}"
+        scp "${SCP_OPTS[@]}" "${tmp}" "${SSH_TARGET}:${GUEST_STAGE}/site.env"
+        rm -f "${tmp}"
+    else
+        guest_ssh "rm -f '${GUEST_STAGE}/site.env'"
+    fi
+}
+
 # Generic content-pack hook (university pack, Task 4): a pack ships when
 # the pipeline emitted data/<pack>/ AND the repo carries the pack's
 # guest-side installer image/<pack>/install-<pack>.sh. Everything
@@ -198,24 +227,40 @@ copy_if_changed() {
 # pack's own files (image/<pack>/, data/<pack>/); this function only moves
 # bytes and knows nothing about any particular pack.
 push_pack_payloads() {
+    # Iterate the IMAGE-side installers: a pack ships when the repo carries
+    # image/<pack>/install-<pack>.sh — content packs (a university payload
+    # from the pipeline) AND system packs alike (notify has no data/<pack>/
+    # at all; keying off data/ dirs silently skipped it, T6 live finding).
+    # The pipeline payload (data/<pack>/) is pushed when present.
     local payload_dir pack hook rel name size
-    for payload_dir in "${CONTENT_DIR}"/*/; do
-        pack="$(basename "${payload_dir}")"
-        hook="${SCRIPT_DIR}/${pack}/install-${pack}.sh"
-        [[ -f "${hook}" ]] || continue
+    for hook in "${SCRIPT_DIR}"/*/install-*.sh; do
+        [[ -e "${hook}" ]] || continue
+        pack="$(basename "$(dirname "${hook}")")"
+        # image/vm/install-in-guest.sh is the BASE guest installer, not a
+        # pack — and data/vm/ holds the VM disk image (T6 live finding:
+        # treating it as a pack started pushing a 60G qcow2 into the
+        # guest, filling the rootfs).
+        [[ "${pack}" == "vm" ]] && continue
+        payload_dir="${CONTENT_DIR}/${pack}/"
         log "staging pack payload '${pack}' in guest"
+        # The pack's image-side files (guest installer, units, scripts,
+        # and subdirs — e.g. the university pack's arca_oidc_shim
+        # package) are small: always refresh so edits take effect. The
+        # staged copy is rebuilt from scratch each provision: a plain
+        # non-recursive glob aborts on subdirectories (review finding),
+        # and stale files from a shrunk pack must not linger either.
+        guest_ssh "rm -rf '${GUEST_STAGE}/${pack}'"
+        scp -r "${SCP_OPTS[@]}" "${SCRIPT_DIR}/${pack}" \
+            "${SSH_TARGET}:${GUEST_STAGE}/"
         guest_ssh "mkdir -p '${GUEST_STAGE}/${pack}/payload' '${GUEST_STAGE}/${pack}/media'"
-        # The pack's image-side files (guest installer, units, scripts)
-        # are small: always refresh so edits take effect. Convention: the
-        # pack's image dir is flat.
-        scp "${SCP_OPTS[@]}" "${SCRIPT_DIR}/${pack}/"* \
-            "${SSH_TARGET}:${GUEST_STAGE}/${pack}/"
-        # The pipeline payload (filtered channel dbs, manifests, the
-        # pinned runtime) is a few hundred MB over localhost: always
-        # refresh, like formulary.db, so a rebuilt payload never goes
-        # stale in the guest.
-        tar -C "${payload_dir}" -cf - . |
-            guest_ssh "tar -C '${GUEST_STAGE}/${pack}/payload' -xf -"
+        if [[ -d "${payload_dir}" ]]; then
+            # The pipeline payload (filtered channel dbs, manifests, the
+            # pinned runtime) is a few hundred MB over localhost: always
+            # refresh, like formulary.db, so a rebuilt payload never goes
+            # stale in the guest.
+            tar -C "${payload_dir}" -cf - . |
+                guest_ssh "tar -C '${GUEST_STAGE}/${pack}/payload' -xf -"
+        fi
         # Media trees are GiB: size-gated like the ZIMs — a tree the guest
         # already holds (same byte count, staged or installed) is skipped.
         if [[ -f "${payload_dir}/media-sources.txt" ]]; then
@@ -234,9 +279,9 @@ push_pack_payloads() {
                     log "  ! ${rel}/ listed in media-sources.txt but missing on the host — skipped"
                     continue
                 fi
-                size="$(du -sb "${CONTENT_DIR}/${rel}" | cut -f1)"
-                if [[ "$(remote_size_dir "/opt/compendium/${pack}/media/${name}")" == "${size}" ]] ||
-                    [[ "$(remote_size_dir "${GUEST_STAGE}/${pack}/media/${name}")" == "${size}" ]]; then
+                size="$(find "${CONTENT_DIR}/${rel}" -type f -printf '%s\n' | awk '{s+=$1} END{print s}')"
+                if [[ "$(remote_file_sizes "/opt/compendium/${pack}/media/${name}" | awk '{s+=$1} END{print s}')" == "${size}" ]] ||
+                    [[ "$(remote_file_sizes "${GUEST_STAGE}/${pack}/media/${name}" | awk '{s+=$1} END{print s}')" == "${size}" ]]; then
                     log "  = media/${name} (already in guest, ${size} bytes)"
                     continue
                 fi
@@ -302,8 +347,10 @@ copy_payload() {
         rm -f "${expected_list}"
         # Content packs (university pack, Task 4): push each pack payload
         # the pipeline emitted; the guest installer's generic hook runs
-        # the pack's own installer.
+        # the pack's own installer. Site config (identity pack, Task 3)
+        # rides along when appliance.yaml declares a site_domain.
         push_pack_payloads
+        push_site_config
     fi
     # Small files: always refresh so edits to units/installer and the
     # updater's license-gated inputs (manifest + licenses map) take effect.

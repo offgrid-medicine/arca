@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>{{ t('reset_credential') }}: {{ person_name }}</h2>
+<p>{{ t('reset_intro') }}</p>
+<p><a class="reset-link" href="{{ reset_link }}">{{ reset_link }}</a></p>
+{% if qr_svg %}
+<div class="qr">{{ qr_svg | safe }}</div>
+{% else %}
+<p class="notice">{{ t('qr_unavailable') }}</p>
+{% endif %}
+<p><a href="/persons/{{ person_name }}?lang={{ lang }}">{{ t('back_to_people') }}</a></p>
+{% endblock %}

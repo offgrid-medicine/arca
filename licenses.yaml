@@ -75,6 +75,23 @@ mit:
   name: MIT License
   spdx_or_url: MIT
   redistribution: true
+# Identity pack, Task 3: the pinned Kanidm debs (payload: tool) are
+# MPL-2.0 open source (deb copyright file: "License: MPL-2.0", upstream
+# github.com/kanidm/kanidm, verified 2026-12-07 from the pinned 1.12.2
+# debs); MPL-2.0 permits redistribution of unmodified copies.
+mpl-2.0:
+  name: Mozilla Public License 2.0
+  spdx_or_url: MPL-2.0
+  redistribution: true
+# University pack, Task 6 (Kolibri OIDC spike): josepy (JWT/JWS library,
+# payload: tool) is Apache-2.0 open source (wheel metadata
+# "License-Expression: Apache-2.0", upstream github.com/certbot/josepy,
+# verified 2026-12-07 from the pinned 2.3.0 wheel); Apache-2.0 permits
+# redistribution of unmodified copies.
+apache-2.0:
+  name: Apache License 2.0
+  spdx_or_url: Apache-2.0
+  redistribution: true
 # Reader wave (Task 1): vendored viewer runtimes, fetched once at dev time by
 # scripts/fetch-reader-vendor.sh (pins: scripts/reader-vendor-pins.yaml,
 # sha256-verified; files under src/compendium/web/static/vendor/ with each

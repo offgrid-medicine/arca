@@ -59,4 +59,9 @@ vm-ssh:
 urls:
     @echo "hub:   http://127.0.0.1:8081"
     @echo "kiwix: http://127.0.0.1:8080"
+    @echo "kolibri: http://127.0.0.1:8082"
+    @echo "people: http://127.0.0.1:8084 (kanidm OIDC; browse via the site domain)"
+    @echo "notify: http://127.0.0.1:8085 (/send API)"
+    @echo "kanidm: https://127.0.0.1:8443 (curl --resolve <site-domain>:8443:127.0.0.1)"
+    @echo "guest smtp (LAN ingress): 127.0.0.1:8025"
     @echo "dev:   http://127.0.0.1:8090 (just dev)"

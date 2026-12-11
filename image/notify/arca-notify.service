@@ -1,0 +1,20 @@
+[Unit]
+Description=arca-notify: one send() API in front of the durable dispatch queue (port 8085)
+After=network.target
+
+[Service]
+Type=simple
+User=compendium
+Group=compendium
+# Port 8085 (packs/notify/pack.yaml) — EXPLICITLY not 8083, which is
+# Kolibri's ZIP_CONTENT_PORT (Global Constraints, ports).
+# --identity-present/--no-identity default to the identity installer's
+# marker file (/etc/arca/identity-enabled): person addressing resolves
+# through the channel table only when identity is installed; free-form
+# addressing always works either way.
+ExecStart=/opt/compendium/venv/bin/python -m compendium.notify --port 8085 --host 0.0.0.0
+Restart=on-failure
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

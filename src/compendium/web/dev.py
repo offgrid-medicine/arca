@@ -16,6 +16,9 @@ before exec'ing uvicorn:
 - ``ARCA_UNIVERSITY_URL`` — Kolibri upstream URL; enables the University
   card/nav and the ``/learn/`` redirect, same semantics as
   ``--university-url``.
+- ``ARCA_PEOPLE_URL`` — arca-people upstream URL (identity pack); enables
+  the Administration card/nav and the ``/admin/`` redirect, same
+  semantics as ``--people-url``.
 """
 
 import os
@@ -43,6 +46,7 @@ def _app_from_env() -> FastAPI:
         zim_meta=zim_metadata_from_dir(Path(zims_dir)) if zims_dir else None,
         curriculum_path=Path(curriculum) if curriculum else None,
         university_url=os.environ.get("ARCA_UNIVERSITY_URL") or None,
+        people_url=os.environ.get("ARCA_PEOPLE_URL") or None,
     )
 
 

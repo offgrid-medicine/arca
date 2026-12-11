@@ -1,0 +1,13 @@
+[Unit]
+Description=ARCA Kanidm offline database backup
+# kanidmd database backup is OFFLINE (spike-verified against the pinned
+# 1.12.2 binary): the daemon must be stopped while its database is copied.
+# The ExecStart trap guarantees the daemon restarts even when the backup
+# fails — a failed backup must never leave the site without its IdP.
+# TODO(backup-rotation): weekly dumps accumulate in /var/backups/kanidm/
+# with no pruning — retention/rotation policy is a recorded follow-up
+# (pack.yaml declares the 'backup' guarantee; enforcement lands later).
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash -c 'install -d -m 0750 /var/backups/kanidm && systemctl stop kanidmd.service && trap "systemctl start kanidmd.service" EXIT && kanidmd -c /etc/kanidmd/server.toml database backup /var/backups/kanidm'

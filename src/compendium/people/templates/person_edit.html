@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>{{ t('edit_person') }}: {{ person.displayname }}</h2>
+{% if note %}<p class="notice" role="status">{{ note }}</p>{% endif %}
+<form method="post" action="/persons/{{ person.name }}?lang={{ lang }}" class="person-form">
+  <label>
+    {{ t('person_displayname') }}
+    <input name="displayname" required value="{{ person.displayname }}">
+  </label>
+  <label>
+    {{ t('person_email') }}
+    <input name="email" type="email" value="{{ person.email }}">
+  </label>
+  <label>
+    {{ t('person_phone') }}
+    <input name="phone" type="tel" value="{{ person.phone }}">
+  </label>
+  <button type="submit">{{ t('save_person') }}</button>
+</form>
+<section class="groups">
+  <h3>{{ t('groups_heading') }}</h3>
+  <ul>
+    {% for group, is_member in memberships.items() %}
+    <li>
+      <span class="group-name">{{ group }}</span>
+      {% if is_member %}
+      <span class="badge">{{ t('member') }}</span>
+      <form method="post" action="/persons/{{ person.name }}/groups?lang={{ lang }}" class="inline">
+        <input type="hidden" name="group" value="{{ group }}">
+        <input type="hidden" name="action" value="remove">
+        <button type="submit">{{ t('remove_from_group') }}</button>
+      </form>
+      {% else %}
+      <form method="post" action="/persons/{{ person.name }}/groups?lang={{ lang }}" class="inline">
+        <input type="hidden" name="group" value="{{ group }}">
+        <input type="hidden" name="action" value="add">
+        <button type="submit">{{ t('add_to_group') }}</button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+<p><a class="button" href="/persons/{{ person.name }}/reset?lang={{ lang }}">{{ t('reset_credential') }}</a></p>
+<p><a href="/?lang={{ lang }}">{{ t('back_to_people') }}</a></p>
+{% endblock %}

@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# arca-notify-mda: the OpenSMTPD pipe target for the notify pack.
+#
+# Privileges: smtpd drops to the delivery user BEFORE exec'ing a pipe —
+# the arca_mda action's `virtual <arca_mda_users>` expansion maps every
+# recipient to the compendium service user (the table's `@` catch-all),
+# so this script already runs as compendium and must NOT try to drop
+# privileges itself. (Task 7 live verify: the original wrapper shelled
+# out to `runuser -u compendium`, and util-linux on Debian 12 ships no
+# runuser — the first live delivery died with `exec: runuser: not
+# found` and the pipe never ran.) The API (arca-notify.service), the
+# dispatcher (arca-notify-smtp.service), and this pipe all write the
+# same SQLite file as one uid, no cross-uid permission knots.
+#
+# The pipe itself (compendium.notify.mda) never exits non-zero: malformed
+# mail is a rejected queue row + stderr log line, so smtpd keeps piping
+# every next message to us.
+#
+# ARCA_NOTIFY_QUEUE overrides the queue db path (tests); the appliance
+# default (/var/lib/arca-notify/queue.db) needs no environment.
+
+set -euo pipefail
+
+exec /opt/compendium/venv/bin/python -m compendium.notify.mda

@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ t('site_title') }}{% endblock %}</title>
+  <link rel="stylesheet" href="/static/people.css">
+</head>
+<body>
+  <header class="site-chrome">
+    <a class="arca-site-title" href="/">{{ t('site_title') }}</a>
+    <nav>
+      <a href="/">{{ t('people_heading') }}</a>
+    </nav>
+    <a class="arca-lang-toggle" href="{{ toggle_url }}" lang="{{ 'es' if lang == 'en' else 'en' }}">{{ t('language_toggle') }}</a>
+    <a class="sign-out" href="/auth/logout">{{ t('sign_out') }}</a>
+  </header>
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

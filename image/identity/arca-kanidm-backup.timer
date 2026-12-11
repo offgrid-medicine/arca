@@ -1,0 +1,11 @@
+[Unit]
+Description=Weekly ARCA Kanidm database backup
+
+[Timer]
+OnCalendar=weekly
+# Offline appliances must catch up a missed weekly run once they are back.
+Persistent=true
+Unit=arca-kanidm-backup.service
+
+[Install]
+WantedBy=timers.target
