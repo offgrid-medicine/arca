@@ -1444,3 +1444,207 @@ def test_tranche2_hospital_safety_index_drop_recorded():
     assert TRANCHE2_HSI_DROPPED not in by_name, (
         "dropped entry must stay absent from the manifest sources"
     )
+
+
+# --- Content tranche 2, Task 2: FEMA per-file completion (spec rows 7-10) ----
+# Live probe 2026-12-10 via the courseMaterials.aspx?code=<CODE> traversal on
+# training.fema.gov. SPEC ROWS 7-9 RESOLVE EMPTY: IS-800.d's course-files
+# folder lists no files (its overview carries a "temporarily unavailable"
+# banner; delivery is FEMA-SID-sign-in-gated), IS-3 is RETIRED (its overview
+# 302-redirects to cdp.dhs.gov), and IS-360 lists no course-files (content
+# delivered via emilms sign-in). All three are DROPPED with records in the
+# manifest's tranche-2 Task-2 section header — never forced, per the tranche-1
+# IS-230.e/241.b/288/362 drop precedent. ROW 10 (PDS): the current-edition PDS
+# course pages probed (IS-120.c, IS-230.e, IS-235.c, IS-240.c, IS-242.c,
+# IS-244.b, IS-288.a, IS-393.b) all list nothing except IS-288.a, whose single
+# course-materials PDF is admitted through the per-file pdf lane tranche-1
+# could not use. EXTRAS (<=4, per the plan's catalog allowance): IS-703.b and
+# IS-75 (complete/all-files zips -> payload fema-is), IS-505 (student-manual
+# PDF -> payload pdf), IS-909 (official EN+ES PDF set -> payload pdf; the L0
+# community-preparedness layer with a real Español edition on the page).
+# Zombie folders of retired codes (is-279, is-809, is-810, is-813, legacy
+# is-288) were excluded: their overview pages say "Course cannot be found.
+# This course may be retired."
+
+TRANCHE2_FEMA_PDF_SOURCES = {
+    # Row 10 (PDS): the one current-edition PDS course whose materials page
+    # still lists a download — a single course-materials PDF (tranche-1
+    # dropped IS-288 only because it was not a complete-course zip).
+    "fema-is-288a-en": (["en"], [1, 2, 3, 4]),
+    # Extras:
+    "fema-is-505-en": (["en"], [1, 2, 4]),
+    "fema-is-909-en": (["en"], [0, 1, 2]),
+    "fema-is-909-es": (["es"], [0, 1, 2]),
+}
+
+# Extras whose live pages list a complete-course-style zip -> fema-is lane
+# (asserted here; the lane-level staging tests live in tests/test_fema.py).
+TRANCHE2_FEMA_ZIP_SOURCES = {
+    "fema-is-703b-en": (["en"], [1, 2, 3, 4]),
+    "fema-is-75-en": (["en"], [2, 3, 4]),
+}
+
+
+def test_tranche2_fema_sources_present_and_gated():
+    by_name = _tranche2_sources()
+    for name, (languages, tiers) in {
+        **TRANCHE2_FEMA_PDF_SOURCES,
+        **TRANCHE2_FEMA_ZIP_SOURCES,
+    }.items():
+        source = by_name[name]
+        assert source.fetch_method == "http", name
+        assert source.license == "public-domain-us-gov", name
+        assert source.languages == languages, name
+        assert source.tiers == tiers, name
+        assert source.redistributable is True, name
+        assert source.placeholder is False, name
+        assert source.content_type == "course", name
+        assert source.title, f"{name}: tranche-2 entries must carry a display title"
+        if name in TRANCHE2_FEMA_PDF_SOURCES:
+            assert source.payload == "pdf", name
+        else:
+            assert source.payload == "fema-is", name
+
+
+def test_tranche2_fema_urls_are_probe_recorded_course_files_hrefs():
+    # Never-invent discipline: every URL is an href seen on the course's
+    # live materials page (courseMaterials.aspx?code=<CODE>), under the
+    # _course-files tree; pdf-lane entries stage under #name.pdf fragments.
+    by_name = _tranche2_sources()
+    prefix = "https://training.fema.gov/programs/independent-study/_course-files/"
+    for name in TRANCHE2_FEMA_PDF_SOURCES:
+        assert by_name[name].urls, f"{name}: pdf entries carry explicit url lists"
+        for url in by_name[name].urls:
+            assert url.startswith(prefix), f"{name}: {url} is not a probe-recorded href"
+            staged = url.split("#", 1)[1]
+            assert staged.endswith(".pdf"), f"{name}: no .pdf staging name in {url}"
+    for name in TRANCHE2_FEMA_ZIP_SOURCES:
+        url = by_name[name].url
+        assert url.startswith(prefix), f"{name}: {url} is not a probe-recorded href"
+        assert url.endswith(".zip"), f"{name}: {url} is not a course zip"
+
+
+def test_tranche2_fema_license_notes_carry_verbatim_evidence():
+    # Same gate as the tranche-1 FEMA lane: per-entry EMI §105 quote, NDEMU
+    # attribution, the "unless otherwise indicated" third-party caveat, the
+    # per-course third-party front-matter check result, the materials-page
+    # provenance, the live-verification line, and sha256 pins from the
+    # 2026-12-10 full-byte fetch (pdf lane: one pin per staged file).
+    by_name = _tranche2_sources()
+    for name in {**TRANCHE2_FEMA_PDF_SOURCES, **TRANCHE2_FEMA_ZIP_SOURCES}:
+        note = by_name[name].license_note or ""
+        assert "17 USC" in note and "105" in note, name
+        assert "public domain" in note, name
+        assert "unless otherwise indicated" in note.lower(), name
+        assert "NDEMU" in note, name
+        assert "courseMaterials.aspx?code=" in note, name
+        assert "front matter" in note.lower(), name
+        assert "2026-12-10" in note, name
+        assert "no byte-identical Wayback replay exists" in note, (
+            f"{name}: the 2026-12-10 CDX/availability probe found zero captures "
+            "of _course-files URLs; the entry must document the absent pin"
+        )
+    for name in TRANCHE2_FEMA_PDF_SOURCES:
+        pins = by_name[name].sha256 or {}
+        assert len(pins) == len(by_name[name].urls), (
+            f"{name}: one sha256 pin per staged file"
+        )
+        for staged, digest in pins.items():
+            assert staged.endswith(".pdf"), name
+            assert len(digest) == 64, f"{name}: pin for {staged} must be 64-hex"
+
+
+def test_tranche2_fema_es_disposition_explicit():
+    # ES disposition is never silent: EN-only entries record that the live
+    # materials page carried no Español section; IS-909's official SPANISH
+    # files ship as their own -es entry (fetched HTTP 200, never a 404'd ES
+    # href left as EN-only).
+    by_name = _tranche2_sources()
+    for name in TRANCHE2_FEMA_PDF_SOURCES:
+        source = by_name[name]
+        assert name.endswith(f"-{source.languages[0]}"), name
+        note = source.license_note or ""
+        if name.endswith("-es"):
+            assert "SPANISH" in note, f"{name}: ES entry must name the SPANISH files"
+        else:
+            # EN-only entries record the absent Español section; IS-909's EN
+            # entry instead names its shipped -es companion (an explicit ES
+            # disposition either way — never silent).
+            assert "no ES edition" in note or "-es" in note, (
+                f"{name}: EN entry must record the Español-section check"
+            )
+    for name in TRANCHE2_FEMA_ZIP_SOURCES:
+        note = by_name[name].license_note or ""
+        assert "no ES edition" in note, (
+            f"{name}: EN-only entry must record the Español-section check"
+        )
+
+
+def test_tranche2_fema_no_wayback_pins_documented_absence():
+    # US-gov preservation rule: a Wayback id_ pin ships only where a
+    # byte-identical replay exists. The 2026-12-10 CDX + availability probe
+    # found ZERO captures of any _course-files URL, so these entries carry no
+    # web.archive.org URL and document the absent replay in the note
+    # (asserted verbatim above).
+    by_name = _tranche2_sources()
+    for name in TRANCHE2_FEMA_PDF_SOURCES:
+        assert not [
+            url for url in by_name[name].urls if "web.archive.org" in url
+        ], name
+
+
+TRANCHE2_FEMA_DROPPED = ("IS-800.d", "IS-3", "IS-360")
+
+
+def test_tranche2_fema_spec_row_drops_recorded():
+    # Rows 7-9 DROPPED at probe 2026-12-10 (never forced): the records live
+    # in the manifest's tranche-2 Task-2 section header, asserted here per
+    # the tranche-1 IS-230.e/241.b/288/362 precedent.
+    text = (REPO_ROOT / "manifest.yaml").read_text()
+    header = text.index("Content tranche 2, Task 2")
+    section = text[header:]
+    for code in TRANCHE2_FEMA_DROPPED:
+        assert code in section, f"drop record must name {code}"
+    assert "DROPPED" in section, "drop record must carry the DROPPED marker"
+    lowered = section.lower()
+    assert "temporarily unavailable" in lowered, "IS-800.d drop must cite the evidence"
+    assert "cdp.dhs.gov" in section, "IS-3 drop must cite the retirement redirect"
+    assert "emilms" in section, "IS-360 drop must cite the sign-in-only delivery"
+    by_name = _tranche2_sources()
+    for name in by_name:
+        assert not any(code.lower() in name for code in ("800d", "is-3-", "360")), (
+            f"dropped course leaked into the manifest as {name}"
+        )
+
+
+def test_tranche2_fema_pds_row_admits_only_288a():
+    # Spec row 10 (PDS series): of the current-edition PDS courses probed,
+    # only IS-288.a lists a download; the admission must be exactly that
+    # course's materials PDF (title names the course).
+    by_name = _tranche2_sources()
+    source = by_name["fema-is-288a-en"]
+    assert "Voluntary Organizations" in source.title
+    note = source.license_note or ""
+    assert "IS-288.a" in note and "PDS" in note, (
+        "the PDS-row admission must record its series provenance"
+    )
+
+
+def test_tranche2_fema_extra_courses_capped_at_four():
+    # The plan caps extras at <=4 high-value codes from the materials
+    # catalog. Admitted extras: IS-703.b, IS-75, IS-505, IS-909 (EN+ES).
+    # IS-274 and IS-995 (single training-aid PDFs) were probed and passed
+    # over as low value; retired-code zombie folders (is-279, is-809/810/813)
+    # must not appear.
+    by_name = _tranche2_sources()
+    extras = {
+        "fema-is-703b-en": "Resource Management",
+        "fema-is-75-en": "Military Resources",
+        "fema-is-505-en": "Religious Literacy",
+        "fema-is-909-en": "Community Preparedness",
+    }
+    for name, title_part in extras.items():
+        assert title_part in by_name[name].title, name
+    assert len(extras) <= 4, "plan cap: at most four extra codes"
+    for zombie in ("fema-is-279", "fema-is-809", "fema-is-810", "fema-is-813"):
+        assert zombie not in by_name, f"zombie folder of a retired course admitted: {zombie}"

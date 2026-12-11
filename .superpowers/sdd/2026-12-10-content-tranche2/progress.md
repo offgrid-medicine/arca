@@ -85,7 +85,7 @@ bitstreams) on iris.who.int / iris.paho.org; every URL a bitstream UUID
 resolved that day, full-byte fetched, sha256-pinned. Per-title gate: iris
 dc.rights AND fetched-PDF copyright page must both carry CC BY-NC-SA 3.0 IGO.
 
-ADMITTED (16 PDFs, 67,513,572 B total; rows 1–6 estimate was ~80 MB — inside):
+ADMITTED (16 PDFs, 67,506,672 B total; rows 1–6 estimate was ~80 MB — inside):
 
 - Row 1 (gap closure, T2-R1): who-ipc-outbreak-toolkit EN (2021 national
   level, 10665/345251, 779,557 B) + -es (iris 10665/384371 ES translation,
@@ -138,3 +138,77 @@ entry, IPC gap closure, LBM4 first-hand + stale-capture record, PAHO curation
 size/quotes, HSI drop record). Suite: 1048 passed; 3 failures pre-exist on
 base a31547f (test_identity_install pinned-debs, 2 pipeline zims-json tests)
 — unrelated to this task, reported not fixed. Ruff (scoped src tests) clean.
+
+### Task 2 — FEMA per-file completion (spec rows 7-10) — 2026-12-10 — DONE
+
+Review-nit fold-in first: the task-1 prose total is corrected from 67,513,572
+to **67,506,672 B** in the manifest.yaml section header and this ledger
+(reviewer nit; the per-entry byte counts and pins were already right).
+
+Live probe 2026-12-10 via the courseMaterials.aspx?code=<CODE> traversal on
+training.fema.gov (the server-rendered ShowFiles listing; probe machine
+verified against IS-100.c / IS-241.b / IS-288, which reproduce the tranche-1
+findings exactly). The 113-course live catalog (crslist.aspx) was swept for
+extras per the plan's ≤4 allowance. Every admitted file was full-byte
+fetched, sha256-pinned, %PDF/PK-magic checked, and its front matter text-
+extracted (zero third-party credit lines anywhere). Wayback: CDX + the
+availability API show **zero captures of any _course-files URL**, so no
+byte-identical `id_` replay exists — documented absence per entry (no pins).
+
+**SPEC ROWS 7-9 ALL RESOLVE EMPTY — DROPPED, never forced** (tranche-1
+IS-230.e/241.b/288/362 precedent; the tranche-1 recon had already flagged
+these four codes as listing no course-files):
+
+- Row 7 IS-800.d (NRF): materials page lists NO files; overview carries an
+  "IS-800.d Online Course is Temporarily Unavailable" banner pointing at the
+  NRF document on fema.gov; delivery is FEMA-SID-sign-in-gated. Drop record
+  in the manifest section header. (NRF document itself is a fema.gov
+  framework item, not a course file — out of this lane's provenance rule;
+  recorded here as a possible L0/framework follow-up for task 4's owner.)
+- Row 8 IS-3 (radiological): RETIRED — overview 302-redirects to
+  cdp.dhs.gov/training/course/AWR-923-W; materials page empty. Dropped.
+- Row 9 IS-360 (mass-casualty prep): no course-files; content only via
+  emilms.fema.gov/is_0360 behind sign-in. Dropped.
+
+**ROW 10 (PDS series):** current-edition PDS course pages probed (IS-120.c,
+IS-230.e, IS-235.c, IS-240.c, IS-242.c, IS-244.b, IS-288.a, IS-393.b) — all
+empty except IS-288.a, whose single course-materials PDF ships per-file
+(tranche-1 dropped legacy IS-288 only for not being a complete-course zip;
+this task's per-file lane is exactly the mechanism that un-drops it, now at
+its current edition). Zombie folders of retired codes whose overviews say
+"Course cannot be found. This course may be retired." (is-279, is-809/810/
+813, legacy is-288) excluded; low-value single training-aid PDFs (IS-274
+Flood County USA, IS-995 ICS reference guide) passed over.
+
+ADMITTED (6 entries, 67,036,488 B total; rows 7-10 estimate was ~30 MB for
+the spec'd four courses — the shipped composition differs because rows 7-9
+resolved empty; recorded, not forced; total is within the same magnitude and
+the tranche budget):
+
+- fema-is-288a-en (ROW 10, PDS): is0288a_course-materials_07062021.pdf,
+  792,139 B, payload pdf. EN only (no Español section on the page).
+- fema-is-703b-en (EXTRA 1): IS-703b_Complete.zip, 43,327,923 B, payload
+  fema-is (complete-course zip; 8 PDFs inside: SM/IG/POI + 5 handouts).
+  NIMS resource-management canon next to tranche-1's IS-700.b. EN only.
+- fema-is-75-en (EXTRA 2): All Files Zipped.zip, 10,786,042 B, payload
+  fema-is (SM+IG+visuals PDF + source pptx). DSCA playbook, admin school.
+  EN only. (Upstream filename carries spaces; staged/pinned name keeps the
+  percent-encoded form the pipeline derives: "All%20Files%20Zipped.zip".)
+- fema-is-505-en (EXTRA 3): IS0505 SM.pdf (Student Manual subdir), 2,036,813
+  B, payload pdf. IG/POI/pptx visuals not student payload, not staged.
+  EN only.
+- fema-is-909-en + fema-is-909-es (EXTRA 4, the L0 community-preparedness
+  layer): the course's three-PDF downloadable set, official SPANISH editions
+  hosted on the same materials page and fetched HTTP 200 — ES ships as its
+  own entry, never silently EN-only. 5,064,487 B EN + 5,029,084 B ES,
+  payload pdf each.
+
+Verification: 9 new tests in tests/test_manifest.py (presence/gating,
+probe-recorded _course-files hrefs, verbatim §105/NDEMU/third-party/provenance
+evidence + pin-per-file, explicit ES disposition, documented Wayback absence,
+rows 7-9 drop records with evidence, PDS-row-only-288a, extras cap ≤4 +
+zombie-folder exclusion) + tests/test_fema.py extended with the two new
+fema-is zips (flows through the tranche-1 lane tests). Suite: 1056 passed, 3
+failures pre-exist on base (test_identity_install pinned-debs, 2 pipeline
+zimwriterfs — this worktree lacks data/tools), unrelated, reported not
+fixed. Ruff (scoped src tests) clean.

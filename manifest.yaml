@@ -2430,7 +2430,7 @@ sources:
   # materna y neonatal (2017, 10665.2/34149), Curso de gerencia PAI
   # (2006, 10665.2/51772), MOPECE Módulos 4+5 (2017, 10665.2/55842/.55843),
   # Detección temprana, evaluación y respuesta (2015, 10665.2/10115).
-  # Budget: 16 PDFs, 67,513,572 bytes total (rows 1-6 estimate was ~80 MB).
+  # Budget: 16 PDFs, 67,506,672 bytes total (rows 1-6 estimate was ~80 MB).
 
   # Row 1 (gap closure per ruling T2-R1): the WHO/PAHO IPC-outbreak
   # framework & toolkit the tranche-1 spec table named but that never
@@ -2770,3 +2770,307 @@ sources:
       condition applies. URL verified live 2026-12-10: HTTP 200, %PDF magic,
       1853156 bytes; Wayback pin 20260925013604 id_ full-byte fetched and
       byte-identical (same sha256).
+
+  # --- Content tranche 2, Task 2: FEMA per-file completion (spec rows 7-10) ---
+  # The tranche-1 FEMA recon (2026-12-07) already established that IS-800.d /
+  # IS-3 / IS-360 / IS-5.a list NO course-files via the materials endpoint;
+  # this task probed the same courseMaterials.aspx?code=<CODE> pages live
+  # 2026-12-10 (plus the 113-course live catalog via crslist.aspx) to take
+  # whatever per-file downloads exist, never inventing a URL. Probe machine:
+  # the server-rendered ShowFiles traversal on each materials page (verified
+  # sound against IS-100.c/IS-241.b/IS-288, which reproduce the tranche-1
+  # findings exactly).
+  # DROPPED at probe 2026-12-10 (never forced, tranche-1 IS-230.e/241.b/288/
+  # 362 precedent):
+  # - SPEC ROW 7, IS-800.d (National Response Framework): DROPPED. The
+  #   is-800.d course-files folder lists NO files, and the course overview
+  #   carries an "IS-800.d Online Course is Temporarily Unavailable" banner
+  #   pointing students at the NRF document on fema.gov; delivery is
+  #   FEMA-SID-sign-in-gated. No downloadable href exists to probe-source.
+  # - SPEC ROW 8, IS-3 (radiological emergency management): DROPPED. RETIRED
+  #   — the course overview 302-redirects to cdp.dhs.gov/training/course/
+  #   AWR-923-W and its materials page lists nothing.
+  # - SPEC ROW 9, IS-360 (mass-casualty prep for schools/houses of worship):
+  #   DROPPED. No course-files; the overview delivers content only via
+  #   emilms.fema.gov/is_0360 behind sign-in.
+  # - SPEC ROW 10 (PDS series): the current-edition PDS course pages probed
+  #   (IS-120.c, IS-230.e, IS-235.c, IS-240.c, IS-242.c, IS-244.b, IS-288.a,
+  #   IS-393.b) all list nothing EXCEPT IS-288.a, whose single course-materials
+  #   PDF is admitted below through the per-file pdf lane tranche-1 could not
+  #   use (tranche-1 dropped legacy IS-288 only because it was not a
+  #   complete-course zip). Zombie folders of RETIRED codes whose overview
+  #   pages say "Course cannot be found. This course may be retired."
+  #   (is-279, is-809, is-810, is-813, legacy is-288) are excluded; so are
+  #   low-value single training-aid PDFs (IS-274, IS-995).
+  # EXTRAS (<=4 high-value codes from the live materials catalog, plan cap):
+  # IS-703.b + IS-75 (complete-course-style zips -> payload fema-is),
+  # IS-505 + IS-909 (per-file PDFs -> payload pdf). IS-909 is the L0
+  # community-preparedness layer AND carries an official Español file set on
+  # the same page — the only ES edition found in this probe.
+  # ES disposition per entry below: IS-909's SPANISH files fetched HTTP 200
+  # and ship as fema-is-909-es; every other admitted course's materials page
+  # has no Español section (EN only, recorded, never silently EN-only).
+  # Third-party check: the front matter of EVERY staged PDF (and both zips'
+  # SM/IG contents) was text-extracted 2026-12-10 — zero "used/reprinted with
+  # permission", "all rights reserved", or third-party copyright-credit lines;
+  # the EMI FAQ's "unless otherwise indicated" caveat is carried per entry
+  # regardless. Wayback: the CDX index AND the availability API show ZERO
+  # captures of any training.fema.gov/_course-files URL, so no byte-identical
+  # id_ replay exists to pin — documented per entry (task-1 documented-
+  # absence discipline).
+  # Budget: 6 entries, 67,036,488 bytes total (rows 7-10 estimate was ~30 MB
+  # for the four spec'd courses; the shipped composition differs from the
+  # estimate because rows 7-9 resolved empty — recorded, not forced).
+
+  # Spec row 10 (PDS series): the one current-edition PDS course whose
+  # materials page still lists a download — admitted per-file (the lane this
+  # task exists to enable). EN only: no Español section on the page.
+  - name: fema-is-288a-en
+    content_type: course
+    title: "FEMA IS-288.a: The Role of Voluntary Organizations in Emergency Management"
+    payload: pdf
+    license: public-domain-us-gov
+    urls:
+      - "https://training.fema.gov/programs/independent-study/_course-files/is-288.a/is0288a_course-materials_07062021.pdf#fema-is-288a-en-course-materials.pdf"
+    languages: [en]
+    tiers: [1, 2, 3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      fema-is-288a-en-course-materials.pdf: 9abf6b5a26ae7e2ffb70df71e3066033185fb2aa728e4fca5c1ee3691585aa54
+    license_note: >-
+      PDS-series course (Professional Development Series). EMI Independent
+      Study FAQ (training.fema.gov/programs/independent-study/isfaq.aspx,
+      fetched 2026-12-07, quote unchanged): "Unless otherwise indicated in
+      the course materials, under 17 USC § 105 these government produced
+      materials are not afforded copyright protection and are within the
+      public domain. Changes to original NDEMU content are not authorized by
+      NDEMU. When using NDEMU curriculum materials or portions thereof,
+      agencies, organizations and individuals should cite NDEMU as the
+      originator of the material." Third-party-credited material within the
+      course ("unless otherwise indicated") keeps its own terms; NDEMU
+      attribution ships in the ZIM index footer. Front matter checked
+      2026-12-10 on the fetched file (full text extraction): no third-party
+      credit lines. ES disposition: no ES edition on the live materials page
+      (EN only, Español section absent 2026-12-10). Provenance: course-
+      materials PDF href seen on the live materials page
+      https://training.fema.gov/programs/independent-study/courseMaterials.aspx?code=IS-288.a
+      (root listing); verified live 2026-12-10: HTTP 200, %PDF magic, 792139
+      bytes. Preservation: no byte-identical Wayback replay exists (CDX +
+      availability-API probe 2026-12-10: zero captures of _course-files
+      URLs), so no id_ pin is carried — documented absence.
+
+  # Extras (<=4, plan cap) — the high-value codes of the live materials
+  # catalog that still list downloads. IS-703.b and IS-75 ship complete-
+  # course-style zips through the tranche-1 fema-is lane; IS-505 and IS-909
+  # ship per-file student-manual PDFs through the generic pdf lane.
+
+  - name: fema-is-703b-en
+    content_type: course
+    title: "FEMA IS-703.b: National Incident Management System Resource Management"
+    payload: fema-is
+    license: public-domain-us-gov
+    url: https://training.fema.gov/programs/independent-study/_course-files/is-703.b/IS-703b_Complete.zip
+    languages: [en]
+    tiers: [1, 2, 3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      IS-703b_Complete.zip: 0338157cb1ce681d6438fcb79d34b5aba38e3c79dad3cfc619c9764458dc6e19
+    license_note: >-
+      NIMS canon completion alongside tranche-1's IS-700.b. EMI Independent
+      Study FAQ (training.fema.gov/programs/independent-study/isfaq.aspx,
+      fetched 2026-12-07, quote unchanged): "Unless otherwise indicated in
+      the course materials, under 17 USC § 105 these government produced
+      materials are not afforded copyright protection and are within the
+      public domain. Changes to original NDEMU content are not authorized by
+      NDEMU. When using NDEMU curriculum materials or portions thereof,
+      agencies, organizations and individuals should cite NDEMU as the
+      originator of the material." Third-party-credited material within the
+      course ("unless otherwise indicated") keeps its own terms; NDEMU
+      attribution ships in the ZIM index footer. Front matter checked
+      2026-12-10 on the zip's student-manual and instructor-guide PDFs (full
+      text extraction): no third-party credit lines. ES disposition: no ES
+      edition on the live materials page (EN only, Español section absent
+      2026-12-10). Provenance: complete-course zip href seen on the live
+      materials page
+      https://training.fema.gov/programs/independent-study/courseMaterials.aspx?code=IS-703.b
+      (root listing; the same page lists the SM/IG/handouts separately — the
+      zip is the lane's single pinned input); verified live 2026-12-10: HTTP
+      200, PK zip magic, 43327923 bytes, 8 PDFs inside (student manual,
+      instructor guide, POI, 5 handouts). Preservation: no byte-identical
+      Wayback replay exists (CDX + availability-API probe 2026-12-10: zero
+      captures of _course-files URLs), so no id_ pin is carried — documented
+      absence.
+
+  - name: fema-is-75-en
+    content_type: course
+    title: "FEMA IS-75: Military Resources in Emergency Management"
+    payload: fema-is
+    license: public-domain-us-gov
+    url: https://training.fema.gov/programs/independent-study/_course-files/is-75/All%20Files%20Zipped.zip
+    languages: [en]
+    tiers: [2, 3, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      All%20Files%20Zipped.zip: 659930b314a1218ae8ef1d49d8705f27816996afbce0fa9ebef0ffd24299480a
+    license_note: >-
+      Defense Support of Civil Authorities (DSCA) playbook for the admin
+      school. EMI Independent Study FAQ (training.fema.gov/programs/
+      independent-study/isfaq.aspx, fetched 2026-12-07, quote unchanged):
+      "Unless otherwise indicated in the course materials, under 17 USC §
+      105 these government produced materials are not afforded copyright
+      protection and are within the public domain. Changes to original NDEMU
+      content are not authorized by NDEMU. When using NDEMU curriculum
+      materials or portions thereof, agencies, organizations and individuals
+      should cite NDEMU as the originator of the material." Third-party-
+      credited material within the course ("unless otherwise indicated")
+      keeps its own terms; NDEMU attribution ships in the ZIM index footer.
+      Front matter checked 2026-12-10 on the zip's student-manual and
+      instructor-guide PDFs (full text extraction): no third-party credit
+      lines. ES disposition: no ES edition on the live materials page (EN
+      only, Español section absent 2026-12-10). Provenance: "All Files
+      Zipped.zip" href seen on the live materials page
+      https://training.fema.gov/programs/independent-study/courseMaterials.aspx?code=IS-75
+      (root listing; upstream filename carries spaces, percent-encoded in
+      the pinned URL and staged name); verified live 2026-12-10: HTTP 200,
+      PK zip magic, 10786042 bytes, 4 files inside (student manual,
+      instructor guide, course visuals PDF + source pptx). Preservation: no
+      byte-identical Wayback replay exists (CDX + availability-API probe
+      2026-12-10: zero captures of _course-files URLs), so no id_ pin is
+      carried — documented absence.
+
+  - name: fema-is-505-en
+    content_type: course
+    title: "FEMA IS-505: Concepts of Religious Literacy for Emergency Management"
+    payload: pdf
+    license: public-domain-us-gov
+    urls:
+      - "https://training.fema.gov/programs/independent-study/_course-files/is-505/Student%20Manual/IS0505%20SM.pdf#fema-is-505-en-student-manual.pdf"
+    languages: [en]
+    tiers: [1, 2, 4]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      fema-is-505-en-student-manual.pdf: a5a59c7cf3d743bb4f0603c2b1bd950fd536186a05ff22c8b8083e8ecb30cf2b
+    license_note: >-
+      Whole-community religious/cultural literacy for mass-casualty and
+      shelter operations. EMI Independent Study FAQ (training.fema.gov/
+      programs/independent-study/isfaq.aspx, fetched 2026-12-07, quote
+      unchanged): "Unless otherwise indicated in the course materials, under
+      17 USC § 105 these government produced materials are not afforded
+      copyright protection and are within the public domain. Changes to
+      original NDEMU content are not authorized by NDEMU. When using NDEMU
+      curriculum materials or portions thereof, agencies, organizations and
+      individuals should cite NDEMU as the originator of the material."
+      Third-party-credited material within the course ("unless otherwise
+      indicated") keeps its own terms; NDEMU attribution ships in the ZIM
+      index footer. Front matter checked 2026-12-10 on the fetched file
+      (full text extraction): no third-party credit lines. ES disposition:
+      no ES edition on the live materials page (EN only, Español section
+      absent 2026-12-10). Provenance: student-manual PDF href ("IS0505
+      SM.pdf") seen on the live materials page
+      https://training.fema.gov/programs/independent-study/courseMaterials.aspx?code=IS-505
+      (Student Manual subdirectory; the page's Instructor Guide, POI and
+      .pptx visuals are not student payload and are not staged); verified
+      live 2026-12-10: HTTP 200, %PDF magic, 2036813 bytes. Preservation:
+      no byte-identical Wayback replay exists (CDX + availability-API probe
+      2026-12-10: zero captures of _course-files URLs), so no id_ pin is
+      carried — documented absence.
+
+  # The L0/L1 community-preparedness layer: the probe's only ES edition.
+  # EN entry — the three English PDFs of the course's downloadable set.
+  - name: fema-is-909-en
+    content_type: course
+    title: "FEMA IS-909: Community Preparedness: Implementing Simple Activities for Everyone"
+    payload: pdf
+    license: public-domain-us-gov
+    urls:
+      - "https://training.fema.gov/programs/independent-study/_course-files/is-909/Preparedness_FacilitatorGuide.pdf#fema-is-909-en-facilitator-guide.pdf"
+      - "https://training.fema.gov/programs/independent-study/_course-files/is-909/Preparedness_HandoutsMaster.pdf#fema-is-909-en-handouts-master.pdf"
+      - "https://training.fema.gov/programs/independent-study/_course-files/is-909/Preparedness_ProgramLeaderGuide.pdf#fema-is-909-en-program-leader-guide.pdf"
+    languages: [en]
+    tiers: [0, 1, 2]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      fema-is-909-en-facilitator-guide.pdf: cbcdd1f41de33759099857db7a47fbf7d47fea1e91c944325326a065be3844b5
+      fema-is-909-en-handouts-master.pdf: be1bee84fa20778e961fbedfc577b6cb31ecece9fae8080dd26dec0398647eb3
+      fema-is-909-en-program-leader-guide.pdf: 5ee92ee4151bef630abe9965ef3565caff040b494669be72c40baf69abc94e90
+    license_note: >-
+      L0 household/community preparedness activities (the "whole community"
+      floor beneath the ICS/NIMS canon). EMI Independent Study FAQ
+      (training.fema.gov/programs/independent-study/isfaq.aspx, fetched
+      2026-12-07, quote unchanged): "Unless otherwise indicated in the
+      course materials, under 17 USC § 105 these government produced
+      materials are not afforded copyright protection and are within the
+      public domain. Changes to original NDEMU content are not authorized by
+      NDEMU. When using NDEMU curriculum materials or portions thereof,
+      agencies, organizations and individuals should cite NDEMU as the
+      originator of the material." Third-party-credited material within the
+      course ("unless otherwise indicated") keeps its own terms; NDEMU
+      attribution ships in the ZIM index footer. Front matter checked
+      2026-12-10 on all three fetched PDFs (full text extraction): no
+      third-party credit lines. ES disposition: official SPANISH editions of
+      all three files ship as fema-is-909-es (same materials page, Español
+      filenames _SPANISH; fetched HTTP 200, %PDF magic 2026-12-10 — never
+      silently EN-only). Provenance: the three PDF hrefs seen on the live
+      materials page
+      https://training.fema.gov/programs/independent-study/courseMaterials.aspx?code=IS-909
+      (root listing); verified live 2026-12-10: HTTP 200, %PDF magic,
+      2522668 + 2006839 + 534980 bytes. Preservation: no byte-identical
+      Wayback replay exists (CDX + availability-API probe 2026-12-10: zero
+      captures of _course-files URLs), so no id_ pin is carried — documented
+      absence.
+
+  # ES entry — the same course's official SPANISH file set (a real edition,
+  # not a translation claim: the Español files are hosted on the course's own
+  # materials page and are full Spanish typesetting of the same guides).
+  - name: fema-is-909-es
+    content_type: course
+    title: "FEMA IS-909: Preparación ciudadana — Actividades sencillas para todos (edición en español)"
+    payload: pdf
+    license: public-domain-us-gov
+    urls:
+      - "https://training.fema.gov/programs/independent-study/_course-files/is-909/Preparedness_FacilitatorGuide_SPANISH.pdf#fema-is-909-es-guia-del-facilitador.pdf"
+      - "https://training.fema.gov/programs/independent-study/_course-files/is-909/Preparedness_HandoutsMaster_SPANISH.pdf#fema-is-909-es-folletos-maestros.pdf"
+      - "https://training.fema.gov/programs/independent-study/_course-files/is-909/Preparedness_ProgramLeaderGuide_SPANISH.pdf#fema-is-909-es-guia-del-lider-del-programa.pdf"
+    languages: [es]
+    tiers: [0, 1, 2]
+    fetch_method: http
+    expected_sha256: null
+    redistributable: true
+    sha256:
+      fema-is-909-es-guia-del-facilitador.pdf: 3346988e194f780acb2465099f2ccf6f6439ee95f91c1fcd79e882215d46b1b3
+      fema-is-909-es-folletos-maestros.pdf: d194dc8194d80244cae4fde86be3a4a8fcf1c3fbb9a899675732df483747d1b1
+      fema-is-909-es-guia-del-lider-del-programa.pdf: 92104553b75f6ce9eeb4651b9ac7fb9f979db9323e39b3f854c63ff92538d0d8
+    license_note: >-
+      Official Español edition of IS-909 from the same FEMA materials page —
+      the SPANISH companion files (Guía del facilitador / Guías maestras de
+      la hoja informativa / Guía del líder del programa), full Spanish
+      typesetting, not MT. EMI Independent Study FAQ (training.fema.gov/
+      programs/independent-study/isfaq.aspx, fetched 2026-12-07, quote
+      unchanged): "Unless otherwise indicated in the course materials, under
+      17 USC § 105 these government produced materials are not afforded
+      copyright protection and are within the public domain. Changes to
+      original NDEMU content are not authorized by NDEMU. When using NDEMU
+      curriculum materials or portions thereof, agencies, organizations and
+      individuals should cite NDEMU as the originator of the material."
+      Third-party-credited material within the course ("unless otherwise
+      indicated") keeps its own terms; NDEMU attribution ships in the ZIM
+      index footer. Front matter checked 2026-12-10 on all three fetched
+      SPANISH PDFs (full text extraction): no third-party credit lines.
+      Provenance: the three _SPANISH PDF hrefs seen on the live materials
+      page
+      https://training.fema.gov/programs/independent-study/courseMaterials.aspx?code=IS-909
+      (root listing, fetched 2026-12-10); verified live 2026-12-10: HTTP
+      200, %PDF magic, 2533178 + 1966729 + 529177 bytes. Preservation: no
+      byte-identical Wayback replay exists (CDX + availability-API probe
+      2026-12-10: zero captures of _course-files URLs), so no id_ pin is
+      carried — documented absence.
